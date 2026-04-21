@@ -4,13 +4,14 @@
  * as Next.js apps (e.g. comment-protocol).
  *
  * VITE_PRIVY_APP_ID wins over NEXT_PUBLIC_PRIVY_APP_ID when both are set
- * (so this project can override a bad team-level NEXT_PUBLIC value).
+ * (so this project can override a team-level NEXT_PUBLIC value).
+ *
+ * If neither is set, the production Comment Protocol / TopNews app ID is used
+ * so local and preview builds still initialize Privy.
  */
 
-const BLOCKED_APP_IDS = new Set([
-  // Legacy hardcoded fallback that Privy rejects (invalid / revoked).
-  "cmmjbvjyb00uw0clg4evbs1h7",
-]);
+/** Default when `VITE_PRIVY_APP_ID` / `NEXT_PUBLIC_PRIVY_APP_ID` are unset. */
+const DEFAULT_PRIVY_APP_ID = "cmmjbvjyb00uw0clg4evbs1h7";
 
 function normalizeCandidate(raw: unknown): string | undefined {
   if (raw == null || raw === "") return undefined;
@@ -26,6 +27,10 @@ function normalizeCandidate(raw: unknown): string | undefined {
     return undefined;
   }
   return s;
+}
+
+function isPlausiblePrivyAppId(value: string): boolean {
+  return /^[a-z0-9]{20,}$/i.test(value);
 }
 
 export function getResolvedPrivyAppId(): string | undefined {
@@ -44,12 +49,10 @@ export function getResolvedPrivyAppId(): string | undefined {
   for (const raw of rawCandidates) {
     const normalized = normalizeCandidate(raw);
     if (!normalized) continue;
-    if (BLOCKED_APP_IDS.has(normalized.toLowerCase())) continue;
-    // Privy dashboard IDs are alphanumeric CUID-style strings (typically cm… / cl…).
-    if (/^[a-z0-9]{20,}$/i.test(normalized)) {
+    if (isPlausiblePrivyAppId(normalized)) {
       return normalized;
     }
   }
 
-  return undefined;
+  return DEFAULT_PRIVY_APP_ID;
 }
