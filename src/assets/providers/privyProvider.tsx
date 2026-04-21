@@ -3,6 +3,8 @@ import { toSolanaWalletConnectors } from "@privy-io/react-auth/solana";
 // import { useCallback } from "react";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
+  const privyAppId =
+    import.meta.env.VITE_PRIVY_APP_ID || "cm4hbsgjh005b112nhfjml9kw";
   const solanaConnectors = toSolanaWalletConnectors({
     shouldAutoConnect: false,
     // Add explicit Phantom connector configuration
@@ -29,7 +31,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <PrivyProvider
-      appId="cm4hbsgjh005b112nhfjml9kw"
+      appId={privyAppId}
       // onError={handleError}
       config={{
         appearance: {
