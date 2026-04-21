@@ -1,93 +1,80 @@
 import "./App.css";
-// import { usePrivy } from "@privy-io/react-auth";
 import "../public/news.css"; // Adjust the path to your CSS file
 import { Route, Routes } from "react-router-dom";
 import TopNewsNetwork from "./pages/TopNewsNetwork";
-// import MainCrypto from "./pages/MainCrypto";
-// import CommentsCrypto from "./pages/CommentsCrypto";
-// import CryptoNew from "./pages/cryptoNew";
-// // import TopNewsNetwork from "./pages/TopNewsNetwork";
-// import CryptoAsk from "./pages/cryptoAsk";
-// import CryptoShow from "./pages/cryptoShow";
-// // import CryptoJobs from "./pages/cryptoJobs";
-// import CryptoSubmit from "./pages/cryptoSubmit";
-// import CryptoProfile from "./pages/cryptoProfile";
-// import CryptoUser from "./pages/cryptoUser";
-// import CryptoNewsItem from "./pages/cryptoNewsItem";
-// import CryptoCommentSelected from "./pages/cryptoCommentSelected";
-// import CryptoReplySelected from "./pages/cryptoReplySelected";
-// import CryptoJobSelected from "./pages/cryptoJobSelected";
-// import CryptoUserSubmissions from "./pages/cryptoUserSubmissions";
-// import CryptoUserComments from "./pages/cryptoUserComments";
-// import CryptoUserVotes from "./pages/cryptoUserVotes";
-// import CryptoProfileJobs from "./pages/cryptoProfileJobs";
-// import CryptoJobs from "./pages/cryptoJobs";
-// import MainAI from "./pages/MainAI";
-// import TopNewsNetwork from "./pages/TopNewsNetwork";
-// import MainMemecoin from "./pages/MainMemecoin";
-// import MainDePIN from "./pages/MainDePIN";
-// import MainNFT from "./pages/MainNFT";
-// import MainDeSci from "./pages/MainDeSci";
-// import MainFilm from "./pages/MainFilm";
-// import MainGaming from "./pages/MainGaming";
-// import CommentsAI from "./pages/CommentsAI";
-// import CommentsMemecoins from "./pages/CommentsMemecoins";
-// import CommentsDePIN from "./pages/CommentsDePIN";
-// import CommentsNFT from "./pages/CommentsNFT";
-// import CommentsDeSci from "./pages/CommentsDeSci";
-// import CommentsFilm from "./pages/CommentsFilm";
-// import CommentsGaming from "./pages/CommentsGaming";
-// import AINew from "./pages/aiNew";
-// import NFTSubmit from "./pages/nftSubmit";
-// import AISubmit from "./pages/aiSubmit";
-// import MemecoinsSubmit from "./pages/memecoinsSubmit";
-// import DePINSubmit from "./pages/depinSubmit";
-// import DeSciSubmit from "./pages/desciSubmit";
-// import GamingSubmit from "./pages/gamingSubmit";
-// import FilmSubmit from "./pages/filmSubmit";
-// import MemecoinsNew from "./pages/memecoinsNew";
-// import AIAsk from "./pages/aiAsk";
-// import AIShow from "./pages/aiShow";
-// import AIJobs from "./pages/aiJobs";
-// import MemecoinsAsk from "./pages/memecoinsAsk";
-// import MemecoinsShow from "./pages/memecoinsShow";
-// import MemecoinsJobs from "./pages/memecoinsJobs";
-// import DePINNew from "./pages/depinNew";
-// import DePINAsk from "./pages/depinAsk";
-// import DePINShow from "./pages/depinShow";
-// import DePINJobs from "./pages/depinJobs";
-// import NFTNew from "./pages/nftNew";
-// import NFTAsk from "./pages/nftAsk";
-// import NFTShow from "./pages/nftShow";
-// import NFTJobs from "./pages/nftJobs";
-// import DeSciNew from "./pages/desciNew";
-// import DeSciAsk from "./pages/desciAsk";
-// import DeSciShow from "./pages/desciShow";
-// import DeSciJobs from "./pages/desciJobs";
-// import FilmNew from "./pages/filmNew";
-// import FilmAsk from "./pages/filmAsk";
-// import FilmShow from "./pages/filmShow";
-// import FilmJobs from "./pages/filmJobs";
-// import GamingNew from "./pages/gamingNew";
-// import GamingAsk from "./pages/gamingAsk";
-// import GamingShow from "./pages/gamingShow";
-// import GamingJobs from "./pages/gamingJobs";
-// import CryptoNewsItem from "./pages/cryptoNewsItem";
-// import AINewsItem from "./pages/aiNewsItem";
+import MainCrypto from "./pages/MainCrypto";
+import CommentsCrypto from "./pages/CommentsCrypto";
+import CryptoNew from "./pages/cryptoNew";
+import CryptoAsk from "./pages/cryptoAsk";
+import CryptoShow from "./pages/cryptoShow";
+import CryptoSubmit from "./pages/cryptoSubmit";
+import CryptoProfile from "./pages/cryptoProfile";
+import CryptoUser from "./pages/cryptoUser";
+import CryptoNewsItem from "./pages/cryptoNewsItem";
+import CryptoCommentSelected from "./pages/cryptoCommentSelected";
+import CryptoReplySelected from "./pages/cryptoReplySelected";
+import CryptoJobSelected from "./pages/cryptoJobSelected";
+import CryptoUserSubmissions from "./pages/cryptoUserSubmissions";
+import CryptoUserComments from "./pages/cryptoUserComments";
+import CryptoUserVotes from "./pages/cryptoUserVotes";
+import CryptoProfileJobs from "./pages/cryptoProfileJobs";
+import CryptoJobs from "./pages/cryptoJobs";
+import MainAI from "./pages/MainAI";
+import MainMemecoin from "./pages/MainMemecoin";
+import MainDePIN from "./pages/MainDePIN";
+import MainNFT from "./pages/MainNFT";
+import MainDeSci from "./pages/MainDeSci";
+import MainFilm from "./pages/MainFilm";
+import MainGaming from "./pages/MainGaming";
+import CommentsAI from "./pages/CommentsAI";
+import CommentsMemecoins from "./pages/CommentsMemecoins";
+import CommentsDePIN from "./pages/CommentsDePIN";
+import CommentsNFT from "./pages/CommentsNFT";
+import CommentsDeSci from "./pages/CommentsDeSci";
+import CommentsFilm from "./pages/CommentsFilm";
+import CommentsGaming from "./pages/CommentsGaming";
+import AINew from "./pages/aiNew";
+import NFTSubmit from "./pages/nftSubmit";
+import AISubmit from "./pages/aiSubmit";
+import MemecoinsSubmit from "./pages/memecoinsSubmit";
+import DePINSubmit from "./pages/depinSubmit";
+import DeSciSubmit from "./pages/desciSubmit";
+import GamingSubmit from "./pages/gamingSubmit";
+import FilmSubmit from "./pages/filmSubmit";
+import MemecoinsNew from "./pages/memecoinsNew";
+import AIAsk from "./pages/aiAsk";
+import AIShow from "./pages/aiShow";
+import AIJobs from "./pages/aiJobs";
+import MemecoinsAsk from "./pages/memecoinsAsk";
+import MemecoinsShow from "./pages/memecoinsShow";
+import MemecoinsJobs from "./pages/memecoinsJobs";
+import DePINNew from "./pages/depinNew";
+import DePINAsk from "./pages/depinAsk";
+import DePINShow from "./pages/depinShow";
+import DePINJobs from "./pages/depinJobs";
+import NFTNew from "./pages/nftNew";
+import NFTAsk from "./pages/nftAsk";
+import NFTShow from "./pages/nftShow";
+import NFTJobs from "./pages/nftJobs";
+import DeSciNew from "./pages/desciNew";
+import DeSciAsk from "./pages/desciAsk";
+import DeSciShow from "./pages/desciShow";
+import DeSciJobs from "./pages/desciJobs";
+import FilmNew from "./pages/filmNew";
+import FilmAsk from "./pages/filmAsk";
+import FilmShow from "./pages/filmShow";
+import FilmJobs from "./pages/filmJobs";
+import GamingNew from "./pages/gamingNew";
+import GamingAsk from "./pages/gamingAsk";
+import GamingShow from "./pages/gamingShow";
+import GamingJobs from "./pages/gamingJobs";
+import AINewsItem from "./pages/aiNewsItem";
 
 function App() {
-  // const { login, logout, authenticated } = usePrivy();
-
-  // const clickSubmit = () => {
-  //   // handle submit click
-  // };
-
   return (
     <Routes>
       <Route path="/" element={<TopNewsNetwork />} />
-      <Route path="*" element={<TopNewsNetwork />} />
-      {/* crypto */}
-{/*       <Route path="/crypto" element={<MainCrypto />} />
+      <Route path="/crypto" element={<MainCrypto />} />
       <Route path="/crypto-new" element={<CryptoNew />} />
       <Route path="/crypto-comments" element={<CommentsCrypto />} />
       <Route path="/crypto-ask" element={<CryptoAsk />} />
@@ -112,9 +99,7 @@ function App() {
       <Route path="/user-comments" element={<CryptoUserComments />} />
       <Route path="/user-submissions" element={<CryptoUserSubmissions />} />
       <Route path="/user-votes" element={<CryptoUserVotes />} />
- */}
-      {/* ai */}
-{/*       <Route path="/ai" element={<MainAI />} />
+      <Route path="/ai" element={<MainAI />} />
       <Route path="/ai/new" element={<AINew />} />
       <Route path="/ai/comments" element={<CommentsAI />} />
       <Route path="/ai/ask" element={<AIAsk />} />
@@ -128,10 +113,7 @@ function App() {
       <Route path="/ai/item/:id" element={<AINewsItem />} />
 
       <Route path="/ai/jobs/selected" element={<CommentsCrypto />} />
-
-   */}
-      {/* memecoins */}
-{/*       <Route path="/memecoins" element={<MainMemecoin />} />
+      <Route path="/memecoins" element={<MainMemecoin />} />
       <Route path="/memecoins/new" element={<MemecoinsNew />} />
       <Route path="/memecoins/comments" element={<CommentsMemecoins />} />
       <Route path="/memecoins/ask" element={<MemecoinsAsk />} />
@@ -145,10 +127,7 @@ function App() {
       <Route path="/memecoins/item" element={<CommentsCrypto />} />
 
       <Route path="/memecoins/jobs/selected" element={<CommentsCrypto />} />
-
-  */}
-      {/* dePIN */}
-{/*       <Route path="/depin" element={<MainDePIN />} />
+      <Route path="/depin" element={<MainDePIN />} />
       <Route path="/depin/new" element={<DePINNew />} />
       <Route path="/depin/comments" element={<CommentsDePIN />} />
       <Route path="/depin/ask" element={<DePINAsk />} />
@@ -162,11 +141,7 @@ function App() {
       <Route path="/depin/item" element={<CommentsCrypto />} />
 
       <Route path="/depin/jobs/selected" element={<CommentsCrypto />} />
-
- */}
-
-      {/* NFT */}
-{/*       <Route path="/nft" element={<MainNFT />} />
+      <Route path="/nft" element={<MainNFT />} />
       <Route path="/nft/new" element={<NFTNew />} />
       <Route path="/nft/comments" element={<CommentsNFT />} />
       <Route path="/nft/ask" element={<NFTAsk />} />
@@ -188,9 +163,7 @@ function App() {
       <Route path="/nft/user/comments" element={<CommentsCrypto />} />
       <Route path="/nft/user/submissions" element={<CommentsCrypto />} />
       <Route path="/nft/user/votes" element={<CryptoUserVotes />} />
- */}
-      {/* DeSci */}
-{/*       <Route path="/desci" element={<MainDeSci />} />
+      <Route path="/desci" element={<MainDeSci />} />
       <Route path="/desci/new" element={<DeSciNew />} />
       <Route path="/desci/comments" element={<CommentsDeSci />} />
       <Route path="/desci/ask" element={<DeSciAsk />} />
@@ -204,10 +177,7 @@ function App() {
       <Route path="/desci/item" element={<CommentsCrypto />} />
 
       <Route path="/desci/jobs/selected" element={<CommentsCrypto />} />
- */}
-
-      {/* film */}
-{/*       <Route path="/film" element={<MainFilm />} />
+      <Route path="/film" element={<MainFilm />} />
       <Route path="/film/new" element={<FilmNew />} />
       <Route path="/film/comments" element={<CommentsFilm />} />
       <Route path="/film/ask" element={<FilmAsk />} />
@@ -221,9 +191,7 @@ function App() {
       <Route path="/film/item" element={<CommentsCrypto />} />
 
       <Route path="/film/jobs/selected" element={<CommentsCrypto />} />
- */}
-      {/* gaming */}
-{/*       <Route path="/gaming" element={<MainGaming />} />
+      <Route path="/gaming" element={<MainGaming />} />
       <Route path="/gaming/new" element={<GamingNew />} />
       <Route path="/gaming/comments" element={<CommentsGaming />} />
       <Route path="/gaming/ask" element={<GamingAsk />} />
@@ -244,7 +212,8 @@ function App() {
       <Route path="/gaming/user" element={<CommentsCrypto />} />
       <Route path="/gaming/user/comments" element={<CommentsCrypto />} />
       <Route path="/gaming/user/submissions" element={<CommentsCrypto />} />
-      <Route path="/gaming/user/votes" element={<CommentsCrypto />} /> */}
+      <Route path="/gaming/user/votes" element={<CommentsCrypto />} />
+      <Route path="*" element={<TopNewsNetwork />} />
     </Routes>
   );
 }
