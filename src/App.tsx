@@ -1,7 +1,8 @@
 import "./App.css";
 // import { usePrivy } from "@privy-io/react-auth";
 import "../public/news.css"; // Adjust the path to your CSS file
-import { Routes } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
+import TopNewsNetwork from "./pages/TopNewsNetwork";
 // import MainCrypto from "./pages/MainCrypto";
 // import CommentsCrypto from "./pages/CommentsCrypto";
 // import CryptoNew from "./pages/cryptoNew";
@@ -83,7 +84,8 @@ function App() {
 
   return (
     <Routes>
-{/*       <Route path="/" element={<TopNewsNetwork />} /> */}
+      <Route path="/" element={<TopNewsNetwork />} />
+      <Route path="*" element={<TopNewsNetwork />} />
       {/* crypto */}
 {/*       <Route path="/crypto" element={<MainCrypto />} />
       <Route path="/crypto-new" element={<CryptoNew />} />
