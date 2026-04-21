@@ -6,6 +6,8 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Allow NEXT_PUBLIC_* so Vercel can use the same Privy var name as Next.js projects.
+  envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   plugins: [reactRefresh(), Pages(), nodePolyfills()],
   base: '/',
   build: {
