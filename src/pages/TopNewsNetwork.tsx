@@ -25,8 +25,8 @@ const TopNewsNetwork = () => {
           }}
         >
           <img
-            src="/top-story-logo.png?v=2"
-            alt="Top Story"
+            src="/Ttn.jpg?v=3"
+            alt="Top News"
             style={{
               border: "1px white solid",
               display: "block",
