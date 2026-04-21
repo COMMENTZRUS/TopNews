@@ -1,4 +1,11 @@
 {
+  "redirects": [
+    {
+      "source": "/Ttn.jpg",
+      "destination": "/top-story-logo.png",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",
