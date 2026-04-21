@@ -69,14 +69,16 @@ const DownVote = async (id: string) => {
 };
 
 const stripToDomain = (url: string) => {
-  if (url.includes("www.")) {
-    const urlObj = new URL(url);
-    const hostname = urlObj.hostname;
+  if (!url) return "";
+  try {
+    const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    const hostname = new URL(normalized).hostname;
     const domain = hostname.replace(/^www\./, "");
     const parts = domain.split(".");
-    return parts.slice(-2).join(".");
+    return parts.length >= 2 ? parts.slice(-2).join(".") : domain;
+  } catch {
+    return "";
   }
-  return "";
 };
 
 const timeSince = (date: Date) => {
