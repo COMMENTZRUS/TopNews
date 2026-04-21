@@ -1,4 +1,4 @@
-import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
+import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 
@@ -10,55 +10,19 @@ import { installApiFetchRewrite } from "./lib/apiBase";
 
 installApiFetchRewrite();
 
-type FallbackBoundaryProps = {
-  children: ReactNode;
-  fallback: ReactNode;
-};
-
-type FallbackBoundaryState = {
-  hasError: boolean;
-};
-
-class FallbackBoundary extends Component<
-  FallbackBoundaryProps,
-  FallbackBoundaryState
-> {
-  state: FallbackBoundaryState = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error: unknown, errorInfo: ErrorInfo) {
-    console.error("Provider initialization failed:", error, errorInfo);
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return this.props.fallback;
-    }
-
-    return this.props.children;
-  }
-}
-
 // Define the root component with providers
 const Root = () => {
-  const appTree = (
-    <HelmetProvider>
-      <BrowserRouter>
-        <PopupProvider>
-          <App />
-        </PopupProvider>
-      </BrowserRouter>
-    </HelmetProvider>
-  );
-
   return (
     <StrictMode>
-      <FallbackBoundary fallback={appTree}>
-        <Providers>{appTree}</Providers>
-      </FallbackBoundary>
+      <Providers>
+        <HelmetProvider>
+          <BrowserRouter>
+            <PopupProvider>
+              <App />
+            </PopupProvider>
+          </BrowserRouter>
+        </HelmetProvider>
+      </Providers>
     </StrictMode>
   );
 };
