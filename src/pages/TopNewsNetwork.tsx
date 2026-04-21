@@ -1,4 +1,62 @@
+import { useEffect, useRef } from "react";
+
+/** New path (same bytes as legacy `Ttn.jpg`) to bypass browsers/CDNs stuck on old decoded pixels. */
+const MENU_LOGO_SRC = "/toptop-menu.jpg?v=1";
+
 const TopNewsNetwork = () => {
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    // #region agent log
+    void fetch("http://127.0.0.1:7807/ingest/73eaf3e4-6b68-47ee-b004-3430e4f26c58", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "d91299",
+      },
+      body: JSON.stringify({
+        sessionId: "d91299",
+        hypothesisId: "H1",
+        location: "TopNewsNetwork.tsx:mount",
+        message: "menu_logo_mount",
+        data: { MENU_LOGO_SRC, href: window.location.href },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+    // #endregion
+  }, []);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el) return;
+    const onLoad = () => {
+      // #region agent log
+      void fetch("http://127.0.0.1:7807/ingest/73eaf3e4-6b68-47ee-b004-3430e4f26c58", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-Session-Id": "d91299",
+        },
+        body: JSON.stringify({
+          sessionId: "d91299",
+          hypothesisId: "H2",
+          location: "TopNewsNetwork.tsx:img_load",
+          message: "menu_logo_loaded",
+          data: {
+            currentSrc: el.currentSrc,
+            naturalWidth: el.naturalWidth,
+            naturalHeight: el.naturalHeight,
+          },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+      // #endregion
+    };
+    el.addEventListener("load", onLoad);
+    if (el.complete) onLoad();
+    return () => el.removeEventListener("load", onLoad);
+  }, []);
+
   return (
     <div
       style={{
@@ -25,8 +83,9 @@ const TopNewsNetwork = () => {
           }}
         >
           <img
-            src="/Ttn.jpg?v=3"
-            alt="Top News"
+            ref={imgRef}
+            src={MENU_LOGO_SRC}
+            alt="TopTop"
             style={{
               border: "1px white solid",
               display: "block",
