@@ -1,6 +1,3 @@
-/** Same graphic as legacy `Ttn.jpg`, new URL to bypass sticky image caches. */
-const MENU_LOGO_SRC = "/toptop-menu.jpg?v=1";
-
 const TopNewsNetwork = () => {
   return (
     <div
@@ -27,19 +24,51 @@ const TopNewsNetwork = () => {
             fontFamily: "auto",
           }}
         >
-          <img
-            src={MENU_LOGO_SRC}
-            alt="TopTop"
+          <div
+            aria-label="Top News logo"
             style={{
-              border: "1px white solid",
-              display: "block",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              margin: "0 auto 8px",
               width: "30vw",
               minWidth: "350px",
               maxWidth: "1000px",
-              height: "auto",
-              margin: "auto",
             }}
-          />
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                lineHeight: 1,
+              }}
+            >
+              <span role="img" aria-label="Up arrow" style={{ fontSize: "86px" }}>
+                🆙
+              </span>
+              <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
+                Top
+              </span>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                lineHeight: 1,
+              }}
+            >
+              <span role="img" aria-label="Up arrow" style={{ fontSize: "86px" }}>
+                🆙
+              </span>
+              <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
+                News
+              </span>
+            </div>
+          </div>
 
           <div
             style={{
