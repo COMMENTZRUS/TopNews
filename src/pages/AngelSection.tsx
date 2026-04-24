@@ -1,7 +1,10 @@
 import { Link } from "react-router-dom";
 import denizenHero from "../assets/commentmemes/denizen-hero.png";
 
-/** Full Denizen artwork only — same asset as `Desktop/commentmemes` export */
+/**
+ * Angel route: horizontal **Top News Denizen** logo (pixel angel + type)
+ * from `denizen-hero.png` — top crop of the 1920×1080 source, same pattern as `/demon`.
+ */
 const AngelSection = () => {
   return (
     <div
@@ -11,8 +14,10 @@ const AngelSection = () => {
         background: "#fff",
         position: "relative",
         display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
         justifyContent: "center",
-        padding: "8px 8px 24px",
+        padding: "16px",
       }}
     >
       <Link
@@ -30,19 +35,29 @@ const AngelSection = () => {
       >
         ← Home
       </Link>
-      <img
-        src={denizenHero}
-        alt="Top News Denizen"
-        width={1920}
-        height={1080}
-        loading="eager"
-        decoding="async"
+      <div
         style={{
-          width: "min(100%, 960px)",
-          height: "auto",
-          display: "block",
+          width: "min(100%, 920px)",
+          height: "clamp(150px, 24vw, 260px)",
+          overflow: "hidden",
         }}
-      />
+      >
+        <img
+          src={denizenHero}
+          alt="Top News Denizen — angel mascot and title"
+          width={1920}
+          height={1080}
+          loading="eager"
+          decoding="async"
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "top center",
+            display: "block",
+          }}
+        />
+      </div>
     </div>
   );
 };
