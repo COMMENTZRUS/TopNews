@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import degenHero from "../assets/commentmemes/degen-hero.png";
 
 const sideLinkStyle: CSSProperties = {
   color: "#000",
@@ -15,6 +14,23 @@ const sideLinkStyle: CSSProperties = {
 };
 
 const TopNewsNetwork = () => {
+  const arrowIconStyle = {
+    width: "92px",
+    height: "92px",
+    borderRadius: "14px",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "linear-gradient(180deg, #68b0ff 0%, #4d95f2 100%)",
+    boxShadow: "inset 0 3px 10px rgba(255,255,255,0.35), 0 2px 6px rgba(0,0,0,0.18)",
+    border: "1px solid rgba(56, 128, 219, 0.85)",
+    color: "#fff",
+    fontSize: "56px",
+    lineHeight: 1,
+    fontWeight: 900,
+    fontFamily: "Arial, Helvetica, sans-serif",
+  };
+
   return (
     <div
       style={{
@@ -44,27 +60,47 @@ const TopNewsNetwork = () => {
           <div
             aria-label="Top News logo"
             style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
               margin: "0 auto 8px",
-              width: "min(92vw, 920px)",
-              height: "clamp(120px, 22vw, 220px)",
-              overflow: "hidden",
+              width: "30vw",
+              minWidth: "350px",
+              maxWidth: "1000px",
             }}
           >
-            <img
-              src={degenHero}
-              alt="Top News"
-              width={1920}
-              height={1080}
-              loading="eager"
-              decoding="async"
+            <div
               style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                objectPosition: "top center",
-                display: "block",
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                lineHeight: 1,
               }}
-            />
+            >
+              <span aria-label="Up arrow icon" style={arrowIconStyle}>
+                ↑
+              </span>
+              <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
+                Top
+              </span>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                lineHeight: 1,
+              }}
+            >
+              <span aria-label="Up arrow icon" style={arrowIconStyle}>
+                ↑
+              </span>
+              <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
+                News
+              </span>
+            </div>
           </div>
 
           <div

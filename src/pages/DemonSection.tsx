@@ -1,7 +1,10 @@
 import { Link } from "react-router-dom";
 import degenHero from "../assets/commentmemes/degen-hero.png";
 
-/** Full Degen artwork only — same asset as `Desktop/commentmemes` export */
+/**
+ * Demon route: horizontal **Top News Degen** logo (monster + type + ape)
+ * from `degen-hero.png` — top crop of the 1920×1080 source to match the banner.
+ */
 const DemonSection = () => {
   return (
     <div
@@ -11,8 +14,10 @@ const DemonSection = () => {
         background: "#fff",
         position: "relative",
         display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
         justifyContent: "center",
-        padding: "8px 8px 24px",
+        padding: "16px",
       }}
     >
       <Link
@@ -30,19 +35,29 @@ const DemonSection = () => {
       >
         ← Home
       </Link>
-      <img
-        src={degenHero}
-        alt="Top News Degen"
-        width={1920}
-        height={1080}
-        loading="eager"
-        decoding="async"
+      <div
         style={{
-          width: "min(100%, 960px)",
-          height: "auto",
-          display: "block",
+          width: "min(100%, 920px)",
+          height: "clamp(150px, 24vw, 260px)",
+          overflow: "hidden",
         }}
-      />
+      >
+        <img
+          src={degenHero}
+          alt="Top News Degen — monster, title, and ape"
+          width={1920}
+          height={1080}
+          loading="eager"
+          decoding="async"
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "top center",
+            display: "block",
+          }}
+        />
+      </div>
     </div>
   );
 };
