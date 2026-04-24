@@ -1,20 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-export const hubSideLinkStyle: CSSProperties = {
-  color: "#000",
-  textDecoration: "none",
-  fontSize: "clamp(28px, 4vw, 40px)",
-  lineHeight: 1,
-  flexShrink: 0,
-  padding: "4px 8px",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "2px",
-};
-
-/** Same outer box as the main hub serif logo so image logos align pixel-for-pixel. */
-export const hubLogoSlotStyle: CSSProperties = {
+const hubLogoSlotBase: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
@@ -24,23 +11,80 @@ export const hubLogoSlotStyle: CSSProperties = {
   width: "30vw",
   minWidth: "350px",
   maxWidth: "1000px",
-  minHeight: "248px",
   boxSizing: "border-box",
 };
 
-export const hubImageLogoStyle: CSSProperties = {
-  maxWidth: "100%",
-  maxHeight: "240px",
-  width: "auto",
-  height: "auto",
-  objectFit: "contain",
-  display: "block",
+/** Main hub: serif + arrows — do not clip. */
+export const hubLogoSlotMainStyle: CSSProperties = {
+  ...hubLogoSlotBase,
+  minHeight: "248px",
 };
+
+/** Angel / demon: fixed band + clip so tall PNGs don’t show painted fake menus. */
+export const hubLogoSlotImageStyle: CSSProperties = {
+  ...hubLogoSlotBase,
+  minHeight: "248px",
+  maxHeight: "248px",
+  overflow: "hidden",
+  position: "relative",
+  zIndex: 1,
+};
+
+export const hubSideLinkStyle: CSSProperties = {
+  color: "#000",
+  textDecoration: "none",
+  fontSize: "clamp(18px, 3.2vw, 30px)",
+  lineHeight: 1,
+  flexShrink: 0,
+  padding: "4px 8px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "2px",
+};
+
+/**
+ * Crop to top of wide/tall exports so only the real logo shows; image ignores pointer
+ * so it can’t steal clicks from the HTML menu below.
+ */
+export function HubBrandedLogoImage({ src, alt }: { src: string; alt: string }) {
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        minHeight: "220px",
+        overflow: "hidden",
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "flex-start",
+      }}
+    >
+      <img
+        src={src}
+        alt={alt}
+        width={1536}
+        height={600}
+        loading="eager"
+        decoding="async"
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          objectPosition: "top center",
+          display: "block",
+          pointerEvents: "none",
+          userSelect: "none",
+        }}
+      />
+    </div>
+  );
+}
 
 /** Shared flanked category links — real `<a>` / `Link` targets (not the PNG artwork). */
 export function HubCategoryNavigation() {
   return (
-    <div
+    <nav
+      aria-label="Categories"
       style={{
         display: "flex",
         flexDirection: "row",
@@ -51,6 +95,10 @@ export function HubCategoryNavigation() {
         marginRight: "auto",
         marginTop: "4px",
         gap: "8px",
+        position: "relative",
+        zIndex: 4,
+        fontSize: "clamp(16px, 3.2vw, 28px)",
+        lineHeight: 1.25,
       }}
     >
       <Link
@@ -155,14 +203,21 @@ export function HubCategoryNavigation() {
         <span aria-hidden>😈</span>
         <span aria-hidden>{">"}</span>
       </Link>
-    </div>
+    </nav>
   );
 }
 
-type ShellProps = { logo: ReactNode };
+type ShellProps = {
+  logo: ReactNode;
+  /** Use fixed crop slot for bundled logo PNGs; default keeps main serif layout uncropped. */
+  variant?: "main" | "image";
+};
 
 /** Centered home shell: logo slot + one shared clickable menu row (main, /angel, /demon). */
-export function TopNewsMenuShell({ logo }: ShellProps) {
+export function TopNewsMenuShell({ logo, variant = "main" }: ShellProps) {
+  const logoSlotStyle =
+    variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
+
   return (
     <div
       style={{
@@ -182,14 +237,13 @@ export function TopNewsMenuShell({ logo }: ShellProps) {
       >
         <div
           style={{
-            fontSize: "36px",
             marginLeft: "auto",
             marginRight: "auto",
             fontFamily: "auto",
             maxWidth: "100%",
           }}
         >
-          <div aria-label="Top News logo" style={hubLogoSlotStyle}>
+          <div aria-label="Top News logo" style={logoSlotStyle}>
             {logo}
           </div>
           <HubCategoryNavigation />

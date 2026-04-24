@@ -20,6 +20,7 @@ const TopNewsNetwork = () => {
 
   return (
     <TopNewsMenuShell
+      variant="main"
       logo={
         <>
           <div
