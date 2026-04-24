@@ -1,30 +1,48 @@
+import { Link } from "react-router-dom";
 import denizenHero from "../assets/commentmemes/denizen-hero.png";
-import { AlternateMenuHeroImg } from "../components/AlternateMenuHeroImg";
-import { AlternateHubNavFlanked } from "../components/CategoryHubNav";
 
-/** Alternate “Top News Denizen” hub — reached from 😇 on the classic menu */
+/** Full Denizen artwork only — same asset as `Desktop/commentmemes` export */
 const AngelSection = () => {
   return (
     <div
       style={{
         minHeight: "100vh",
-        width: "100%",
         boxSizing: "border-box",
         background: "#fff",
+        position: "relative",
         display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        padding: "clamp(16px, 4vw, 40px) 16px 32px",
-        fontFamily:
-          'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+        justifyContent: "center",
+        padding: "8px 8px 24px",
       }}
     >
-      <AlternateMenuHeroImg
+      <Link
+        to="/"
+        style={{
+          position: "absolute",
+          top: 10,
+          left: 10,
+          zIndex: 2,
+          fontSize: "13px",
+          color: "#737373",
+          textDecoration: "none",
+        }}
+        aria-label="Back to home"
+      >
+        ← Home
+      </Link>
+      <img
         src={denizenHero}
-        alt="Top News Denizen — pixel angel mascot and title"
+        alt="Top News Denizen"
+        width={1920}
+        height={1080}
+        loading="eager"
+        decoding="async"
+        style={{
+          width: "min(100%, 960px)",
+          height: "auto",
+          display: "block",
+        }}
       />
-
-      <AlternateHubNavFlanked current="angel" />
     </div>
   );
 };
