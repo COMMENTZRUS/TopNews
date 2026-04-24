@@ -19,43 +19,45 @@ const TopNewsNetwork = () => {
   };
 
   return (
-    <TopNewsMenuShell
-      variant="main"
-      logo={
-        <>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "14px",
-              lineHeight: 1,
-            }}
-          >
-            <span aria-label="Up arrow icon" style={arrowIconStyle}>
-              ↑
-            </span>
-            <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
-              Top
-            </span>
-          </div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "14px",
-              lineHeight: 1,
-            }}
-          >
-            <span aria-label="Up arrow icon" style={arrowIconStyle}>
-              ↑
-            </span>
-            <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
-              News
-            </span>
-          </div>
-        </>
-      }
-    />
+    <div style={{ position: "relative", width: "100%", minHeight: "100vh" }}>
+      <TopNewsMenuShell
+        variant="main"
+        logo={
+          <>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                lineHeight: 1,
+              }}
+            >
+              <span aria-label="Up arrow icon" style={arrowIconStyle}>
+                ↑
+              </span>
+              <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
+                Top
+              </span>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                lineHeight: 1,
+              }}
+            >
+              <span aria-label="Up arrow icon" style={arrowIconStyle}>
+                ↑
+              </span>
+              <span style={{ fontSize: "120px", fontFamily: "serif", color: "#000" }}>
+                News
+              </span>
+            </div>
+          </>
+        }
+      />
+    </div>
   );
 };
 
