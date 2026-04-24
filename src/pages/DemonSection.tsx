@@ -1,8 +1,6 @@
+import degenHero from "../assets/commentmemes/degen-hero.png";
 import { AlternateMenuHeroImg } from "../components/AlternateMenuHeroImg";
 import { AlternateHubNavFlanked } from "../components/CategoryHubNav";
-
-/** From Desktop/commentmemes — “Copy of Copy of Copy of Copy of Untitled Design(1).png” */
-const DEGEN_HERO_SRC = "/commentmemes/degen-hero.png?v=2";
 
 /** Alternate “Top News Degen” hub — reached from 😈 on the classic menu */
 const DemonSection = () => {
@@ -22,7 +20,7 @@ const DemonSection = () => {
       }}
     >
       <AlternateMenuHeroImg
-        src={DEGEN_HERO_SRC}
+        src={degenHero}
         alt="Top News Degen — pixel monster and ape artwork and title"
       />
 

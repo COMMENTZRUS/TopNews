@@ -1,8 +1,6 @@
+import denizenHero from "../assets/commentmemes/denizen-hero.png";
 import { AlternateMenuHeroImg } from "../components/AlternateMenuHeroImg";
 import { AlternateHubNavFlanked } from "../components/CategoryHubNav";
-
-/** From Desktop/commentmemes — “Copy of Copy of Copy of Untitled Design.png” */
-const DENIZEN_HERO_SRC = "/commentmemes/denizen-hero.png?v=2";
 
 /** Alternate “Top News Denizen” hub — reached from 😇 on the classic menu */
 const AngelSection = () => {
@@ -22,7 +20,7 @@ const AngelSection = () => {
       }}
     >
       <AlternateMenuHeroImg
-        src={DENIZEN_HERO_SRC}
+        src={denizenHero}
         alt="Top News Denizen — pixel angel mascot and title"
       />
 

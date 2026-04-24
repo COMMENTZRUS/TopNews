@@ -4,15 +4,16 @@ type Props = {
 };
 
 /**
- * Shows the top slice of the 1920×1080 exports from `Desktop/commentmemes`
- * so mascot + title artwork appears without duplicating the painted link rows.
+ * Hero from bundled PNGs (Vite `import` → `/assets/...` in prod).
+ * `object-fit: cover` + top anchor fills width and shows the real Canva header
+ * without shrinking it to a tiny strip.
  */
 export function AlternateMenuHeroImg({ src, alt }: Props) {
   return (
     <header
       style={{
-        width: "min(96vw, 920px)",
-        marginBottom: "clamp(16px, 4vw, 32px)",
+        width: "min(96vw, 960px)",
+        marginBottom: "clamp(12px, 3vw, 28px)",
         marginLeft: "auto",
         marginRight: "auto",
       }}
@@ -20,14 +21,25 @@ export function AlternateMenuHeroImg({ src, alt }: Props) {
       <div
         style={{
           width: "100%",
-          maxHeight: "clamp(240px, 34vw, 420px)",
+          height: "clamp(300px, 44vw, 520px)",
           overflow: "hidden",
+          borderRadius: "4px",
         }}
       >
         <img
           src={src}
           alt={alt}
-          style={{ width: "100%", height: "auto", display: "block" }}
+          width={1920}
+          height={1080}
+          loading="eager"
+          decoding="async"
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "top center",
+            display: "block",
+          }}
         />
       </div>
     </header>
