@@ -4,7 +4,7 @@ import {
   TopNewsMenuShell,
 } from "../components/TopNewsMenuShell";
 
-const DemonSection = () => {
+const DegenSection = () => {
   return (
     <TopNewsMenuShell
       variant="image"
@@ -13,4 +13,4 @@ const DemonSection = () => {
   );
 };
 
-export default DemonSection;
+export default DegenSection;

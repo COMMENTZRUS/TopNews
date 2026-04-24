@@ -1,9 +1,9 @@
 import "./App.css";
 import "../public/news.css"; // Adjust the path to your CSS file
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import TopNewsNetwork from "./pages/TopNewsNetwork";
-import AngelSection from "./pages/AngelSection";
-import DemonSection from "./pages/DemonSection";
+import DenizenSection from "./pages/DenizenSection";
+import DegenSection from "./pages/DegenSection";
 import MainCrypto from "./pages/MainCrypto";
 import CommentsCrypto from "./pages/CommentsCrypto";
 import CryptoNew from "./pages/cryptoNew";
@@ -76,8 +76,10 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<TopNewsNetwork />} />
-      <Route path="/angel" element={<AngelSection />} />
-      <Route path="/demon" element={<DemonSection />} />
+      <Route path="/denizen" element={<DenizenSection />} />
+      <Route path="/degen" element={<DegenSection />} />
+      <Route path="/angel" element={<Navigate to="/denizen" replace />} />
+      <Route path="/demon" element={<Navigate to="/degen" replace />} />
       <Route path="/crypto" element={<MainCrypto />} />
       <Route path="/crypto-new" element={<CryptoNew />} />
       <Route path="/crypto-comments" element={<CommentsCrypto />} />

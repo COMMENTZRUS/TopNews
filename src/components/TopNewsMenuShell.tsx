@@ -20,7 +20,7 @@ export const hubLogoSlotMainStyle: CSSProperties = {
   minHeight: "248px",
 };
 
-/** Angel / demon: fixed band + clip so tall PNGs don’t show painted fake menus. */
+/** Denizen / Degen: fixed band + clip so tall PNGs don’t show painted fake menus. */
 export const hubLogoSlotImageStyle: CSSProperties = {
   ...hubLogoSlotBase,
   minHeight: "248px",
@@ -30,10 +30,11 @@ export const hubLogoSlotImageStyle: CSSProperties = {
   zIndex: 1,
 };
 
+/** Matches original main hub flank links (pixel-for-pixel with inherited 36px context). */
 export const hubSideLinkStyle: CSSProperties = {
   color: "#000",
   textDecoration: "none",
-  fontSize: "clamp(18px, 3.2vw, 30px)",
+  fontSize: "clamp(28px, 4vw, 40px)",
   lineHeight: 1,
   flexShrink: 0,
   padding: "4px 8px",
@@ -80,7 +81,10 @@ export function HubBrandedLogoImage({ src, alt }: { src: string; alt: string }) 
   );
 }
 
-/** Shared flanked category links — real `<a>` / `Link` targets (not the PNG artwork). */
+/**
+ * Same markup and inline styles as the historical main hub menu; wrapper supplies
+ * `fontSize: 36px` so category `<a>` sizes match `/` exactly.
+ */
 export function HubCategoryNavigation() {
   return (
     <nav
@@ -97,14 +101,12 @@ export function HubCategoryNavigation() {
         gap: "8px",
         position: "relative",
         zIndex: 4,
-        fontSize: "clamp(16px, 3.2vw, 28px)",
-        lineHeight: 1.25,
       }}
     >
       <Link
-        to="/angel"
+        to="/denizen"
         style={hubSideLinkStyle}
-        aria-label="Open Angel section"
+        aria-label="Open Denizen hub"
       >
         <span aria-hidden>{"<"}</span>
         <span aria-hidden>😇</span>
@@ -196,9 +198,9 @@ export function HubCategoryNavigation() {
       </div>
 
       <Link
-        to="/demon"
+        to="/degen"
         style={hubSideLinkStyle}
-        aria-label="Open Demon section"
+        aria-label="Open Degen hub"
       >
         <span aria-hidden>😈</span>
         <span aria-hidden>{">"}</span>
@@ -213,7 +215,7 @@ type ShellProps = {
   variant?: "main" | "image";
 };
 
-/** Centered home shell: logo slot + one shared clickable menu row (main, /angel, /demon). */
+/** Centered shell: logo + shared hub menu on `/`, `/denizen`, and `/degen`. */
 export function TopNewsMenuShell({ logo, variant = "main" }: ShellProps) {
   const logoSlotStyle =
     variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
@@ -237,6 +239,7 @@ export function TopNewsMenuShell({ logo, variant = "main" }: ShellProps) {
       >
         <div
           style={{
+            fontSize: "36px",
             marginLeft: "auto",
             marginRight: "auto",
             fontFamily: "auto",
