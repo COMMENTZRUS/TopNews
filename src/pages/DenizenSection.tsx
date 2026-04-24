@@ -8,6 +8,7 @@ const DenizenSection = () => {
   return (
     <TopNewsMenuShell
       variant="image"
+      hub="denizen"
       logo={<HubBrandedLogoImage src={logoDenizen} alt="Top News Denizen" />}
     />
   );

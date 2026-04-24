@@ -81,11 +81,19 @@ export function HubBrandedLogoImage({ src, alt }: { src: string; alt: string }) 
   );
 }
 
+export type HubRoute = "main" | "denizen" | "degen";
+
+const CLASSIC_HOME_ARIA = "Back to Top News home menu";
+
 /**
  * Same markup and inline styles as the historical main hub menu; wrapper supplies
  * `fontSize: 36px` so category `<a>` sizes match `/` exactly.
+ * On `/denizen` and `/degen`, the matching flank uses 🙂 → `/` so the hub emoji isn’t redundant.
  */
-export function HubCategoryNavigation() {
+export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
+  const leftIsHomeSmiley = hub === "denizen";
+  const rightIsHomeSmiley = hub === "degen";
+
   return (
     <nav
       aria-label="Categories"
@@ -103,14 +111,25 @@ export function HubCategoryNavigation() {
         zIndex: 4,
       }}
     >
-      <Link
-        to="/denizen"
-        style={hubSideLinkStyle}
-        aria-label="Open Denizen hub"
-      >
-        <span aria-hidden>{"<"}</span>
-        <span aria-hidden>😇</span>
-      </Link>
+      {leftIsHomeSmiley ? (
+        <Link
+          to="/"
+          style={hubSideLinkStyle}
+          aria-label={CLASSIC_HOME_ARIA}
+        >
+          <span aria-hidden>{"<"}</span>
+          <span aria-hidden>🙂</span>
+        </Link>
+      ) : (
+        <Link
+          to="/denizen"
+          style={hubSideLinkStyle}
+          aria-label="Open Denizen hub"
+        >
+          <span aria-hidden>{"<"}</span>
+          <span aria-hidden>😇</span>
+        </Link>
+      )}
 
       <div
         style={{
@@ -197,14 +216,25 @@ export function HubCategoryNavigation() {
         </div>
       </div>
 
-      <Link
-        to="/degen"
-        style={hubSideLinkStyle}
-        aria-label="Open Degen hub"
-      >
-        <span aria-hidden>😈</span>
-        <span aria-hidden>{">"}</span>
-      </Link>
+      {rightIsHomeSmiley ? (
+        <Link
+          to="/"
+          style={hubSideLinkStyle}
+          aria-label={CLASSIC_HOME_ARIA}
+        >
+          <span aria-hidden>🙂</span>
+          <span aria-hidden>{">"}</span>
+        </Link>
+      ) : (
+        <Link
+          to="/degen"
+          style={hubSideLinkStyle}
+          aria-label="Open Degen hub"
+        >
+          <span aria-hidden>😈</span>
+          <span aria-hidden>{">"}</span>
+        </Link>
+      )}
     </nav>
   );
 }
@@ -213,10 +243,16 @@ type ShellProps = {
   logo: ReactNode;
   /** Use fixed crop slot for bundled logo PNGs; default keeps main serif layout uncropped. */
   variant?: "main" | "image";
+  /** Which hub is shown — controls 🙂 home flank on `/denizen` and `/degen`. */
+  hub?: HubRoute;
 };
 
 /** Centered shell: logo + shared hub menu on `/`, `/denizen`, and `/degen`. */
-export function TopNewsMenuShell({ logo, variant = "main" }: ShellProps) {
+export function TopNewsMenuShell({
+  logo,
+  variant = "main",
+  hub = "main",
+}: ShellProps) {
   const logoSlotStyle =
     variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
 
@@ -249,7 +285,7 @@ export function TopNewsMenuShell({ logo, variant = "main" }: ShellProps) {
           <div aria-label="Top News logo" style={logoSlotStyle}>
             {logo}
           </div>
-          <HubCategoryNavigation />
+          <HubCategoryNavigation hub={hub} />
         </div>
       </div>
     </div>
