@@ -28,11 +28,11 @@ const CATEGORY_CONFIGS: CategoryConfig[] = [
   { prefix: "/denizen/online-courses", title: "Online Courses", accent: "brown", ItemsComponent: FilmItems },
   { prefix: "/denizen/travel-destinations", title: "Destinations", accent: "#122ea8", ItemsComponent: GamingItems },
   { prefix: "/degen/dark-ai", title: "Dark AI", accent: "#053eff", ItemsComponent: AIItems },
-  { prefix: "/degen/robotics", title: "Robotics", accent: "purple", ItemsComponent: DePINItems },
+  { prefix: "/degen/robotics", title: "Robotics", accent: "orange", ItemsComponent: DePINItems },
   { prefix: "/degen/cyberhacks", title: "CyberHacks", accent: "green", ItemsComponent: CryptoItems },
   { prefix: "/degen/psychedelics", title: "Psychedelics", accent: "#5d6d2a", ItemsComponent: MemecoinItems },
   { prefix: "/degen/gangsta-rap", title: "Gangsta Rap", accent: "black", ItemsComponent: FilmItems },
-  { prefix: "/degen/politics", title: "Politics", accent: "orange", ItemsComponent: DeSciItems },
+  { prefix: "/degen/politics", title: "Politics", accent: "purple", ItemsComponent: DeSciItems },
   { prefix: "/degen/sportsbetting", title: "Sportsbetting", accent: "red", ItemsComponent: GamingItems },
   { prefix: "/degen/degen", title: "DEGEN", accent: "#122ea8", ItemsComponent: NFTItems },
 ];

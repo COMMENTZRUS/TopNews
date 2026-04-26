@@ -229,7 +229,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "purple", margin: "5px" }} to="/degen/robotics">
+                <Link style={{ color: "orange", margin: "5px" }} to="/degen/robotics">
                   <u>Robotics</u>
                 </Link>
               </div>
@@ -251,7 +251,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "orange", margin: "5px" }} to="/degen/politics">
+                <Link style={{ color: "purple", margin: "5px" }} to="/degen/politics">
                   <u>Politics</u>
                 </Link>
               </div>
