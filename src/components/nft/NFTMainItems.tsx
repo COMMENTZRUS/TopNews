@@ -21,6 +21,12 @@ const fetchData = async (pageNum: number) => {
   }
 };
 
+const fetchTopHundred = async () => {
+  const pageRequests = [0, 1, 2, 3].map((pageNum) => fetchData(pageNum));
+  const pages = await Promise.all(pageRequests);
+  return pages.flatMap((page) => page || []).slice(0, 100);
+};
+
 const deleteItem = async (id: string) => {
   const UPVOTE_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/items/${id}`;
   try {
@@ -108,7 +114,6 @@ interface UserProtectedData {
 const NFTItems: React.FC = () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [users, setUsers] = useState<any[]>([]);
-  const [currentPage, setCurrentPage] = useState<number>(0);
   const { login, authenticated } = usePrivy();
   async function fetchCurrentUser1(): Promise<UserProtectedData | void> {
     const username = localStorage.getItem("username");
@@ -172,12 +177,12 @@ const NFTItems: React.FC = () => {
 
   useEffect(() => {
     const loadData = async () => {
-      const usersData = await fetchData(currentPage);
+      const usersData = await fetchTopHundred();
       await fetchCurrentUser1();
       setUsers(usersData || []);
     };
     loadData();
-  }, [currentPage]);
+  }, []);
   useEffect(() => {
     fetchCurrentUser1();
   }, [users, authenticated]);
@@ -194,14 +199,14 @@ const NFTItems: React.FC = () => {
     }
 
     // Update users data after vote
-    const updatedUsers = await fetchData(currentPage);
+    const updatedUsers = await fetchTopHundred();
     setUsers(updatedUsers || []);
   };
 
   const handleDelete = async (id: string) => {
     await deleteItem(id);
     // Update users data after deletion
-    const updatedUsers = await fetchData(currentPage);
+    const updatedUsers = await fetchTopHundred();
     setUsers(updatedUsers || []);
   };
   const elements = document.querySelectorAll(".cnUser");
@@ -246,7 +251,7 @@ const NFTItems: React.FC = () => {
                       style={{ color: "black", minWidth: "23px" }}
                       className="rank"
                     >
-                      {index + 1 + currentPage * 30}.
+                      {index + 1}.
                     </span>
                     <span style={{ fontSize: "11px", color: "black" }}>
                       <img
@@ -325,47 +330,6 @@ const NFTItems: React.FC = () => {
           ))}
         </tbody>
       </table>
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          marginTop: "20px",
-          marginLeft: "30px",
-        }}
-      >
-        {currentPage === 0 ? (
-          <></>
-        ) : (
-          <div
-            id="back-page"
-            style={{
-              // visibility:  "hidden" : "visible",
-              color: "#828282",
-              marginLeft: "10px",
-              marginTop: "0px",
-            }}
-            onClick={() => setCurrentPage((prevPage) => prevPage - 1)}
-          >
-            Back
-          </div>
-        )}
-        {users.length < 30 ? (
-          <></>
-        ) : (
-          <div
-            id="next-page"
-            style={{
-              // visibility: users.length < 30 ? "hidden" : "visible",
-              color: "#828282",
-              marginLeft: "10px",
-              marginTop: "0px",
-            }}
-            onClick={() => setCurrentPage((prevPage) => prevPage + 1)}
-          >
-            Next
-          </div>
-        )}
-      </div>
     </div>
   );
 };

@@ -77,21 +77,25 @@ export default function PanoramaFilmReelAd({
   return (
     <div
       style={{
-        width: "100%",
-        maxWidth: "980px",
-        margin: "10px auto 6px",
-        borderRadius: "14px",
-        border: "1px solid rgba(0, 0, 0, 0.08)",
+        width: "100vw",
+        marginLeft: "calc(50% - 50vw)",
+        marginRight: "calc(50% - 50vw)",
+        marginTop: "12px",
+        marginBottom: "10px",
+        overflowX: "auto",
+        borderTop: "12px solid #15103a",
+        borderBottom: "12px solid #15103a",
+        padding: "14px 16px",
         background:
-          "radial-gradient(circle at 50% -20%, rgba(115,95,255,0.18), transparent 52%), #f5f8f8",
-        padding: "8px 10px",
+          "radial-gradient(circle at 8px 8px, rgba(0, 0, 0, 0.8) 5px, transparent 6px) 0 0 / 38px 38px repeat-x, radial-gradient(circle at 8px calc(100% - 8px), rgba(0, 0, 0, 0.8) 5px, transparent 6px) 0 100% / 38px 38px repeat-x, linear-gradient(180deg, rgba(15, 9, 45, 0.98), rgba(6, 4, 24, 0.98))",
       }}
     >
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-          gap: "10px",
+          gridTemplateColumns: "minmax(300px, 1fr) minmax(460px, 1.55fr) minmax(300px, 1fr)",
+          minWidth: "1220px",
+          gap: "14px",
           alignItems: "stretch",
         }}
       >
@@ -103,9 +107,9 @@ export default function PanoramaFilmReelAd({
             display: "flex",
             borderRadius: "10px",
             overflow: "hidden",
-            border: "1px solid rgba(0, 0, 0, 0.08)",
-            minHeight: "120px",
-            background: "#0d0d0f",
+            border: "1px solid rgba(171, 150, 229, 0.42)",
+            minHeight: "250px",
+            background: "rgba(14, 8, 44, 0.92)",
           }}
         >
           <img
@@ -116,7 +120,17 @@ export default function PanoramaFilmReelAd({
             decoding="async"
           />
         </a>
-        <div id={mountId} data-panorama-root="" />
+        <div
+          style={{
+            border: "1px solid rgba(171, 150, 229, 0.42)",
+            borderRadius: "10px",
+            background: "rgba(14, 8, 44, 0.92)",
+            minHeight: "290px",
+            padding: "10px",
+          }}
+        >
+          <div id={mountId} data-panorama-root="" />
+        </div>
         <a
           href="https://topnews.network/degen"
           target="_blank"
@@ -125,9 +139,9 @@ export default function PanoramaFilmReelAd({
             display: "flex",
             borderRadius: "10px",
             overflow: "hidden",
-            border: "1px solid rgba(0, 0, 0, 0.08)",
-            minHeight: "120px",
-            background: "#0d0d0f",
+            border: "1px solid rgba(171, 150, 229, 0.42)",
+            minHeight: "250px",
+            background: "rgba(14, 8, 44, 0.92)",
           }}
         >
           <img
@@ -139,6 +153,12 @@ export default function PanoramaFilmReelAd({
           />
         </a>
       </div>
+      <style>{`
+        #${mountId} .panorama-ad-slot { max-width: none !important; margin: 0 !important; }
+        #${mountId} .panorama-ad-inner { border-radius: 10px !important; min-height: 250px !important; }
+        #${mountId} .panorama-ad-body { padding: 26px 12px 12px !important; min-height: 210px !important; }
+        #${mountId} .panorama-ad-body img { width: 100% !important; max-width: 100% !important; border-radius: 8px !important; }
+      `}</style>
       <div ref={scriptAnchorRef} aria-hidden style={{ display: "none" }} />
     </div>
   );
