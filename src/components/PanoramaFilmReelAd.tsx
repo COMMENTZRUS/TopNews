@@ -1,4 +1,4 @@
-const SLOT_HEIGHT_PX = 52;
+const SLOT_HEIGHT_PX = 104;
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -110,8 +110,8 @@ export default function PanoramaFilmReelAd({
       style={{
         width: "100vw",
         marginLeft: "calc(50% - 50vw)",
-        height: "72px",
-        padding: "10px 56px",
+        height: "144px",
+        padding: "20px 56px",
         display: "grid",
         gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
         gap: "18px",
@@ -129,28 +129,28 @@ export default function PanoramaFilmReelAd({
         style={{
           position: "absolute",
           left: 0,
-          top: "3px",
+          top: "6px",
           width: "100%",
-          height: "6px",
+          height: "12px",
           zIndex: 1,
           opacity: 0.9,
           pointerEvents: "none",
           backgroundImage:
-            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 5px, transparent 5px, transparent 13px)",
+            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
         }}
       />
       <span
         style={{
           position: "absolute",
           left: 0,
-          bottom: "3px",
+          bottom: "6px",
           width: "100%",
-          height: "6px",
+          height: "12px",
           zIndex: 1,
           opacity: 0.9,
           pointerEvents: "none",
           backgroundImage:
-            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 5px, transparent 5px, transparent 13px)",
+            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
         }}
       />
       <SideBanner
