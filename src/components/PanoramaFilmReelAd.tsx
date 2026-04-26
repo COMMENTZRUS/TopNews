@@ -73,6 +73,32 @@ function SideBanner({
   );
 }
 
+function SideImageAd({ href, src, alt }: { href: string; src: string; alt: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener sponsored"
+      style={{
+        display: "block",
+        borderRadius: "8px",
+        overflow: "hidden",
+        border: "1px solid rgba(121, 110, 176, 0.62)",
+        height: `${SLOT_HEIGHT_PX}px`,
+        background: "rgba(8, 8, 20, 0.98)",
+      }}
+    >
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+      />
+    </a>
+  );
+}
+
 export default function PanoramaFilmReelAd({
   placementId: _placementId = "catalog-topnews-network-display-300x250",
   publisherId: _publisherId = "pub_topnews_network",
@@ -128,12 +154,10 @@ export default function PanoramaFilmReelAd({
           cta="Get started"
           accent="linear-gradient(90deg, #d8a300, #f1b933)"
         />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="CIRCLE"
-          headline="Payments built for the internet"
-          cta="Build now"
-          accent="linear-gradient(90deg, #1d84ff, #00a9ff)"
+        <SideImageAd
+          href="https://psyopanime.ai"
+          src="/psyopanime-ad.png"
+          alt="PsyopAnime sponsored creative"
         />
       </div>
     </div>
