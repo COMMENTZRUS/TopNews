@@ -17,8 +17,7 @@ declare global {
 const MARKET_API_FALLBACK = "https://api.market.commentprotocol.com";
 const LOADER_ORIGIN_FALLBACK = "https://panoramaprotocol.com";
 const ASSET_ORIGIN_FALLBACK = "https://panoramaprotocol.com";
-const SLOT_HEIGHT_PX = 170;
-const STRIP_MIN_WIDTH_PX = 1140;
+const SLOT_HEIGHT_PX = 168;
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -49,12 +48,12 @@ function SideBanner({
         justifyContent: "space-between",
         borderRadius: "8px",
         overflow: "hidden",
-        border: "1px solid rgba(117, 102, 168, 0.58)",
+        border: "1px solid rgba(121, 110, 176, 0.62)",
         height: `${SLOT_HEIGHT_PX}px`,
         background:
           "linear-gradient(145deg, rgba(5, 11, 39, 0.98), rgba(9, 7, 27, 0.98))",
         color: "#eef2ff",
-        padding: "10px 10px 8px",
+        padding: "9px 10px 8px",
         textDecoration: "none",
       }}
     >
@@ -72,7 +71,7 @@ function SideBanner({
           Ad
         </span>
       </div>
-      <p style={{ margin: "8px 0 10px", fontSize: "19px", lineHeight: 1.1, fontWeight: 700 }}>
+      <p style={{ margin: "7px 0 10px", fontSize: "18px", lineHeight: 1.1, fontWeight: 700 }}>
         {headline}
       </p>
       <span
@@ -147,15 +146,13 @@ export default function PanoramaFilmReelAd({
   return (
     <div
       style={{
-        width: "100vw",
-        marginLeft: "calc(50% - 50vw)",
-        marginRight: "calc(50% - 50vw)",
-        marginTop: "9px",
+        width: "100%",
+        marginTop: "8px",
         marginBottom: "8px",
         overflowX: "auto",
-        borderTop: "7px solid #1b1447",
-        borderBottom: "7px solid #1b1447",
-        padding: "6px 10px",
+        borderTop: "6px solid #1b1447",
+        borderBottom: "6px solid #1b1447",
+        padding: "6px 8px",
         background:
           "radial-gradient(circle at 5px 5px, rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 0 / 24px 24px repeat-x, radial-gradient(circle at 5px calc(100% - 5px), rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 100% / 24px 24px repeat-x, linear-gradient(180deg, rgba(18, 11, 52, 0.98), rgba(7, 5, 26, 0.98))",
       }}
@@ -163,9 +160,9 @@ export default function PanoramaFilmReelAd({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(330px, 1fr) minmax(450px, 1.15fr) minmax(330px, 1fr)",
-          minWidth: `${STRIP_MIN_WIDTH_PX}px`,
-          gap: "9px",
+          gridTemplateColumns: "repeat(4, minmax(250px, 1fr))",
+          minWidth: "1020px",
+          gap: "8px",
           alignItems: "stretch",
         }}
       >
@@ -178,7 +175,7 @@ export default function PanoramaFilmReelAd({
         />
         <div
           style={{
-            border: "1px solid rgba(117, 102, 168, 0.58)",
+            border: "1px solid rgba(121, 110, 176, 0.62)",
             borderRadius: "8px",
             background: "rgba(14, 8, 44, 0.92)",
             height: `${SLOT_HEIGHT_PX}px`,
@@ -194,6 +191,13 @@ export default function PanoramaFilmReelAd({
           headline="Payments built for the internet"
           cta="Build now"
           accent="linear-gradient(90deg, #1d84ff, #00a9ff)"
+        />
+        <SideBanner
+          href="https://topnews.network/crypto"
+          label="LEDGER"
+          headline="Secure your digital future"
+          cta="Shop now"
+          accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
         />
       </div>
       <style>{`
