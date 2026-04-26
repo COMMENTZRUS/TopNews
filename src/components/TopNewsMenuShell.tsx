@@ -88,6 +88,8 @@ const CLASSIC_HALO_EMOJI =
   "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/smiling-face-with-halo.png";
 const CLASSIC_DEVIL_EMOJI =
   "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/smiling-face-with-horns.png";
+const CLASSIC_SMILE_EMOJI =
+  "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/slightly-smiling-face.png";
 
 function ClassicEmoji({ src, fallback, alt }: { src: string; fallback: string; alt: string }) {
   return (
@@ -147,7 +149,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
           aria-label={CLASSIC_HOME_ARIA}
         >
           <span aria-hidden>{"<"}</span>
-          <span aria-hidden>🙂</span>
+          <ClassicEmoji src={CLASSIC_SMILE_EMOJI} fallback="🙂" alt="smile emoji" />
         </Link>
       ) : (
         <Link
@@ -169,80 +171,113 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
           minWidth: 0,
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            justifyContent: "center",
-          }}
-        >
-          <div style={{ color: "#053eff", margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "#053eff", margin: "5px" }} href="/crypto">
-              <u>Crypto</u>
-            </a>
-          </div>
-          <div style={{ margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "purple", margin: "5px" }} href="/ai">
-              <u>AI</u>
-            </a>
-          </div>
-          <div style={{ margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "green", margin: "5px" }} href="/memecoins">
-              <u>Memecoins</u>
-            </a>
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            justifyContent: "center",
-          }}
-        >
-          <div style={{ margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "red", margin: "5px" }} href="/depin">
-              <u>DePIN</u>
-            </a>
-          </div>
-          <div style={{ margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "#d1d10a", margin: "5px" }} href="/nft">
-              <u>NFT</u>
-            </a>
-          </div>
-          <div style={{ margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "orange", margin: "5px" }} href="/desci">
-              <u>DeSci</u>
-            </a>
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            justifyContent: "center",
-          }}
-        >
-          <div style={{ margin: "5px", marginLeft: "0px" }}>
-            <a style={{ color: "black", margin: "5px" }} href="/film">
-              <u>Film</u>
-            </a>
-          </div>
-          <div
-            style={{
-              margin: "5px",
-              marginLeft: "0px",
-              justifyContent: "center",
-              display: "flex",
-              color: "brown",
-            }}
-          >
-            <a style={{ color: "brown" }} href="/gaming">
-              <u>Gaming</u>
-            </a>
-          </div>
-        </div>
+        {hub === "denizen" ? (
+          <>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#053eff", margin: "5px" }} href="/denizen/good-books">
+                  <u>Good Books</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "purple", margin: "5px" }} href="/denizen/open-source-ai">
+                  <u>Open Source AI</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "green", margin: "5px" }} href="/denizen/cool-hardware">
+                  <u>Cool Hardware</u>
+                </a>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#5d6d2a", margin: "5px" }} href="/denizen/nature">
+                  <u>Nature</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "red", margin: "5px" }} href="/denizen/lo-fi-music">
+                  <u>Lo-Fi Music</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "orange", margin: "5px" }} href="/denizen/ai-agriculture">
+                  <u>AI Agriculture</u>
+                </a>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "brown", margin: "5px" }} href="/denizen/online-courses">
+                  <u>Online Courses</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#122ea8", margin: "5px" }} href="/denizen/travel-destinations">
+                  <u>Travel Destinations</u>
+                </a>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ color: "#053eff", margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#053eff", margin: "5px" }} href="/crypto">
+                  <u>Crypto</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "purple", margin: "5px" }} href="/ai">
+                  <u>AI</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "green", margin: "5px" }} href="/memecoins">
+                  <u>Memecoins</u>
+                </a>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "red", margin: "5px" }} href="/depin">
+                  <u>DePIN</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#d1d10a", margin: "5px" }} href="/nft">
+                  <u>NFT</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "orange", margin: "5px" }} href="/desci">
+                  <u>DeSci</u>
+                </a>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "black", margin: "5px" }} href="/film">
+                  <u>Film</u>
+                </a>
+              </div>
+              <div
+                style={{
+                  margin: "5px",
+                  marginLeft: "0px",
+                  justifyContent: "center",
+                  display: "flex",
+                  color: "brown",
+                }}
+              >
+                <a style={{ color: "brown" }} href="/gaming">
+                  <u>Gaming</u>
+                </a>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {rightIsHomeSmiley ? (

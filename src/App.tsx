@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import TopNewsNetwork from "./pages/TopNewsNetwork";
 import DenizenSection from "./pages/DenizenSection";
 import DegenSection from "./pages/DegenSection";
+import DenizenCategoryPage from "./pages/DenizenCategoryPage";
 import MainCrypto from "./pages/MainCrypto";
 import CommentsCrypto from "./pages/CommentsCrypto";
 import CryptoNew from "./pages/cryptoNew";
@@ -77,6 +78,14 @@ function App() {
     <Routes>
       <Route path="/" element={<TopNewsNetwork />} />
       <Route path="/denizen" element={<DenizenSection />} />
+      <Route path="/denizen/good-books" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/open-source-ai" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/cool-hardware" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/nature" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/lo-fi-music" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/ai-agriculture" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/online-courses" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/travel-destinations" element={<DenizenCategoryPage />} />
       <Route path="/degen" element={<DegenSection />} />
       <Route path="/angel" element={<Navigate to="/denizen" replace />} />
       <Route path="/demon" element={<Navigate to="/degen" replace />} />
