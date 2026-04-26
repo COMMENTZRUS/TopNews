@@ -2,6 +2,7 @@ import { useMemo, type ComponentType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import "../../public/news.css";
 import HeaderMain from "./header";
+import { usePrivy } from "@privy-io/react-auth";
 import CryptoItems from "../components/crypto/cryptoMainItems";
 import AIItems from "../components/ai/aiMainItems";
 import MemecoinItems from "../components/memecoins/memecoinsMainItems";
@@ -40,12 +41,54 @@ const CATEGORY_CONFIGS: CategoryConfig[] = [
 const SUBNAV = ["new", "comments", "ask", "show", "jobs", "submit"];
 
 export default function HubCategoryInstancePage() {
+  const { login } = usePrivy();
   const { pathname } = useLocation();
   const config = useMemo(
     () => CATEGORY_CONFIGS.find((item) => pathname.startsWith(item.prefix)) ?? CATEGORY_CONFIGS[0],
     [pathname]
   );
   const { title, accent, prefix, ItemsComponent } = config;
+  const isSubmitRoute = pathname.endsWith("/submit");
+
+  const handleCategorySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const username = localStorage.getItem("username");
+    if (!username || username === "null") {
+      login();
+      return;
+    }
+
+    const formData = new FormData(event.currentTarget);
+    const submitTitle = String(formData.get("title") || "").trim();
+    const submitUrl = String(formData.get("url") || "").trim();
+    const submitText = String(formData.get("text") || "").trim();
+
+    if (!submitTitle) {
+      alert("Title is required.");
+      return;
+    }
+
+    const response = await fetch("https://toptop-api-facbf95cbd23.herokuapp.com/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: submitTitle,
+        url: submitUrl,
+        points: 0,
+        text: submitText,
+        author: username,
+        isFlagged: 0,
+        category: title,
+      }),
+    });
+
+    if (!response.ok) {
+      alert("Submit failed. Please try again.");
+      return;
+    }
+
+    window.location.href = prefix;
+  };
 
   return (
     <div id="root">
@@ -94,15 +137,67 @@ export default function HubCategoryInstancePage() {
             </tr>
             <tr>
               <td>
-                <table cellPadding="0" cellSpacing="0">
-                  <tbody>
-                    <tr>
-                      <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-                        <ItemsComponent />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                {isSubmitRoute ? (
+                  <table border={0}>
+                    <tbody>
+                      <tr>
+                        <td style={{ padding: "8px 12px", color: "#444", fontSize: "12px" }}>
+                          Submitting to category: <strong>{title}</strong>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <form onSubmit={handleCategorySubmit}>
+                            <table border={0}>
+                              <tbody>
+                                <tr>
+                                  <td>title</td>
+                                  <td>
+                                    <input type="text" name="title" id="title" style={{ minWidth: "314px" }} />
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td>url</td>
+                                  <td>
+                                    <input
+                                      type="url"
+                                      name="url"
+                                      id="url"
+                                      size={50}
+                                      style={{ width: "90%", maxWidth: "414px" }}
+                                    />
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td>text</td>
+                                  <td>
+                                    <textarea name="text" rows={4} cols={49} id="body"></textarea>
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td></td>
+                                  <td>
+                                    <button type="submit">Submit</button>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </form>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                ) : (
+                  <table cellPadding="0" cellSpacing="0">
+                    <tbody>
+                      <tr>
+                        <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+                          <ItemsComponent />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                )}
               </td>
             </tr>
             <tr>
