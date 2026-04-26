@@ -4,8 +4,6 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import TopNewsNetwork from "./pages/TopNewsNetwork";
 import DenizenSection from "./pages/DenizenSection";
 import DegenSection from "./pages/DegenSection";
-import DenizenCategoryPage from "./pages/DenizenCategoryPage";
-import DegenCategoryPage from "./pages/DegenCategoryPage";
 import MainCrypto from "./pages/MainCrypto";
 import CommentsCrypto from "./pages/CommentsCrypto";
 import CryptoNew from "./pages/cryptoNew";
@@ -79,23 +77,23 @@ function App() {
     <Routes>
       <Route path="/" element={<TopNewsNetwork />} />
       <Route path="/denizen" element={<DenizenSection />} />
-      <Route path="/denizen/good-books" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/open-source-ai" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/cool-hardware" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/nature" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/lo-fi-music" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/ai-agriculture" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/online-courses" element={<DenizenCategoryPage />} />
-      <Route path="/denizen/travel-destinations" element={<DenizenCategoryPage />} />
+      <Route path="/denizen/good-books" element={<MainCrypto />} />
+      <Route path="/denizen/open-source-ai" element={<MainAI />} />
+      <Route path="/denizen/cool-hardware" element={<MainMemecoin />} />
+      <Route path="/denizen/nature" element={<MainDePIN />} />
+      <Route path="/denizen/lo-fi-music" element={<MainNFT />} />
+      <Route path="/denizen/ai-agriculture" element={<MainDeSci />} />
+      <Route path="/denizen/online-courses" element={<MainFilm />} />
+      <Route path="/denizen/travel-destinations" element={<MainGaming />} />
       <Route path="/degen" element={<DegenSection />} />
-      <Route path="/degen/dark-ai" element={<DegenCategoryPage />} />
-      <Route path="/degen/robotics" element={<DegenCategoryPage />} />
-      <Route path="/degen/cyberhacks" element={<DegenCategoryPage />} />
-      <Route path="/degen/psychedelics" element={<DegenCategoryPage />} />
-      <Route path="/degen/gangsta-rap" element={<DegenCategoryPage />} />
-      <Route path="/degen/politics" element={<DegenCategoryPage />} />
-      <Route path="/degen/sportsbetting" element={<DegenCategoryPage />} />
-      <Route path="/degen/degen" element={<DegenCategoryPage />} />
+      <Route path="/degen/dark-ai" element={<MainAI />} />
+      <Route path="/degen/robotics" element={<MainDePIN />} />
+      <Route path="/degen/cyberhacks" element={<MainCrypto />} />
+      <Route path="/degen/psychedelics" element={<MainMemecoin />} />
+      <Route path="/degen/gangsta-rap" element={<MainFilm />} />
+      <Route path="/degen/politics" element={<MainDeSci />} />
+      <Route path="/degen/sportsbetting" element={<MainGaming />} />
+      <Route path="/degen/degen" element={<MainNFT />} />
       <Route path="/angel" element={<Navigate to="/denizen" replace />} />
       <Route path="/demon" element={<Navigate to="/degen" replace />} />
       <Route path="/crypto" element={<MainCrypto />} />
