@@ -3,6 +3,14 @@ import { Link, useLocation } from "react-router-dom";
 import "../../public/news.css";
 import HeaderMain from "./header";
 import { usePrivy } from "@privy-io/react-auth";
+import CommentsCrypto from "./CommentsCrypto";
+import CommentsAI from "./CommentsAI";
+import CommentsMemecoins from "./CommentsMemecoins";
+import CommentsDePIN from "./CommentsDePIN";
+import CommentsNFT from "./CommentsNFT";
+import CommentsDeSci from "./CommentsDeSci";
+import CommentsFilm from "./CommentsFilm";
+import CommentsGaming from "./CommentsGaming";
 import CryptoItems from "../components/crypto/cryptoMainItems";
 import AIItems from "../components/ai/aiMainItems";
 import MemecoinItems from "../components/memecoins/memecoinsMainItems";
@@ -17,25 +25,26 @@ type CategoryConfig = {
   title: string;
   accent: string;
   ItemsComponent: ComponentType;
+  CommentsComponent: ComponentType;
 };
 
 const CATEGORY_CONFIGS: CategoryConfig[] = [
-  { prefix: "/denizen/good-books", title: "Books", accent: "#053eff", ItemsComponent: CryptoItems },
-  { prefix: "/denizen/open-source-ai", title: "OSS AI", accent: "purple", ItemsComponent: AIItems },
-  { prefix: "/denizen/cool-hardware", title: "Cool Hardware", accent: "green", ItemsComponent: MemecoinItems },
-  { prefix: "/denizen/nature", title: "Nature", accent: "#5d6d2a", ItemsComponent: DePINItems },
-  { prefix: "/denizen/lo-fi-music", title: "Lo-Fi Music", accent: "red", ItemsComponent: NFTItems },
-  { prefix: "/denizen/ai-agriculture", title: "AI Agriculture", accent: "orange", ItemsComponent: DeSciItems },
-  { prefix: "/denizen/online-courses", title: "Online Courses", accent: "brown", ItemsComponent: FilmItems },
-  { prefix: "/denizen/travel-destinations", title: "Destinations", accent: "#122ea8", ItemsComponent: GamingItems },
-  { prefix: "/degen/dark-ai", title: "Dark AI", accent: "#053eff", ItemsComponent: AIItems },
-  { prefix: "/degen/robotics", title: "Robotics", accent: "orange", ItemsComponent: DePINItems },
-  { prefix: "/degen/cyberhacks", title: "CyberHacks", accent: "green", ItemsComponent: CryptoItems },
-  { prefix: "/degen/psychedelics", title: "Psychedelics", accent: "#5d6d2a", ItemsComponent: MemecoinItems },
-  { prefix: "/degen/gangsta-rap", title: "Gangsta Rap", accent: "black", ItemsComponent: FilmItems },
-  { prefix: "/degen/politics", title: "Politics", accent: "purple", ItemsComponent: DeSciItems },
-  { prefix: "/degen/sportsbetting", title: "Sportsbetting", accent: "red", ItemsComponent: GamingItems },
-  { prefix: "/degen/degen", title: "DEGEN", accent: "#122ea8", ItemsComponent: NFTItems },
+  { prefix: "/denizen/good-books", title: "Books", accent: "#053eff", ItemsComponent: CryptoItems, CommentsComponent: CommentsCrypto },
+  { prefix: "/denizen/open-source-ai", title: "OSS AI", accent: "purple", ItemsComponent: AIItems, CommentsComponent: CommentsAI },
+  { prefix: "/denizen/cool-hardware", title: "Cool Hardware", accent: "green", ItemsComponent: MemecoinItems, CommentsComponent: CommentsMemecoins },
+  { prefix: "/denizen/nature", title: "Nature", accent: "#5d6d2a", ItemsComponent: DePINItems, CommentsComponent: CommentsDePIN },
+  { prefix: "/denizen/lo-fi-music", title: "Lo-Fi Music", accent: "red", ItemsComponent: NFTItems, CommentsComponent: CommentsNFT },
+  { prefix: "/denizen/ai-agriculture", title: "AI Agriculture", accent: "orange", ItemsComponent: DeSciItems, CommentsComponent: CommentsDeSci },
+  { prefix: "/denizen/online-courses", title: "Online Courses", accent: "brown", ItemsComponent: FilmItems, CommentsComponent: CommentsFilm },
+  { prefix: "/denizen/travel-destinations", title: "Destinations", accent: "#122ea8", ItemsComponent: GamingItems, CommentsComponent: CommentsGaming },
+  { prefix: "/degen/dark-ai", title: "Dark AI", accent: "#053eff", ItemsComponent: AIItems, CommentsComponent: CommentsAI },
+  { prefix: "/degen/robotics", title: "Robotics", accent: "orange", ItemsComponent: DePINItems, CommentsComponent: CommentsDePIN },
+  { prefix: "/degen/cyberhacks", title: "CyberHacks", accent: "green", ItemsComponent: CryptoItems, CommentsComponent: CommentsCrypto },
+  { prefix: "/degen/psychedelics", title: "Psychedelics", accent: "#5d6d2a", ItemsComponent: MemecoinItems, CommentsComponent: CommentsMemecoins },
+  { prefix: "/degen/gangsta-rap", title: "Gangsta Rap", accent: "black", ItemsComponent: FilmItems, CommentsComponent: CommentsFilm },
+  { prefix: "/degen/politics", title: "Politics", accent: "purple", ItemsComponent: DeSciItems, CommentsComponent: CommentsDeSci },
+  { prefix: "/degen/sportsbetting", title: "Sportsbetting", accent: "red", ItemsComponent: GamingItems, CommentsComponent: CommentsGaming },
+  { prefix: "/degen/degen", title: "DEGEN", accent: "#122ea8", ItemsComponent: NFTItems, CommentsComponent: CommentsNFT },
 ];
 
 const SUBNAV = ["new", "comments", "ask", "show", "jobs", "submit"];
@@ -47,7 +56,8 @@ export default function HubCategoryInstancePage() {
     () => CATEGORY_CONFIGS.find((item) => pathname.startsWith(item.prefix)) ?? CATEGORY_CONFIGS[0],
     [pathname]
   );
-  const { title, accent, prefix, ItemsComponent } = config;
+  const { title, accent, prefix, ItemsComponent, CommentsComponent } = config;
+  const isCommentsRoute = pathname.endsWith("/comments");
   const isSubmitRoute = pathname.endsWith("/submit");
 
   const handleCategorySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -183,6 +193,16 @@ export default function HubCategoryInstancePage() {
                               </tbody>
                             </table>
                           </form>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                ) : isCommentsRoute ? (
+                  <table cellPadding="0" cellSpacing="0">
+                    <tbody>
+                      <tr>
+                        <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+                          <CommentsComponent />
                         </td>
                       </tr>
                     </tbody>
