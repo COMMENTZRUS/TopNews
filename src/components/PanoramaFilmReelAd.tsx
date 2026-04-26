@@ -23,6 +23,74 @@ type PanoramaFilmReelAdProps = {
   publisherId?: string;
 };
 
+function SideBanner({
+  href,
+  label,
+  headline,
+  cta,
+  accent,
+}: {
+  href: string;
+  label: string;
+  headline: string;
+  cta: string;
+  accent: string;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener sponsored"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        borderRadius: "8px",
+        overflow: "hidden",
+        border: "1px solid rgba(117, 102, 168, 0.58)",
+        minHeight: "136px",
+        background:
+          "linear-gradient(145deg, rgba(5, 11, 39, 0.98), rgba(9, 7, 27, 0.98))",
+        color: "#eef2ff",
+        padding: "10px 10px 8px",
+        textDecoration: "none",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+        <strong style={{ fontSize: "12px", letterSpacing: "0.08em" }}>{label}</strong>
+        <span
+          style={{
+            fontSize: "10px",
+            color: "#d6dcff",
+            border: "1px solid rgba(191, 201, 255, 0.35)",
+            borderRadius: "999px",
+            padding: "1px 6px",
+          }}
+        >
+          Ad
+        </span>
+      </div>
+      <p style={{ margin: "8px 0 10px", fontSize: "19px", lineHeight: 1.1, fontWeight: 700 }}>
+        {headline}
+      </p>
+      <span
+        style={{
+          display: "inline-flex",
+          width: "fit-content",
+          borderRadius: "6px",
+          padding: "5px 9px",
+          background: accent,
+          color: "#fff",
+          fontSize: "11px",
+          fontWeight: 700,
+        }}
+      >
+        {cta}
+      </span>
+    </a>
+  );
+}
+
 export default function PanoramaFilmReelAd({
   placementId = "catalog-topnews-network-display-300x250",
   publisherId = "pub_topnews_network",
@@ -80,84 +148,57 @@ export default function PanoramaFilmReelAd({
         width: "100vw",
         marginLeft: "calc(50% - 50vw)",
         marginRight: "calc(50% - 50vw)",
-        marginTop: "12px",
-        marginBottom: "10px",
+        marginTop: "9px",
+        marginBottom: "8px",
         overflowX: "auto",
-        borderTop: "12px solid #15103a",
-        borderBottom: "12px solid #15103a",
-        padding: "14px 16px",
+        borderTop: "7px solid #1b1447",
+        borderBottom: "7px solid #1b1447",
+        padding: "7px 12px",
         background:
-          "radial-gradient(circle at 8px 8px, rgba(0, 0, 0, 0.8) 5px, transparent 6px) 0 0 / 38px 38px repeat-x, radial-gradient(circle at 8px calc(100% - 8px), rgba(0, 0, 0, 0.8) 5px, transparent 6px) 0 100% / 38px 38px repeat-x, linear-gradient(180deg, rgba(15, 9, 45, 0.98), rgba(6, 4, 24, 0.98))",
+          "radial-gradient(circle at 5px 5px, rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 0 / 24px 24px repeat-x, radial-gradient(circle at 5px calc(100% - 5px), rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 100% / 24px 24px repeat-x, linear-gradient(180deg, rgba(18, 11, 52, 0.98), rgba(7, 5, 26, 0.98))",
       }}
     >
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(300px, 1fr) minmax(460px, 1.55fr) minmax(300px, 1fr)",
-          minWidth: "1220px",
-          gap: "14px",
+          gridTemplateColumns: "minmax(280px, 1fr) minmax(430px, 1.55fr) minmax(280px, 1fr)",
+          minWidth: "1080px",
+          gap: "8px",
           alignItems: "stretch",
         }}
       >
-        <a
-          href="https://topnews.network/denizen"
-          target="_blank"
-          rel="noreferrer noopener sponsored"
-          style={{
-            display: "flex",
-            borderRadius: "10px",
-            overflow: "hidden",
-            border: "1px solid rgba(171, 150, 229, 0.42)",
-            minHeight: "250px",
-            background: "rgba(14, 8, 44, 0.92)",
-          }}
-        >
-          <img
-            src="https://panoramaprotocol.com/demo/topnews-denizen.png"
-            alt="Sponsored crypto from Denizen"
-            style={{ width: "100%", objectFit: "contain", background: "#ffffff", padding: "8px" }}
-            loading="lazy"
-            decoding="async"
-          />
-        </a>
+        <SideBanner
+          href="https://topnews.network/crypto"
+          label="LUMEN"
+          headline="High-throughput RPC for builders"
+          cta="Get started"
+          accent="linear-gradient(90deg, #6d5bff, #7f3cff)"
+        />
         <div
           style={{
-            border: "1px solid rgba(171, 150, 229, 0.42)",
-            borderRadius: "10px",
+            border: "1px solid rgba(117, 102, 168, 0.58)",
+            borderRadius: "8px",
             background: "rgba(14, 8, 44, 0.92)",
-            minHeight: "290px",
-            padding: "10px",
+            minHeight: "146px",
+            padding: "6px",
           }}
         >
           <div id={mountId} data-panorama-root="" />
         </div>
-        <a
-          href="https://topnews.network/degen"
-          target="_blank"
-          rel="noreferrer noopener sponsored"
-          style={{
-            display: "flex",
-            borderRadius: "10px",
-            overflow: "hidden",
-            border: "1px solid rgba(171, 150, 229, 0.42)",
-            minHeight: "250px",
-            background: "rgba(14, 8, 44, 0.92)",
-          }}
-        >
-          <img
-            src="https://panoramaprotocol.com/demo/topnews-degen.png"
-            alt="Sponsored crypto from Degen"
-            style={{ width: "100%", objectFit: "cover" }}
-            loading="lazy"
-            decoding="async"
-          />
-        </a>
+        <SideBanner
+          href="https://topnews.network/crypto"
+          label="CIRCLE"
+          headline="Payments built for the internet"
+          cta="Build now"
+          accent="linear-gradient(90deg, #1d84ff, #00a9ff)"
+        />
       </div>
       <style>{`
         #${mountId} .panorama-ad-slot { max-width: none !important; margin: 0 !important; }
-        #${mountId} .panorama-ad-inner { border-radius: 10px !important; min-height: 250px !important; }
-        #${mountId} .panorama-ad-body { padding: 26px 12px 12px !important; min-height: 210px !important; }
+        #${mountId} .panorama-ad-inner { border-radius: 8px !important; min-height: 132px !important; }
+        #${mountId} .panorama-ad-body { padding: 22px 8px 8px !important; min-height: 98px !important; }
         #${mountId} .panorama-ad-body img { width: 100% !important; max-width: 100% !important; border-radius: 8px !important; }
+        #${mountId} .panorama-ad-foot { padding: 5px 8px !important; font-size: 10px !important; }
       `}</style>
       <div ref={scriptAnchorRef} aria-hidden style={{ display: "none" }} />
     </div>
