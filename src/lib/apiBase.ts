@@ -1,51 +1,42 @@
-const DEFAULT_API_BASE_URL = "https://toptop-api-facbf95cbd23.herokuapp.com";
+/** Historical Heroku origin still embedded in older components; rewritten at fetch time. */
+const LEGACY_HEROKU_API = "https://toptop-api-facbf95cbd23.herokuapp.com";
 
-const LEGACY_API_HOSTS = new Set([
-  "https://toptop-api-facbf95cbd23.herokuapp.com",
-  "https://crypto-api-3-6bf97d4979d1.herokuapp.com",
-]);
+const CANONICAL_PROD_API = "https://api.topnews.network";
 
-const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
-
-const getConfiguredApiBase = () => {
-  const rawValue = import.meta.env.VITE_API_BASE_URL;
-  if (typeof rawValue !== "string" || rawValue.trim().length === 0) {
-    return DEFAULT_API_BASE_URL;
+/** TopNews API origin (no trailing slash). */
+export function getApiBase(): string {
+  const fromEnv = import.meta.env.VITE_API_BASE_URL;
+  if (typeof fromEnv === "string" && fromEnv.trim()) {
+    return String(fromEnv).replace(/\/$/, "");
   }
-
-  return trimTrailingSlash(rawValue.trim());
-};
-
-const toAbsoluteUrl = (input: RequestInfo | URL) => {
-  if (typeof input === "string") {
-    return new URL(input, window.location.origin);
+  if (import.meta.env.DEV) {
+    return "http://localhost:3000";
   }
+  return CANONICAL_PROD_API;
+}
 
-  if (input instanceof URL) {
-    return input;
-  }
+/**
+ * Rewrites hardcoded legacy Heroku `fetch` URLs to the resolved API base,
+ * so older components keep working until every URL uses `getApiBase()`.
+ */
+export function installApiFetchRewrite(): void {
+  if (typeof window === "undefined") return;
+  const target = getApiBase();
+  if (target === LEGACY_HEROKU_API) return;
 
-  return new URL(input.url, window.location.origin);
-};
-
-export const installApiFetchRewrite = () => {
-  if (typeof window === "undefined" || typeof window.fetch !== "function") {
-    return;
-  }
-
-  const apiBase = getConfiguredApiBase();
-  const originalFetch = window.fetch.bind(window);
+  const orig = window.fetch.bind(window);
 
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const requestUrl = toAbsoluteUrl(input);
-    const requestOrigin = requestUrl.origin;
-    const normalizedLegacyOrigin = trimTrailingSlash(requestOrigin);
-
-    if (LEGACY_API_HOSTS.has(normalizedLegacyOrigin)) {
-      const rewritten = `${apiBase}${requestUrl.pathname}${requestUrl.search}${requestUrl.hash}`;
-      return originalFetch(rewritten, init);
+    if (typeof input === "string" && input.startsWith(LEGACY_HEROKU_API)) {
+      return orig(`${target}${input.slice(LEGACY_HEROKU_API.length)}`, init);
     }
-
-    return originalFetch(input, init);
+    if (input instanceof Request && input.url.startsWith(LEGACY_HEROKU_API)) {
+      const next = new Request(
+        `${target}${input.url.slice(LEGACY_HEROKU_API.length)}`,
+        input,
+      );
+      return orig(next, init);
+    }
+    return orig(input, init);
   };
-};
+}

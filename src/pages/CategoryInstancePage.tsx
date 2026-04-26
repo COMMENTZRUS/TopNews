@@ -1,0 +1,249 @@
+import { useMemo } from "react";
+import { Link, useLocation } from "react-router-dom";
+import "../../public/news.css";
+import HeaderMain from "./header";
+import { usePrivy } from "@privy-io/react-auth";
+import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
+import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
+import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
+import { getApiBase } from "../lib/apiBase";
+import { matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
+
+const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
+
+export default function CategoryInstancePage() {
+  const { login } = usePrivy();
+  const { pathname } = useLocation();
+
+  const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
+
+  if (!parsed) {
+    return (
+      <div id="root" style={{ padding: 24, fontFamily: "sans-serif" }}>
+        Unknown category instance for <code>{pathname}</code>
+      </div>
+    );
+  }
+
+  const { def, view } = parsed;
+  const { title, accent, pathPrefix, categoryKey } = def;
+
+  const handleCategorySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const username = localStorage.getItem("username");
+    if (!username || username === "null") {
+      login();
+      return;
+    }
+
+    const formData = new FormData(event.currentTarget);
+    const submitTitle = String(formData.get("title") || "").trim();
+    const submitUrl = String(formData.get("url") || "").trim();
+    const submitText = String(formData.get("text") || "").trim();
+
+    if (!submitTitle) {
+      alert("Title is required.");
+      return;
+    }
+
+    const response = await fetch(`${getApiBase()}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: submitTitle,
+        url: submitUrl,
+        points: 0,
+        text: submitText,
+        author: username,
+        isFlagged: 0,
+        category: categoryKey,
+      }),
+    });
+
+    if (!response.ok) {
+      alert("Submit failed. Please try again.");
+      return;
+    }
+
+    window.location.href = pathPrefix;
+  };
+
+  const body =
+    view === "submit" ? (
+      <table border={0}>
+        <tbody>
+          <tr>
+            <td style={{ padding: "8px 12px", color: "#444", fontSize: "12px" }}>
+              Submitting to: <strong>{title}</strong>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <form onSubmit={handleCategorySubmit}>
+                <table border={0}>
+                  <tbody>
+                    <tr>
+                      <td>title</td>
+                      <td>
+                        <input type="text" name="title" id="title" style={{ minWidth: "314px" }} />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>url</td>
+                      <td>
+                        <input
+                          type="url"
+                          name="url"
+                          id="url"
+                          size={50}
+                          style={{ width: "90%", maxWidth: "414px" }}
+                        />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>text</td>
+                      <td>
+                        <textarea name="text" rows={4} cols={49} id="body" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td />
+                      <td>
+                        <button type="submit">Submit</button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </form>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : view === "comments" ? (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <HubCategoryCommentItems feedKey={categoryKey} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : view === "jobs" ? (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <CategoryJobsFeed categoryKey={categoryKey} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : view === "new" ? (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <CategoryItemsFeed categoryKey={categoryKey} mode="newest" />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : view === "ask" ? (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <CategoryItemsFeed categoryKey={categoryKey} mode="ask" />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : view === "show" ? (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <CategoryItemsFeed categoryKey={categoryKey} mode="show" />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <CategoryItemsFeed categoryKey={categoryKey} mode="main" />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    );
+
+  return (
+    <div id="root">
+      <script type="module" src="index.mjs"></script>
+      <center>
+        <table id="hnmain" cellPadding="0" cellSpacing="0" width="85%" style={{ backgroundColor: "#f5f8f8" }}>
+          <tbody>
+            <tr>
+              <td style={{ backgroundColor: accent }}>
+                <table cellPadding="0" cellSpacing="0" width="100%" style={{ padding: "2px" }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ lineHeight: "12pt", height: "18px" }}>
+                        <span className="pagetop" style={{ color: "white" }}>
+                          <b className="hnname" style={{ color: "white" }}>
+                            <Link style={{ color: "white", marginLeft: "3px" }} to={pathPrefix}>
+                              {title}
+                            </Link>{" "}
+                          </b>
+                          {SUBNAV.map((item, idx) => (
+                            <span key={item}>
+                              {idx > 0 ? " | " : ""}
+                              <Link to={`${pathPrefix}/${item}`} style={{ color: "white" }}>
+                                {item}
+                              </Link>
+                            </span>
+                          ))}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: "right", paddingRight: "4px" }}>
+                        <span className="pagetop" style={{ color: "white", display: "block" }}>
+                          <div id="log" style={{ cursor: "pointer" }} />
+                          <HeaderMain />
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+            <tr id="pagespace" style={{ height: "5px" }} />
+            <tr>
+              <td style={{ padding: "6px 10px 2px", fontSize: "11px", color: "#5c5c5c" }}>
+                Instance: <strong>{title}</strong>
+              </td>
+            </tr>
+            <tr>
+              <td>{body}</td>
+            </tr>
+            <tr>
+              <td>
+                <img src="./Hacker News_files/s.gif" height="10" width="0" alt="" />
+                <table width="100%" cellSpacing="0" cellPadding="1">
+                  <tbody>
+                    <tr>
+                      <td style={{ backgroundColor: accent }} />
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </center>
+    </div>
+  );
+}

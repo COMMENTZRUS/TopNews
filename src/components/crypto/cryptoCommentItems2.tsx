@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 import RenderReplies from "./renderReplies";
+import { getApiBase } from "../../lib/apiBase";
 
 interface Comment {
   _id: string;
@@ -26,20 +27,25 @@ interface UserProtectedData {
   upvotedSubmissions: string[];
   // Add other fields as needed based on the API response
 }
-const CommentsPage: React.FC = () => {
+
+const API_BASE = getApiBase();
+
+type CommentsPageProps = { categoryKey?: string };
+
+const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) => {
   const [comments, setComments] = useState<Comment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
   const { login } = usePrivy();
   const fetchComments = async (pageNum: number) => {
     try {
       const response = await fetch(
-        "https://toptop-api-facbf95cbd23.herokuapp.com/comments/comments/newest/pages/cat",
+        `${API_BASE}/comments/comments/newest/pages/cat`,
         {
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ pageNumber: pageNum || 0, cat: "Crypto" }),
+          body: JSON.stringify({ pageNumber: pageNum || 0, cat: categoryKey }),
         }
       );
       if (!response.ok) throw new Error(`Error: ${response.status}`);
@@ -59,7 +65,7 @@ const CommentsPage: React.FC = () => {
       return;
     }
 
-    const USER_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/users/findProtected/${username}`;
+    const USER_URL = `${API_BASE}/users/findProtected/${username}`;
 
     try {
       const response = await fetch(USER_URL, {
@@ -135,10 +141,10 @@ const CommentsPage: React.FC = () => {
   });
   const handleDeleteComment = async (id: string) => {
     try {
-      const response = await fetch(
-        `https://toptop-api-facbf95cbd23.herokuapp.com/comments/${id}`,
-        { method: "DELETE", headers: { "Content-Type": "application/json" } }
-      );
+      const response = await fetch(`${API_BASE}/comments/${id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      });
       if (response.ok) {
         setComments((prev) => prev.filter((comment) => comment._id !== id));
       }
@@ -148,9 +154,7 @@ const CommentsPage: React.FC = () => {
   };
 
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `https://toptop-api-facbf95cbd23.herokuapp.com/comments/${
-      isUpvote ? "upVote" : "downVote"
-    }/${id}`;
+    const url = `${API_BASE}/comments/${isUpvote ? "upVote" : "downVote"}/${id}`;
     try {
       const response = await fetch(url, {
         method: "PUT",
@@ -290,7 +294,7 @@ const CommentsPage: React.FC = () => {
       setComments(usersData || []);
     };
     loadData();
-  }, [pageNumber]);
+  }, [pageNumber, categoryKey]);
   useEffect(() => {
     fetchCurrentUser1();
   }, [comments]);

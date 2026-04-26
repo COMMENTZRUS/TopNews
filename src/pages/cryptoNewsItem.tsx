@@ -21,6 +21,7 @@ const fetchData = async (body: string, id: string) => {
   // const url = document.getElementById("url").value;
   // const body = document.getElementById("body").value;
   const username = localStorage.getItem("username");
+  const category = localStorage.getItem("tnCommentCategory") || "Crypto";
 
   // console.log("body:", body);
 
@@ -35,7 +36,7 @@ const fetchData = async (body: string, id: string) => {
         comment: body || "",
         author: username,
         isFlagged: 0,
-        category: "Crypto",
+        category,
         item: id,
         replies: [],
       }),
