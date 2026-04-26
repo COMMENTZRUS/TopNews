@@ -106,17 +106,21 @@ export default function PanoramaFilmReelAd({
   return (
     <div
       style={{
+        position: "relative",
+        left: "50%",
+        right: "50%",
         width: "100vw",
-        marginLeft: "calc(50% - 50vw)",
-        marginRight: "calc(50% - 50vw)",
+        marginLeft: "-50vw",
+        marginRight: "-50vw",
         marginTop: "8px",
         marginBottom: "8px",
         overflowX: "auto",
-        borderTop: "6px solid #1b1447",
-        borderBottom: "6px solid #1b1447",
+        borderTop: "8px solid #181142",
+        borderBottom: "8px solid #181142",
         padding: "6px 8px",
+        boxSizing: "border-box",
         background:
-          "radial-gradient(circle at 5px 5px, rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 0 / 24px 24px repeat-x, radial-gradient(circle at 5px calc(100% - 5px), rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 100% / 24px 24px repeat-x, linear-gradient(180deg, rgba(18, 11, 52, 0.98), rgba(7, 5, 26, 0.98))",
+          "radial-gradient(circle at 6px 6px, rgba(0, 0, 0, 0.9) 4px, transparent 4.7px) 0 0 / 28px 28px repeat-x, radial-gradient(circle at 6px calc(100% - 6px), rgba(0, 0, 0, 0.9) 4px, transparent 4.7px) 0 100% / 28px 28px repeat-x, linear-gradient(180deg, rgba(22, 14, 62, 0.99), rgba(8, 5, 28, 0.99))",
       }}
     >
       <div
