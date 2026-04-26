@@ -15,7 +15,7 @@ const privyClientConfig: PrivyClientConfig = {
   embeddedWallets: {
     createOnLogin: "users-without-wallets",
   },
-  loginMethods: ["wallet", "email", "farcaster"],
+  loginMethods: ["wallet", "email", "twitter", "farcaster"],
 };
 
 export default function Providers({ children }: { children: React.ReactNode }) {
