@@ -115,7 +115,7 @@ export default function PanoramaFilmReelAd({
           <img
             src="https://panoramaprotocol.com/demo/topnews-denizen.png"
             alt="Sponsored crypto from Denizen"
-            style={{ width: "100%", objectFit: "cover" }}
+            style={{ width: "100%", objectFit: "contain", background: "#ffffff", padding: "8px" }}
             loading="lazy"
             decoding="async"
           />
