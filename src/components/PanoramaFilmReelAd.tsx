@@ -17,6 +17,8 @@ declare global {
 const MARKET_API_FALLBACK = "https://api.market.commentprotocol.com";
 const LOADER_ORIGIN_FALLBACK = "https://panoramaprotocol.com";
 const ASSET_ORIGIN_FALLBACK = "https://panoramaprotocol.com";
+const SLOT_HEIGHT_PX = 170;
+const STRIP_MIN_WIDTH_PX = 1140;
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -48,7 +50,7 @@ function SideBanner({
         borderRadius: "8px",
         overflow: "hidden",
         border: "1px solid rgba(117, 102, 168, 0.58)",
-        minHeight: "136px",
+        height: `${SLOT_HEIGHT_PX}px`,
         background:
           "linear-gradient(145deg, rgba(5, 11, 39, 0.98), rgba(9, 7, 27, 0.98))",
         color: "#eef2ff",
@@ -153,7 +155,7 @@ export default function PanoramaFilmReelAd({
         overflowX: "auto",
         borderTop: "7px solid #1b1447",
         borderBottom: "7px solid #1b1447",
-        padding: "7px 12px",
+        padding: "6px 10px",
         background:
           "radial-gradient(circle at 5px 5px, rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 0 / 24px 24px repeat-x, radial-gradient(circle at 5px calc(100% - 5px), rgba(0, 0, 0, 0.8) 3px, transparent 3.8px) 0 100% / 24px 24px repeat-x, linear-gradient(180deg, rgba(18, 11, 52, 0.98), rgba(7, 5, 26, 0.98))",
       }}
@@ -161,9 +163,9 @@ export default function PanoramaFilmReelAd({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(280px, 1fr) minmax(430px, 1.55fr) minmax(280px, 1fr)",
-          minWidth: "1080px",
-          gap: "8px",
+          gridTemplateColumns: "minmax(330px, 1fr) minmax(450px, 1.15fr) minmax(330px, 1fr)",
+          minWidth: `${STRIP_MIN_WIDTH_PX}px`,
+          gap: "9px",
           alignItems: "stretch",
         }}
       >
@@ -179,8 +181,9 @@ export default function PanoramaFilmReelAd({
             border: "1px solid rgba(117, 102, 168, 0.58)",
             borderRadius: "8px",
             background: "rgba(14, 8, 44, 0.92)",
-            minHeight: "146px",
-            padding: "6px",
+            height: `${SLOT_HEIGHT_PX}px`,
+            padding: "0",
+            overflow: "hidden",
           }}
         >
           <div id={mountId} data-panorama-root="" />
@@ -195,10 +198,40 @@ export default function PanoramaFilmReelAd({
       </div>
       <style>{`
         #${mountId} .panorama-ad-slot { max-width: none !important; margin: 0 !important; }
-        #${mountId} .panorama-ad-inner { border-radius: 8px !important; min-height: 132px !important; }
-        #${mountId} .panorama-ad-body { padding: 22px 8px 8px !important; min-height: 98px !important; }
-        #${mountId} .panorama-ad-body img { width: 100% !important; max-width: 100% !important; border-radius: 8px !important; }
-        #${mountId} .panorama-ad-foot { padding: 5px 8px !important; font-size: 10px !important; }
+        #${mountId} .panorama-ad-inner {
+          border-radius: 8px !important;
+          height: ${SLOT_HEIGHT_PX}px !important;
+          min-height: ${SLOT_HEIGHT_PX}px !important;
+          display: flex !important;
+          flex-direction: column !important;
+          border: 0 !important;
+          background: rgba(7, 10, 33, 0.98) !important;
+        }
+        #${mountId} .panorama-ad-body {
+          padding: 20px 8px 6px !important;
+          min-height: 0 !important;
+          flex: 1 !important;
+          display: flex !important;
+          align-items: stretch !important;
+        }
+        #${mountId} .panorama-ad-body > a,
+        #${mountId} .panorama-ad-body > span {
+          width: 100% !important;
+          display: block !important;
+        }
+        #${mountId} .panorama-ad-body img {
+          width: 100% !important;
+          height: 100% !important;
+          max-width: 100% !important;
+          object-fit: cover !important;
+          border-radius: 7px !important;
+        }
+        #${mountId} .panorama-ad-foot {
+          padding: 4px 8px !important;
+          font-size: 10px !important;
+          min-height: 24px !important;
+          border-top: 1px solid rgba(255,255,255,0.08) !important;
+        }
       `}</style>
       <div ref={scriptAnchorRef} aria-hidden style={{ display: "none" }} />
     </div>
