@@ -4,6 +4,7 @@ import "../../public/news.css"; // Adjust the path to your CSS file
 import { useEffect } from "react";
 import { usePopup } from "../assets/providers/popupContext";
 import Popup from "./usernamePopup";
+import { getApiBase } from "../lib/apiBase";
 // import Popup from "./usernamePopup";
 
 function HeaderMain() {
@@ -65,7 +66,7 @@ function HeaderMain() {
       if (user) {
         try {
           const response = await fetch(
-            `https://toptop-api-facbf95cbd23.herokuapp.com/users/find/privy/${user?.id}`
+            `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user?.id ?? ""))}`,
           );
           if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);

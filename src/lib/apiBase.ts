@@ -1,5 +1,8 @@
-/** Historical Heroku origin still embedded in older components; rewritten at fetch time. */
-const LEGACY_HEROKU_API = "https://toptop-api-facbf95cbd23.herokuapp.com";
+/** Historical Heroku origins still embedded in older components; rewritten at fetch time. */
+const LEGACY_HEROKU_APIS = [
+  "https://toptop-api-facbf95cbd23.herokuapp.com",
+  "https://crypto-api-3-6bf97d4979d1.herokuapp.com",
+] as const;
 
 const CANONICAL_PROD_API = "https://api.topnews.network";
 
@@ -19,23 +22,32 @@ export function getApiBase(): string {
  * Rewrites hardcoded legacy Heroku `fetch` URLs to the resolved API base,
  * so older components keep working until every URL uses `getApiBase()`.
  */
+function rewriteLegacyUrl(url: string, target: string): string | null {
+  for (const legacy of LEGACY_HEROKU_APIS) {
+    if (url.startsWith(legacy)) {
+      return `${target}${url.slice(legacy.length)}`;
+    }
+  }
+  return null;
+}
+
 export function installApiFetchRewrite(): void {
   if (typeof window === "undefined") return;
   const target = getApiBase();
-  if (target === LEGACY_HEROKU_API) return;
+  if (LEGACY_HEROKU_APIS.some((l) => l === target)) return;
 
   const orig = window.fetch.bind(window);
 
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    if (typeof input === "string" && input.startsWith(LEGACY_HEROKU_API)) {
-      return orig(`${target}${input.slice(LEGACY_HEROKU_API.length)}`, init);
+    if (typeof input === "string") {
+      const next = rewriteLegacyUrl(input, target);
+      if (next) return orig(next, init);
     }
-    if (input instanceof Request && input.url.startsWith(LEGACY_HEROKU_API)) {
-      const next = new Request(
-        `${target}${input.url.slice(LEGACY_HEROKU_API.length)}`,
-        input,
-      );
-      return orig(next, init);
+    if (input instanceof Request) {
+      const next = rewriteLegacyUrl(input.url, target);
+      if (next) {
+        return orig(new Request(next, input), init);
+      }
     }
     return orig(input, init);
   };

@@ -237,7 +237,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
       <table id="container">
         <tbody style={{ display: "grid" }}>
           {users.map((user, index) => (
-            <React.Fragment key={user._id}>
+            <React.Fragment key={String(user._id ?? user.id ?? index)}>
               <tr className="athing">
                 <td className="title">
                   <span

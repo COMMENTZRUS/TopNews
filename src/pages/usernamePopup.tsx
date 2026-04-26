@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import "./Popup.css"; // Create this file for styling
 import { usePrivy } from "@privy-io/react-auth";
 import { usePopup } from "../assets/providers/popupContext";
+import { getApiBase } from "../lib/apiBase";
 
 // Extend the global Window interface
 declare global {
@@ -23,7 +24,7 @@ async function fetchData(): Promise<void> {
   const privyInput = localStorage.getItem("privyIdInput") || "";
 
   try {
-    const response = await fetch('https://toptop-api-facbf95cbd23.herokuapp.com/users', {
+    const response = await fetch(`${getApiBase()}/users`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
