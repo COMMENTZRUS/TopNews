@@ -1,5 +1,6 @@
 import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
+import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
 
 // Helper functions for fetching data
 const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/items/main/pages/cat";
@@ -313,6 +314,13 @@ const MemecoinItems: React.FC = () => {
                   </span>
                 </td>
               </tr>
+              {(index + 1) % 20 === 0 ? (
+                <tr>
+                  <td colSpan={2}>
+                    <PanoramaFilmReelAd />
+                  </td>
+                </tr>
+              ) : null}
             </React.Fragment>
           ))}
         </tbody>

@@ -5,6 +5,12 @@ interface ImportMetaEnv {
   readonly VITE_PRIVY_APP_ID?: string;
   readonly NEXT_PUBLIC_PRIVY_APP_ID?: string;
   readonly VITE_DISABLE_PRIVY?: string;
+  readonly VITE_PANORAMA_MARKET_API?: string;
+  readonly VITE_PANORAMA_LOADER_ORIGIN?: string;
+  readonly VITE_PANORAMA_ASSET_ORIGIN?: string;
+  readonly NEXT_PUBLIC_PANORAMA_MARKET_API?: string;
+  readonly NEXT_PUBLIC_PANORAMA_LOADER_ORIGIN?: string;
+  readonly NEXT_PUBLIC_PANORAMA_ASSET_ORIGIN?: string;
 }
 
 interface ImportMeta {
