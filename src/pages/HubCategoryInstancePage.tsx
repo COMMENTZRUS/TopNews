@@ -54,7 +54,7 @@ export default function HubCategoryInstancePage() {
         <table id="hnmain" cellPadding="0" cellSpacing="0" width="85%" style={{ backgroundColor: "#f5f8f8" }}>
           <tbody>
             <tr>
-              <td style={{ backgroundColor: "#053eff" }}>
+              <td style={{ backgroundColor: accent }}>
                 <table cellPadding="0" cellSpacing="0" width="100%" style={{ padding: "2px" }}>
                   <tbody>
                     <tr>
