@@ -106,7 +106,9 @@ export default function PanoramaFilmReelAd({
   return (
     <div
       style={{
-        width: "100%",
+        width: "100vw",
+        marginLeft: "calc(50% - 50vw)",
+        marginRight: "calc(50% - 50vw)",
         marginTop: "8px",
         marginBottom: "8px",
         overflowX: "auto",
