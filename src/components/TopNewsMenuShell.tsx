@@ -176,12 +176,12 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
                 <a style={{ color: "#053eff", margin: "5px" }} href="/denizen/good-books">
-                  <u>Good Books</u>
+                  <u>Books</u>
                 </a>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
                 <a style={{ color: "purple", margin: "5px" }} href="/denizen/open-source-ai">
-                  <u>Open Source AI</u>
+                  <u>OSS AI</u>
                 </a>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
@@ -215,7 +215,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
                 <a style={{ color: "#122ea8", margin: "5px" }} href="/denizen/travel-destinations">
-                  <u>Travel Destinations</u>
+                  <u>Destinations</u>
                 </a>
               </div>
             </div>
