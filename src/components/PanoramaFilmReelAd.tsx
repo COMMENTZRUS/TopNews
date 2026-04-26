@@ -1,4 +1,4 @@
-const SLOT_HEIGHT_PX = 168;
+const SLOT_HEIGHT_PX = 52;
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -27,44 +27,46 @@ function SideBanner({
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        borderRadius: "8px",
+        borderRadius: "3px",
         overflow: "hidden",
-        border: "1px solid rgba(121, 110, 176, 0.62)",
+        border: "1px solid rgba(25, 20, 50, 0.22)",
         height: `${SLOT_HEIGHT_PX}px`,
-        background:
-          "linear-gradient(145deg, rgba(5, 11, 39, 0.98), rgba(9, 7, 27, 0.98))",
-        color: "#eef2ff",
-        padding: "9px 10px 8px",
+        background: "#f7f7fb",
+        color: "#0d0f1f",
+        padding: "5px 8px 4px",
+        boxSizing: "border-box",
         textDecoration: "none",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
-        <strong style={{ fontSize: "12px", letterSpacing: "0.08em" }}>{label}</strong>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", alignItems: "center" }}>
+        <strong style={{ fontSize: "10px", letterSpacing: "0.06em" }}>{label}</strong>
         <span
           style={{
-            fontSize: "10px",
-            color: "#d6dcff",
-            border: "1px solid rgba(191, 201, 255, 0.35)",
+            fontSize: "9px",
+            color: "#5a6289",
+            border: "1px solid rgba(90, 98, 137, 0.35)",
             borderRadius: "999px",
-            padding: "1px 6px",
+            padding: "0 5px",
+            lineHeight: 1.2,
           }}
         >
           Ad
         </span>
       </div>
-      <p style={{ margin: "7px 0 10px", fontSize: "18px", lineHeight: 1.1, fontWeight: 700 }}>
+      <p style={{ margin: "4px 0 5px", fontSize: "12px", lineHeight: 1.1, fontWeight: 700 }}>
         {headline}
       </p>
       <span
         style={{
           display: "inline-flex",
           width: "fit-content",
-          borderRadius: "6px",
-          padding: "5px 9px",
+          borderRadius: "4px",
+          padding: "2px 7px",
           background: accent,
           color: "#fff",
-          fontSize: "11px",
+          fontSize: "9px",
           fontWeight: 700,
+          lineHeight: 1.2,
         }}
       >
         {cta}
@@ -81,11 +83,11 @@ function SideImageAd({ href, src, alt }: { href: string; src: string; alt: strin
       rel="noreferrer noopener sponsored"
       style={{
         display: "block",
-        borderRadius: "8px",
+        borderRadius: "3px",
         overflow: "hidden",
-        border: "1px solid rgba(121, 110, 176, 0.62)",
+        border: "1px solid rgba(25, 20, 50, 0.22)",
         height: `${SLOT_HEIGHT_PX}px`,
-        background: "rgba(8, 8, 20, 0.98)",
+        background: "#f7f7fb",
       }}
     >
       <img
@@ -106,66 +108,77 @@ export default function PanoramaFilmReelAd({
   return (
     <div
       style={{
-        position: "relative",
-        left: "50%",
-        right: "50%",
         width: "100vw",
-        marginLeft: "-50vw",
-        marginRight: "-50vw",
-        marginTop: "8px",
-        marginBottom: "8px",
-        overflowX: "auto",
-        borderTop: "8px solid #181142",
-        borderBottom: "8px solid #181142",
-        padding: "6px 8px",
+        marginLeft: "calc(50% - 50vw)",
+        height: "72px",
+        padding: "10px 56px",
+        display: "grid",
+        gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+        gap: "18px",
+        position: "relative",
+        overflow: "hidden",
         boxSizing: "border-box",
+        color: "#eef2ff",
         background:
-          "radial-gradient(circle at 6px 6px, rgba(0, 0, 0, 0.9) 4px, transparent 4.7px) 0 0 / 28px 28px repeat-x, radial-gradient(circle at 6px calc(100% - 6px), rgba(0, 0, 0, 0.9) 4px, transparent 4.7px) 0 100% / 28px 28px repeat-x, linear-gradient(180deg, rgba(22, 14, 62, 0.99), rgba(8, 5, 28, 0.99))",
+          "linear-gradient(180deg, #2a2357 0%, #6c5bb8 12%, #241b4c 26%, #241b4c 74%, #6c5bb8 88%, #2a2357 100%)",
+        boxShadow:
+          "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.42)",
       }}
     >
-      <div
+      <span
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(5, minmax(190px, 1fr))",
-          minWidth: "980px",
-          gap: "8px",
-          alignItems: "stretch",
+          position: "absolute",
+          left: 0,
+          top: "3px",
+          width: "100%",
+          height: "6px",
+          zIndex: 1,
+          opacity: 0.9,
+          pointerEvents: "none",
+          backgroundImage:
+            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 5px, transparent 5px, transparent 13px)",
         }}
-      >
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="LEDGER"
-          headline="Keep your crypto secure, everywhere."
-          cta="Shop now"
-          accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="COINBASE"
-          headline="The most trusted way to crypto"
-          cta="Get started"
-          accent="linear-gradient(90deg, #1d84ff, #4b63ff)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="NEXO"
-          headline="Earn up to 16% on your crypto"
-          cta="Start earning"
-          accent="linear-gradient(90deg, #00b88f, #33d17a)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="BINANCE.US"
-          headline="Buy crypto with low fees"
-          cta="Get started"
-          accent="linear-gradient(90deg, #d8a300, #f1b933)"
-        />
-        <SideImageAd
-          href="https://psyopanime.ai"
-          src="/psyopanime-ad.png"
-          alt="PsyopAnime sponsored creative"
-        />
-      </div>
+      />
+      <span
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: "3px",
+          width: "100%",
+          height: "6px",
+          zIndex: 1,
+          opacity: 0.9,
+          pointerEvents: "none",
+          backgroundImage:
+            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 5px, transparent 5px, transparent 13px)",
+        }}
+      />
+      <SideBanner
+        href="https://topnews.network/crypto"
+        label="LEDGER"
+        headline="Keep your crypto secure"
+        cta="Shop now"
+        accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
+      />
+      <SideBanner
+        href="https://topnews.network/crypto"
+        label="NEXO"
+        headline="Earn up to 16% crypto"
+        cta="Start earning"
+        accent="linear-gradient(90deg, #00b88f, #33d17a)"
+      />
+      <SideBanner
+        href="https://topnews.network/crypto"
+        label="BINANCE.US"
+        headline="Buy crypto with low fees"
+        cta="Get started"
+        accent="linear-gradient(90deg, #d8a300, #f1b933)"
+      />
+      <SideImageAd
+        href="https://psyopanime.ai"
+        src="/psyopanime-ad.png"
+        alt="PsyopAnime sponsored creative"
+      />
     </div>
   );
 }
