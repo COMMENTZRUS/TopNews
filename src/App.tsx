@@ -5,6 +5,7 @@ import TopNewsNetwork from "./pages/TopNewsNetwork";
 import DenizenSection from "./pages/DenizenSection";
 import DegenSection from "./pages/DegenSection";
 import DenizenCategoryPage from "./pages/DenizenCategoryPage";
+import DegenCategoryPage from "./pages/DegenCategoryPage";
 import MainCrypto from "./pages/MainCrypto";
 import CommentsCrypto from "./pages/CommentsCrypto";
 import CryptoNew from "./pages/cryptoNew";
@@ -87,6 +88,14 @@ function App() {
       <Route path="/denizen/online-courses" element={<DenizenCategoryPage />} />
       <Route path="/denizen/travel-destinations" element={<DenizenCategoryPage />} />
       <Route path="/degen" element={<DegenSection />} />
+      <Route path="/degen/dark-ai" element={<DegenCategoryPage />} />
+      <Route path="/degen/robotics" element={<DegenCategoryPage />} />
+      <Route path="/degen/cyberhacks" element={<DegenCategoryPage />} />
+      <Route path="/degen/psychedelics" element={<DegenCategoryPage />} />
+      <Route path="/degen/gangsta-rap" element={<DegenCategoryPage />} />
+      <Route path="/degen/politics" element={<DegenCategoryPage />} />
+      <Route path="/degen/sportsbetting" element={<DegenCategoryPage />} />
+      <Route path="/degen/degen" element={<DegenCategoryPage />} />
       <Route path="/angel" element={<Navigate to="/denizen" replace />} />
       <Route path="/demon" element={<Navigate to="/degen" replace />} />
       <Route path="/crypto" element={<MainCrypto />} />

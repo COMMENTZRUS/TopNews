@@ -220,6 +220,55 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
               </div>
             </div>
           </>
+        ) : hub === "degen" ? (
+          <>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#053eff", margin: "5px" }} href="/degen/dark-ai">
+                  <u>Dark AI</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "purple", margin: "5px" }} href="/degen/robotics">
+                  <u>Robotics</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "green", margin: "5px" }} href="/degen/cyberhacks">
+                  <u>CyberHacks</u>
+                </a>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#5d6d2a", margin: "5px" }} href="/degen/psychedelics">
+                  <u>Psychedelics</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "black", margin: "5px" }} href="/degen/gangsta-rap">
+                  <u>Gangsta Rap</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "orange", margin: "5px" }} href="/degen/politics">
+                  <u>Politics</u>
+                </a>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "red", margin: "5px" }} href="/degen/sportsbetting">
+                  <u>Sportsbetting</u>
+                </a>
+              </div>
+              <div style={{ margin: "5px", marginLeft: "0px" }}>
+                <a style={{ color: "#122ea8", margin: "5px" }} href="/degen/degen">
+                  <u>DEGEN</u>
+                </a>
+              </div>
+            </div>
+          </>
         ) : (
           <>
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
