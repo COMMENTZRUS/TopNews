@@ -1,5 +1,5 @@
 import { useMemo, type ComponentType } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import "../../public/news.css";
 import HeaderMain from "./header";
 import CryptoItems from "../components/crypto/cryptoMainItems";
@@ -61,16 +61,16 @@ export default function HubCategoryInstancePage() {
                       <td style={{ lineHeight: "12pt", height: "18px" }}>
                         <span className="pagetop" style={{ color: "white" }}>
                           <b className="hnname" style={{ color: "white" }}>
-                            <a style={{ color: "white", marginLeft: "3px" }} href={prefix}>
+                            <Link style={{ color: "white", marginLeft: "3px" }} to={prefix}>
                               {title}
-                            </a>{" "}
+                            </Link>{" "}
                           </b>
                           {SUBNAV.map((item, idx) => (
                             <span key={item}>
                               {idx > 0 ? " | " : ""}
-                              <a href={`${prefix}/${item}`} style={{ color: "white" }}>
+                              <Link to={`${prefix}/${item}`} style={{ color: "white" }}>
                                 {item}
-                              </a>
+                              </Link>
                             </span>
                           ))}
                         </span>
@@ -87,6 +87,11 @@ export default function HubCategoryInstancePage() {
               </td>
             </tr>
             <tr id="pagespace" style={{ height: "5px" }}></tr>
+            <tr>
+              <td style={{ padding: "6px 10px 2px", fontSize: "11px", color: "#5c5c5c" }}>
+                Instance: <strong>{title}</strong>
+              </td>
+            </tr>
             <tr>
               <td>
                 <table cellPadding="0" cellSpacing="0">
