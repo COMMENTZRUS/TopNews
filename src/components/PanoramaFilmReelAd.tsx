@@ -160,8 +160,8 @@ export default function PanoramaFilmReelAd({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(250px, 1fr))",
-          minWidth: "1020px",
+          gridTemplateColumns: "repeat(3, minmax(300px, 1fr))",
+          minWidth: "980px",
           gap: "8px",
           alignItems: "stretch",
         }}
@@ -191,13 +191,6 @@ export default function PanoramaFilmReelAd({
           headline="Payments built for the internet"
           cta="Build now"
           accent="linear-gradient(90deg, #1d84ff, #00a9ff)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="LEDGER"
-          headline="Secure your digital future"
-          cta="Shop now"
-          accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
         />
       </div>
       <style>{`
