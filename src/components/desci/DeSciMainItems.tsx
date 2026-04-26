@@ -1,6 +1,7 @@
 import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
 import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
+import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 
 // Helper functions for fetching data
 const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/items/main/pages/cat";
@@ -10,7 +11,7 @@ const fetchData = async (pageNum: number) => {
     const response = await fetch(API_URL, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pageNumber: pageNum || 0, cat: "DeSci" }),
+      body: JSON.stringify({ pageNumber: pageNum || 0, cat: resolveCategoryFeedKey("DeSci") }),
     });
 
     if (!response.ok) throw new Error(`Error: ${response.status}`);
