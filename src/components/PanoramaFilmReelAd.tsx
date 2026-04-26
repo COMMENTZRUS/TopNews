@@ -1,22 +1,3 @@
-import { useEffect, useMemo, useRef } from "react";
-
-declare global {
-  interface Window {
-    __PANORAMA_AD__?: {
-      apiUrl: string;
-      placementId: string;
-      publisherId: string;
-      assetOrigin?: string;
-      correlationId?: string;
-      mountId: string;
-      consentGranted?: boolean;
-    };
-  }
-}
-
-const MARKET_API_FALLBACK = "https://api.market.commentprotocol.com";
-const LOADER_ORIGIN_FALLBACK = "https://panoramaprotocol.com";
-const ASSET_ORIGIN_FALLBACK = "https://panoramaprotocol.com";
 const SLOT_HEIGHT_PX = 168;
 
 type PanoramaFilmReelAdProps = {
@@ -93,56 +74,9 @@ function SideBanner({
 }
 
 export default function PanoramaFilmReelAd({
-  placementId = "catalog-topnews-network-display-300x250",
-  publisherId = "pub_topnews_network",
+  placementId: _placementId = "catalog-topnews-network-display-300x250",
+  publisherId: _publisherId = "pub_topnews_network",
 }: PanoramaFilmReelAdProps) {
-  const mountId = useMemo(
-    () => `panorama-filmreel-${Math.random().toString(36).slice(2, 10)}`,
-    []
-  );
-  const scriptAnchorRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const apiUrl = (
-      import.meta.env.NEXT_PUBLIC_PANORAMA_MARKET_API ||
-      import.meta.env.VITE_PANORAMA_MARKET_API ||
-      MARKET_API_FALLBACK
-    ).trim();
-    const loaderOrigin = (
-      import.meta.env.NEXT_PUBLIC_PANORAMA_LOADER_ORIGIN ||
-      import.meta.env.VITE_PANORAMA_LOADER_ORIGIN ||
-      LOADER_ORIGIN_FALLBACK
-    ).replace(/\/$/, "");
-    const assetOrigin = (
-      import.meta.env.NEXT_PUBLIC_PANORAMA_ASSET_ORIGIN ||
-      import.meta.env.VITE_PANORAMA_ASSET_ORIGIN ||
-      ASSET_ORIGIN_FALLBACK
-    ).replace(/\/$/, "");
-
-    window.__PANORAMA_AD__ = {
-      apiUrl,
-      placementId,
-      publisherId,
-      assetOrigin,
-      correlationId:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `corr_${Date.now()}`,
-      mountId,
-      consentGranted: true,
-    };
-
-    const s = document.createElement("script");
-    s.src = `${loaderOrigin}/embed/panorama-display-loader.js`;
-    s.async = true;
-    scriptAnchorRef.current?.appendChild(s);
-
-    return () => {
-      delete window.__PANORAMA_AD__;
-      s.remove();
-    };
-  }, [mountId, placementId, publisherId]);
-
   return (
     <div
       style={{
@@ -160,7 +94,7 @@ export default function PanoramaFilmReelAd({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(3, minmax(300px, 1fr))",
+          gridTemplateColumns: "repeat(5, minmax(190px, 1fr))",
           minWidth: "980px",
           gap: "8px",
           alignItems: "stretch",
@@ -168,23 +102,32 @@ export default function PanoramaFilmReelAd({
       >
         <SideBanner
           href="https://topnews.network/crypto"
-          label="LUMEN"
-          headline="High-throughput RPC for builders"
-          cta="Get started"
-          accent="linear-gradient(90deg, #6d5bff, #7f3cff)"
+          label="LEDGER"
+          headline="Keep your crypto secure, everywhere."
+          cta="Shop now"
+          accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
         />
-        <div
-          style={{
-            border: "1px solid rgba(121, 110, 176, 0.62)",
-            borderRadius: "8px",
-            background: "rgba(14, 8, 44, 0.92)",
-            height: `${SLOT_HEIGHT_PX}px`,
-            padding: "0",
-            overflow: "hidden",
-          }}
-        >
-          <div id={mountId} data-panorama-root="" />
-        </div>
+        <SideBanner
+          href="https://topnews.network/crypto"
+          label="COINBASE"
+          headline="The most trusted way to crypto"
+          cta="Get started"
+          accent="linear-gradient(90deg, #1d84ff, #4b63ff)"
+        />
+        <SideBanner
+          href="https://topnews.network/crypto"
+          label="NEXO"
+          headline="Earn up to 16% on your crypto"
+          cta="Start earning"
+          accent="linear-gradient(90deg, #00b88f, #33d17a)"
+        />
+        <SideBanner
+          href="https://topnews.network/crypto"
+          label="BINANCE.US"
+          headline="Buy crypto with low fees"
+          cta="Get started"
+          accent="linear-gradient(90deg, #d8a300, #f1b933)"
+        />
         <SideBanner
           href="https://topnews.network/crypto"
           label="CIRCLE"
@@ -193,44 +136,6 @@ export default function PanoramaFilmReelAd({
           accent="linear-gradient(90deg, #1d84ff, #00a9ff)"
         />
       </div>
-      <style>{`
-        #${mountId} .panorama-ad-slot { max-width: none !important; margin: 0 !important; }
-        #${mountId} .panorama-ad-inner {
-          border-radius: 8px !important;
-          height: ${SLOT_HEIGHT_PX}px !important;
-          min-height: ${SLOT_HEIGHT_PX}px !important;
-          display: flex !important;
-          flex-direction: column !important;
-          border: 0 !important;
-          background: rgba(7, 10, 33, 0.98) !important;
-        }
-        #${mountId} .panorama-ad-body {
-          padding: 20px 8px 6px !important;
-          min-height: 0 !important;
-          flex: 1 !important;
-          display: flex !important;
-          align-items: stretch !important;
-        }
-        #${mountId} .panorama-ad-body > a,
-        #${mountId} .panorama-ad-body > span {
-          width: 100% !important;
-          display: block !important;
-        }
-        #${mountId} .panorama-ad-body img {
-          width: 100% !important;
-          height: 100% !important;
-          max-width: 100% !important;
-          object-fit: cover !important;
-          border-radius: 7px !important;
-        }
-        #${mountId} .panorama-ad-foot {
-          padding: 4px 8px !important;
-          font-size: 10px !important;
-          min-height: 24px !important;
-          border-top: 1px solid rgba(255,255,255,0.08) !important;
-        }
-      `}</style>
-      <div ref={scriptAnchorRef} aria-hidden style={{ display: "none" }} />
     </div>
   );
 }
