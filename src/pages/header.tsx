@@ -77,8 +77,11 @@ function HeaderMain() {
 
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } catch (err: any) {
-          if (authenticated) {
-            // setIsOpen(true);
+          const cachedUsername = localStorage.getItem("username");
+          const hasCachedUsername =
+            Boolean(cachedUsername) && cachedUsername !== "null";
+          // Avoid forcing username re-creation when the API is temporarily down.
+          if (authenticated && !hasCachedUsername) {
             setPopupOpen(true);
           }
           console.log("api error:", err?.message || "Something went wrong!");
