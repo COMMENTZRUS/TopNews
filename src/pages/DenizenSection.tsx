@@ -9,7 +9,14 @@ const DenizenSection = () => {
     <TopNewsMenuShell
       variant="image"
       hub="denizen"
-      logo={<HubBrandedLogoImage src={logoDenizen} alt="Top News Denizen" />}
+      logo={
+        <HubBrandedLogoImage
+          src={logoDenizen}
+          alt="Top News Denizen"
+          zoom={1.08}
+          yOffset={6}
+        />
+      }
     />
   );
 };

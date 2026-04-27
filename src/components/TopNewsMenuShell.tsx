@@ -47,7 +47,17 @@ export const hubSideLinkStyle: CSSProperties = {
  * Crop to top of wide/tall exports so only the real logo shows; image ignores pointer
  * so it can’t steal clicks from the HTML menu below.
  */
-export function HubBrandedLogoImage({ src, alt }: { src: string; alt: string }) {
+export function HubBrandedLogoImage({
+  src,
+  alt,
+  zoom = 1,
+  yOffset = 0,
+}: {
+  src: string;
+  alt: string;
+  zoom?: number;
+  yOffset?: number;
+}) {
   return (
     <div
       style={{
@@ -68,11 +78,12 @@ export function HubBrandedLogoImage({ src, alt }: { src: string; alt: string }) 
         loading="eager"
         decoding="async"
         style={{
-          width: "100%",
+          width: `${100 * zoom}%`,
           height: "100%",
           objectFit: "cover",
           objectPosition: "top center",
           display: "block",
+          transform: `translateY(${yOffset}px)`,
           pointerEvents: "none",
           userSelect: "none",
         }}
