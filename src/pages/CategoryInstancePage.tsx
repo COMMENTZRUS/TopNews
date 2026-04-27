@@ -12,7 +12,7 @@ import { matchCategoryInstance, type CategoryView } from "../lib/categoryInstanc
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
 export default function CategoryInstancePage() {
-  const { login } = usePrivy();
+  const { login, authenticated, user } = usePrivy();
   const { pathname } = useLocation();
 
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
@@ -28,10 +28,33 @@ export default function CategoryInstancePage() {
   const { def, view } = parsed;
   const { title, accent, pathPrefix, categoryKey } = def;
 
+  const resolveUsername = async (): Promise<string | null> => {
+    const localUsername = localStorage.getItem("username");
+    if (localUsername && localUsername !== "null") {
+      return localUsername;
+    }
+    if (!authenticated || !user?.id) {
+      return null;
+    }
+    const res = await fetch(
+      `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
+    );
+    if (!res.ok) {
+      return null;
+    }
+    const userDoc = await res.json();
+    const fetchedUsername = String(userDoc?.username || "").trim();
+    if (!fetchedUsername) {
+      return null;
+    }
+    localStorage.setItem("username", fetchedUsername);
+    return fetchedUsername;
+  };
+
   const handleCategorySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const username = localStorage.getItem("username");
-    if (!username || username === "null") {
+    const username = await resolveUsername();
+    if (!username) {
       login();
       return;
     }
@@ -61,7 +84,18 @@ export default function CategoryInstancePage() {
     });
 
     if (!response.ok) {
-      alert("Submit failed. Please try again.");
+      let details = "";
+      try {
+        const err = await response.json();
+        details = String(err?.message || "");
+      } catch {
+        details = "";
+      }
+      alert(
+        details
+          ? `Submit failed: ${details}`
+          : "Submit failed. Please try again.",
+      );
       return;
     }
 
@@ -221,11 +255,6 @@ export default function CategoryInstancePage() {
               </td>
             </tr>
             <tr id="pagespace" style={{ height: "5px" }} />
-            <tr>
-              <td style={{ padding: "6px 10px 2px", fontSize: "11px", color: "#5c5c5c" }}>
-                Instance: <strong>{title}</strong>
-              </td>
-            </tr>
             <tr>
               <td>{body}</td>
             </tr>
