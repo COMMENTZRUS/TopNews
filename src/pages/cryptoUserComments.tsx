@@ -3,34 +3,67 @@
 import { useEffect, useState } from "react";
 import "../../public/news.css"; // Adjust the path to your CSS file
 import HeaderMain from "./header";
+import { usePrivy } from "@privy-io/react-auth";
+import { getApiBase } from "../lib/apiBase";
 // import { Helmet } from "react-helmet-async";
 
 function CryptoUserComments() {
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  useEffect(() => {
-    // Dynamically load the script
-    const script = document.createElement("script");
-    script.src = "/public/cryptoScripts/indexUserComments.js"; // Ensure this path is correct
-    script.async = true;
-    document.body.appendChild(script);
+  const { user, authenticated, getAccessToken } = usePrivy();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string>("Your unified comments");
+  const [comments, setComments] = useState<
+    Array<{
+      source: string;
+      id: string;
+      body: string;
+      createdAt: string;
+      score: number;
+      threadTitle: string;
+      threadUrl: string | null;
+    }>
+  >([]);
 
-    return () => {
-      // Cleanup the script when the component is unmounted
-      document.body.removeChild(script);
+  useEffect(() => {
+    const loadUnifiedComments = async () => {
+      if (!authenticated || !user?.id) {
+        setComments([]);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const accessToken = await getAccessToken?.();
+        const res = await fetch(
+          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}/comments/unified`,
+          {
+            headers: accessToken
+              ? { Authorization: `Bearer ${accessToken}` }
+              : undefined,
+          },
+        );
+        if (!res.ok) {
+          throw new Error(`Failed to load comments (${res.status})`);
+        }
+        const payload = await res.json();
+        const displayName =
+          payload?.topnews?.username ||
+          payload?.commentProtocol?.username ||
+          "Your";
+        setUserName(`${displayName}'s comments (TopNews + Comment Protocol)`);
+        setComments(Array.isArray(payload?.merged) ? payload.merged : []);
+      } catch (err: unknown) {
+        const msg =
+          err && typeof err === "object" && "message" in err
+            ? String((err as { message?: string }).message || "Failed to load comments")
+            : "Failed to load comments";
+        setError(msg);
+      } finally {
+        setLoading(false);
+      }
     };
-  }, []);
-
-  // State to hold the user's name
-  const [userName, setUserName] = useState<string | null>("");
-
-  useEffect(() => {
-    // Get the selected user from localStorage
-    const SelectedUser = localStorage.getItem("SelectedUser");
-    if (SelectedUser) {
-      // Update the state with the user's name
-      setUserName(`${SelectedUser}'s Comments:`);
-    }
-  }, []); // Empty dependency array to run this effect only once
+    loadUnifiedComments();
+  }, [authenticated, getAccessToken, user?.id]);
 
   return (
     <div id="root">
@@ -38,7 +71,6 @@ function CryptoUserComments() {
         <title>Crypto</title>
         <link rel="icon" type="image/png" href="/tpp.png" />
       </Helmet> */}
-      <script src="indexUserComments.js"></script>
       <center>
         <table
           id="hnmain"
@@ -121,20 +153,42 @@ function CryptoUserComments() {
               <td>
                 <table cellPadding="0" cellSpacing="0">
                   <tbody>
-                    <div
-                      style={{ marginLeft: "32px", marginBottom: "10px" }}
-                      id="nameContainer"
-                    >
+                    <div style={{ marginLeft: "32px", marginBottom: "10px" }} id="nameContainer">
                       {userName}
                     </div>
-                    <div
-                      id="container"
-                      style={{
-                        paddingLeft: "8px",
-                        paddingRight: "8px",
-                        marginLeft: "1vw",
-                      }}
-                    ></div>
+                    <div id="container" style={{ paddingLeft: "8px", paddingRight: "8px", marginLeft: "1vw" }}>
+                      {loading ? (
+                        <div>Loading comments...</div>
+                      ) : error ? (
+                        <div>{error}</div>
+                      ) : comments.length === 0 ? (
+                        <div>No comments yet.</div>
+                      ) : (
+                        comments.map((comment) => (
+                          <div key={`${comment.source}-${comment.id}`} style={{ marginBottom: "14px" }}>
+                            <div style={{ fontSize: "12px", color: "#666" }}>
+                              [{comment.source}] {new Date(comment.createdAt).toLocaleString()} | {comment.score} points
+                            </div>
+                            <div style={{ marginTop: "2px" }}>{comment.body}</div>
+                            {comment.threadUrl ? (
+                              <div style={{ fontSize: "12px", marginTop: "2px" }}>
+                                <a
+                                  href={
+                                    comment.threadUrl.startsWith("/")
+                                      ? `https://commentprotocol.com${comment.threadUrl}`
+                                      : comment.threadUrl
+                                  }
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  {comment.threadTitle || "context"}
+                                </a>
+                              </div>
+                            ) : null}
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </tbody>
                 </table>
                 <div
