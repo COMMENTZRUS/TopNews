@@ -51,15 +51,27 @@ export default function CategoryInstancePage() {
     return fetchedUsername;
   };
 
-  const handleCategorySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleCategorySubmit = async (
+    event: React.FormEvent<HTMLFormElement> | React.MouseEvent<HTMLButtonElement>,
+  ) => {
     event.preventDefault();
+    const current = event.currentTarget as HTMLFormElement | HTMLButtonElement;
+    const form =
+      current instanceof HTMLFormElement
+        ? current
+        : (current.closest("form") as HTMLFormElement | null);
+    if (!form) {
+      alert("Submit failed. Please reload and try again.");
+      return;
+    }
+
     const username = await resolveUsername();
     if (!username) {
       login();
       return;
     }
 
-    const formData = new FormData(event.currentTarget);
+    const formData = new FormData(form);
     const submitTitle = String(formData.get("title") || "").trim();
     const submitUrl = String(formData.get("url") || "").trim();
     const submitText = String(formData.get("text") || "").trim();
