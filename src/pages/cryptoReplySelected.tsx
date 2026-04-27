@@ -6,6 +6,7 @@ import HeaderMain from "./header";
 import CryptoSelectedReply1 from "../components/crypto/cryptoSelectedReply1";
 import { usePrivy } from "@privy-io/react-auth";
 import { useParams } from "react-router-dom";
+import { getApiBase } from "../lib/apiBase";
 const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/replies";
 
 const fetchData = async (body: string, id: string) => {
@@ -46,7 +47,7 @@ const fetchData = async (body: string, id: string) => {
   }
 };
 function CryptoReplySelected() {
-  const { login } = usePrivy();
+  const { login, user } = usePrivy();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   const { id } = useParams<{ id: string }>();
@@ -66,8 +67,31 @@ function CryptoReplySelected() {
     };
   }, []);
 
+  const resolveUsername = async (): Promise<string | null> => {
+    if (user?.id) {
+      try {
+        const r = await fetch(
+          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
+        );
+        if (r.ok) {
+          const doc = await r.json();
+          const fromPrivy = String(doc?.username || "");
+          if (fromPrivy) {
+            localStorage.setItem("username", fromPrivy);
+            return fromPrivy;
+          }
+        }
+      } catch {
+        // fall through to cached username
+      }
+    }
+    const cached = localStorage.getItem("username");
+    if (!cached || cached === "null") return null;
+    return cached;
+  };
+
   const handleSubmitReply = async () => {
-    const username = localStorage.getItem("username");
+    const username = await resolveUsername();
     if (!username || username === "null") {
       login();
     } else {

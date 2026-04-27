@@ -7,6 +7,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
 import { useParams } from "react-router-dom";
+import { getApiBase } from "../lib/apiBase";
 // Extend the global Window interface
 declare global {
   interface Window {
@@ -57,7 +58,7 @@ const fetchData = async (body: string, id: string) => {
 const CryptoNewsItem = () => {
   const { id } = useParams<{ id: string }>();
 
-  const { login } = usePrivy();
+  const { login, user } = usePrivy();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -74,9 +75,32 @@ const CryptoNewsItem = () => {
     };
   }, []);
 
+  const resolveUsername = async (): Promise<string | null> => {
+    if (user?.id) {
+      try {
+        const r = await fetch(
+          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
+        );
+        if (r.ok) {
+          const doc = await r.json();
+          const fromPrivy = String(doc?.username || "");
+          if (fromPrivy) {
+            localStorage.setItem("username", fromPrivy);
+            return fromPrivy;
+          }
+        }
+      } catch {
+        // fall through to cached username
+      }
+    }
+    const cached = localStorage.getItem("username");
+    if (!cached || cached === "null") return null;
+    return cached;
+  };
+
   const handleSubmitComment = async () => {
-    const username = localStorage.getItem("username");
-    if (!username || username === "null") {
+    const username = await resolveUsername();
+    if (!username) {
       login();
     } else {
       await fetchData(bodyInput, idInput);
