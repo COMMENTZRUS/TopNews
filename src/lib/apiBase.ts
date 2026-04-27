@@ -4,7 +4,11 @@ const LEGACY_HEROKU_APIS = [
   "https://crypto-api-3-6bf97d4979d1.herokuapp.com",
 ] as const;
 
-const CANONICAL_PROD_API = "https://api.topnews.network";
+/**
+ * Temporary production default while `api.topnews.network` DNS is unstable.
+ * Set `VITE_API_BASE_URL` to your Railway URL (or custom domain) to override.
+ */
+const CANONICAL_PROD_API = "https://toptop-api-facbf95cbd23.herokuapp.com";
 
 /** TopNews API origin (no trailing slash). */
 export function getApiBase(): string {
