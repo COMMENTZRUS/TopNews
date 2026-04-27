@@ -3,6 +3,7 @@ const LEGACY_HEROKU_APIS = [
   "https://toptop-api-facbf95cbd23.herokuapp.com",
   "https://crypto-api-3-6bf97d4979d1.herokuapp.com",
 ] as const;
+const FALLBACK_API = LEGACY_HEROKU_APIS[0];
 
 /**
  * Temporary production default while `api.topnews.network` DNS is unstable.
@@ -35,24 +36,69 @@ function rewriteLegacyUrl(url: string, target: string): string | null {
   return null;
 }
 
+function rewriteFromTarget(url: string, from: string, to: string): string | null {
+  if (url.startsWith(from)) {
+    return `${to}${url.slice(from.length)}`;
+  }
+  return null;
+}
+
 export function installApiFetchRewrite(): void {
   if (typeof window === "undefined") return;
   const target = getApiBase();
-  if (LEGACY_HEROKU_APIS.some((l) => l === target)) return;
 
   const orig = window.fetch.bind(window);
 
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    let normalizedInput: RequestInfo | URL = input;
     if (typeof input === "string") {
       const next = rewriteLegacyUrl(input, target);
-      if (next) return orig(next, init);
+      if (next) normalizedInput = next;
     }
     if (input instanceof Request) {
       const next = rewriteLegacyUrl(input.url, target);
       if (next) {
-        return orig(new Request(next, input), init);
+        normalizedInput = new Request(next, input);
       }
     }
-    return orig(input, init);
+
+    const shouldFailover = target !== FALLBACK_API;
+    const cloneForRetry =
+      shouldFailover && normalizedInput instanceof Request
+        ? normalizedInput.clone()
+        : normalizedInput;
+
+    try {
+      const first = await orig(normalizedInput, init);
+      if (
+        shouldFailover &&
+        first.status >= 500 &&
+        typeof normalizedInput === "string"
+      ) {
+        const fallbackUrl = rewriteFromTarget(normalizedInput, target, FALLBACK_API);
+        if (fallbackUrl) return orig(fallbackUrl, init);
+      }
+      if (
+        shouldFailover &&
+        first.status >= 500 &&
+        normalizedInput instanceof Request &&
+        cloneForRetry instanceof Request
+      ) {
+        const fallbackUrl = rewriteFromTarget(normalizedInput.url, target, FALLBACK_API);
+        if (fallbackUrl) return orig(new Request(fallbackUrl, cloneForRetry), init);
+      }
+      return first;
+    } catch (error) {
+      if (!shouldFailover) throw error;
+      if (typeof normalizedInput === "string") {
+        const fallbackUrl = rewriteFromTarget(normalizedInput, target, FALLBACK_API);
+        if (fallbackUrl) return orig(fallbackUrl, init);
+      }
+      if (normalizedInput instanceof Request && cloneForRetry instanceof Request) {
+        const fallbackUrl = rewriteFromTarget(normalizedInput.url, target, FALLBACK_API);
+        if (fallbackUrl) return orig(new Request(fallbackUrl, cloneForRetry), init);
+      }
+      throw error;
+    }
   };
 }
