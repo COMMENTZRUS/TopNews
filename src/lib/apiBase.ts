@@ -62,7 +62,17 @@ export function installApiFetchRewrite(): void {
       }
     }
 
-    const shouldFailover = target !== FALLBACK_API;
+    const inferredMethod =
+      typeof init?.method === "string"
+        ? init.method
+        : normalizedInput instanceof Request
+          ? normalizedInput.method
+          : "GET";
+    const method = inferredMethod.toUpperCase();
+    const isSafeMethod = method === "GET" || method === "HEAD";
+    // Only fail over read requests. Writes must stay on the primary API,
+    // otherwise hub category writes can hit legacy servers that do not support them.
+    const shouldFailover = target !== FALLBACK_API && isSafeMethod;
     const cloneForRetry =
       shouldFailover && normalizedInput instanceof Request
         ? normalizedInput.clone()
