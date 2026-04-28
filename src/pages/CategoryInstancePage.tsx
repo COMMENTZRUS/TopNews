@@ -29,26 +29,28 @@ export default function CategoryInstancePage() {
   const { title, accent, pathPrefix, categoryKey } = def;
 
   const resolveUsername = async (): Promise<string | null> => {
+    if (authenticated && user?.id) {
+      try {
+        const res = await fetch(
+          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
+        );
+        if (res.ok) {
+          const userDoc = await res.json();
+          const fetchedUsername = String(userDoc?.username || "").trim();
+          if (fetchedUsername) {
+            localStorage.setItem("username", fetchedUsername);
+            return fetchedUsername;
+          }
+        }
+      } catch {
+        // fall through to cached username
+      }
+    }
     const localUsername = localStorage.getItem("username");
     if (localUsername && localUsername !== "null") {
       return localUsername;
     }
-    if (!authenticated || !user?.id) {
-      return null;
-    }
-    const res = await fetch(
-      `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
-    );
-    if (!res.ok) {
-      return null;
-    }
-    const userDoc = await res.json();
-    const fetchedUsername = String(userDoc?.username || "").trim();
-    if (!fetchedUsername) {
-      return null;
-    }
-    localStorage.setItem("username", fetchedUsername);
-    return fetchedUsername;
+    return null;
   };
 
   const handleCategorySubmit = async (
@@ -125,7 +127,7 @@ export default function CategoryInstancePage() {
           </tr>
           <tr>
             <td>
-              <form onSubmit={handleCategorySubmit}>
+              <form onSubmit={handleCategorySubmit} noValidate>
                 <table border={0}>
                   <tbody>
                     <tr>
@@ -138,11 +140,12 @@ export default function CategoryInstancePage() {
                       <td>url</td>
                       <td>
                         <input
-                          type="url"
+                          type="text"
                           name="url"
                           id="url"
                           size={50}
                           style={{ width: "90%", maxWidth: "414px" }}
+                          placeholder="https://..."
                         />
                       </td>
                     </tr>
