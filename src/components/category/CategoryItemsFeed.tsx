@@ -2,6 +2,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
 import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
 import { getApiBase } from "../../lib/apiBase";
+import { itemThreadPathPrefix } from "../../lib/itemThreadPath";
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
@@ -226,7 +227,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
       const itemId = commentElement.id.replace("*", "");
       localStorage.setItem("selectedItem", itemId);
       localStorage.setItem("tnCommentCategory", categoryKey);
-      window.location.href = `/crypto/item/${itemId}`;
+      const prefix = itemThreadPathPrefix(categoryKey);
+      window.location.href = `${prefix}/${itemId}`;
     });
   });
 
@@ -236,8 +238,13 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
     <div>
       <table id="container">
         <tbody style={{ display: "grid" }}>
-          {users.map((user, index) => (
-            <React.Fragment key={String(user._id ?? user.id ?? index)}>
+          {users.map((user, index) => {
+            const rowId = String(user._id ?? user.id ?? index);
+            const rawUrl = typeof user.url === "string" ? user.url.trim() : "";
+            const threadPrefix = itemThreadPathPrefix(categoryKey);
+            const titleHref = rawUrl ? rawUrl : `${threadPrefix}/${rowId}`;
+            return (
+            <React.Fragment key={rowId}>
               <tr className="athing">
                 <td className="title">
                   <span
@@ -254,20 +261,28 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
                     </span>
                     <span style={{ fontSize: "11px", color: "black" }}>
                       <img
-                        onClick={() => handleVote(user._id, true)}
+                        onClick={() => handleVote(rowId, true)}
                         style={{ cursor: "pointer", marginRight: "8px" }}
                         src="/tpp.png"
                         height="18"
                         alt="Upvote"
                         className="cnUpVote"
-                        id={`${user._id}`}
+                        id={rowId}
                       />
                     </span>
-                    <a style={{ color: "black" }} href={user.url}>
+                    <a
+                      style={{ color: "black" }}
+                      href={titleHref}
+                      onClick={() => {
+                        if (!rawUrl) {
+                          localStorage.setItem("tnCommentCategory", categoryKey);
+                        }
+                      }}
+                    >
                       {user.title}
                     </a>
                     <span className="sitebit comhead">
-                      {user.url && stripToDomain(user.url) && `(${stripToDomain(user.url)})`}
+                      {rawUrl && stripToDomain(rawUrl) && `(${stripToDomain(rawUrl)})`}
                     </span>
                   </span>
                 </td>
@@ -289,20 +304,20 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
                     <span className="age" title={user.createdAt}>
                       | {timeSince(new Date(user.createdAt))}
                     </span>{" "}
-                    <a className="cnComment" style={{ cursor: "pointer" }} id={`${user._id}*`}>
+                    <a className="cnComment" style={{ cursor: "pointer" }} id={`${rowId}*`}>
                       | {user.comments?.length | 0}&nbsp;comments
                     </a>{" "}
                     <a
-                      onClick={() => handleDelete(user._id)}
+                      onClick={() => handleDelete(rowId)}
                       style={{ cursor: "pointer", visibility: "visible" }}
                     >
                       |{" "}
                       {user.author === localStorage.getItem("username") ? "delete?" : "flag?"}
                     </a>{" "}
                     <a
-                      id={`${user._id}$`}
+                      id={`${rowId}$`}
                       className="cnDownVote"
-                      onClick={() => handleVote(user._id, false)}
+                      onClick={() => handleVote(rowId, false)}
                       style={{ cursor: "pointer", visibility: "hidden" }}
                     >
                       | unvote
@@ -318,7 +333,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
                 </tr>
               ) : null}
             </React.Fragment>
-          ))}
+            );
+          })}
         </tbody>
       </table>
       {mode !== "main" ? (

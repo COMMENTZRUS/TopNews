@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 import RenderReplies from "./renderReplies";
 import { getApiBase } from "../../lib/apiBase";
+import { itemThreadPathPrefix } from "../../lib/itemThreadPath";
 
 interface Comment {
   _id: string;
@@ -28,8 +29,6 @@ interface UserProtectedData {
   // Add other fields as needed based on the API response
 }
 
-const API_BASE = getApiBase();
-
 type CommentsPageProps = { categoryKey?: string };
 
 const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) => {
@@ -39,7 +38,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
   const fetchComments = async (pageNum: number) => {
     try {
       const response = await fetch(
-        `${API_BASE}/comments/comments/newest/pages/cat`,
+        `${getApiBase()}/comments/comments/newest/pages/cat`,
         {
           method: "PUT",
           headers: {
@@ -65,7 +64,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
       return;
     }
 
-    const USER_URL = `${API_BASE}/users/findProtected/${username}`;
+    const USER_URL = `${getApiBase()}/users/findProtected/${username}`;
 
     try {
       const response = await fetch(USER_URL, {
@@ -136,12 +135,14 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
     commentElement.addEventListener("click", () => {
       const itemId = commentElement.id.replace("%", "");
       localStorage.setItem("selectedItem", itemId);
-      window.location.href = `/crypto/item/${itemId}`;
+      localStorage.setItem("tnCommentCategory", categoryKey);
+      const prefix = itemThreadPathPrefix(categoryKey);
+      window.location.href = `${prefix}/${itemId}`;
     });
   });
   const handleDeleteComment = async (id: string) => {
     try {
-      const response = await fetch(`${API_BASE}/comments/${id}`, {
+      const response = await fetch(`${getApiBase()}/comments/${id}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
       });
@@ -154,7 +155,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
   };
 
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `${API_BASE}/comments/${isUpvote ? "upVote" : "downVote"}/${id}`;
+    const url = `${getApiBase()}/comments/${isUpvote ? "upVote" : "downVote"}/${id}`;
     try {
       const response = await fetch(url, {
         method: "PUT",
