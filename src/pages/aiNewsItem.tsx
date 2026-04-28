@@ -61,6 +61,7 @@ const AINewsItem = () => {
 
   useEffect(() => {
     localStorage.setItem("tnCommentCategory", "AI");
+    localStorage.setItem("tnItemPathPrefix", "/ai");
   }, [id]);
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -106,7 +107,8 @@ const AINewsItem = () => {
       login();
     } else {
       await fetchData(bodyInput, idInput);
-      window.location.href = `/ai/item/${id}`;
+      const pp = localStorage.getItem("tnItemPathPrefix") || "/ai";
+      window.location.href = `${pp}/item/${id}`;
     }
   };
 

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { getApiBase } from "../../lib/apiBase";
 
-type Props = { categoryKey: string };
+type Props = { categoryKey: string; pathPrefix: string };
 
 const timeSince = (date: Date) => {
   const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
@@ -31,7 +32,7 @@ const stripToDomain = (url: string) => {
   }
 };
 
-const CategoryJobsFeed: React.FC<Props> = ({ categoryKey }) => {
+const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [jobs, setJobs] = useState<any[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
@@ -78,6 +79,11 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey }) => {
 
   return (
     <div>
+      <div style={{ marginLeft: "8px", marginBottom: "10px", fontSize: "12px" }}>
+        <Link to={`${pathPrefix}/job-submit`} style={{ textDecoration: "underline" }}>
+          add job
+        </Link>
+      </div>
       <table id="container-new">
         <tbody style={{ display: "grid" }}>
           {jobs.map((job, index) => (

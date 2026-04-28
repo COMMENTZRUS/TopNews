@@ -7,10 +7,10 @@ import DegenSection from "./pages/DegenSection";
 import CategoryInstancePage from "./pages/CategoryInstancePage";
 import CryptoProfile from "./pages/cryptoProfile";
 import CryptoUser from "./pages/cryptoUser";
-import CryptoNewsItem from "./pages/cryptoNewsItem";
 import CryptoCommentSelected from "./pages/cryptoCommentSelected";
 import CryptoReplySelected from "./pages/cryptoReplySelected";
-import CryptoJobSelected from "./pages/cryptoJobSelected";
+import CryptoNewsItemShell from "./pages/CryptoNewsItemShell";
+import CategoryJobSelectedPage from "./pages/CategoryJobSelectedPage";
 import CryptoUserSubmissions from "./pages/cryptoUserSubmissions";
 import CryptoUserComments from "./pages/cryptoUserComments";
 import CryptoUserVotes from "./pages/cryptoUserVotes";
@@ -34,12 +34,41 @@ function App() {
       <Route path="/profile" element={<CryptoProfile />} />
       <Route path="/crypto-profile-jobs" element={<CryptoProfileJobs />} />
 
-      <Route path="/crypto/comments/selected/:id" element={<CryptoCommentSelected />} />
-      <Route path="/crypto/comments/reply/:id" element={<CryptoReplySelected />} />
-      <Route path="/crypto/item/:id" element={<CryptoNewsItem />} />
-      <Route path="/crypto/jobs-selected" element={<CryptoJobSelected />} />
+      {CATEGORY_INSTANCES.map((inst) => (
+        <Route
+          key={`${inst.pathPrefix}-csel`}
+          path={`${inst.pathPrefix}/comments/selected/:id`}
+          element={<CryptoCommentSelected />}
+        />
+      ))}
+      {CATEGORY_INSTANCES.map((inst) => (
+        <Route
+          key={`${inst.pathPrefix}-crep`}
+          path={`${inst.pathPrefix}/comments/reply/:id`}
+          element={<CryptoReplySelected />}
+        />
+      ))}
 
-      <Route path="/ai/item/:id" element={<AINewsItem />} />
+      {CATEGORY_INSTANCES.map((inst) => (
+        <Route
+          key={`${inst.pathPrefix}-item`}
+          path={`${inst.pathPrefix}/item/:id`}
+          element={
+            inst.categoryKey === "AI" ? (
+              <AINewsItem />
+            ) : (
+              <CryptoNewsItemShell categoryKey={inst.categoryKey} />
+            )
+          }
+        />
+      ))}
+      {CATEGORY_INSTANCES.map((inst) => (
+        <Route
+          key={`${inst.pathPrefix}-jobs-selected`}
+          path={`${inst.pathPrefix}/jobs-selected`}
+          element={<CategoryJobSelectedPage />}
+        />
+      ))}
 
       <Route path="/user/:id" element={<CryptoUser />} />
       <Route path="/user-comments" element={<CryptoUserComments />} />

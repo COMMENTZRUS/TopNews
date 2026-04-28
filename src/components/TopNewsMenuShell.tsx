@@ -284,43 +284,43 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
           <>
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ color: "#053eff", margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "#053eff", margin: "5px" }} href="/crypto">
+                <Link style={{ color: "#053eff", margin: "5px" }} to="/crypto">
                   <u>Crypto</u>
-                </a>
+                </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "purple", margin: "5px" }} href="/ai">
+                <Link style={{ color: "purple", margin: "5px" }} to="/ai">
                   <u>AI</u>
-                </a>
+                </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "green", margin: "5px" }} href="/memecoins">
+                <Link style={{ color: "green", margin: "5px" }} to="/memecoins">
                   <u>Memecoins</u>
-                </a>
+                </Link>
               </div>
             </div>
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "red", margin: "5px" }} href="/depin">
+                <Link style={{ color: "red", margin: "5px" }} to="/depin">
                   <u>DePIN</u>
-                </a>
+                </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "#d1d10a", margin: "5px" }} href="/nft">
+                <Link style={{ color: "#d1d10a", margin: "5px" }} to="/nft">
                   <u>NFT</u>
-                </a>
+                </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "orange", margin: "5px" }} href="/desci">
+                <Link style={{ color: "orange", margin: "5px" }} to="/desci">
                   <u>DeSci</u>
-                </a>
+                </Link>
               </div>
             </div>
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <a style={{ color: "black", margin: "5px" }} href="/film">
+                <Link style={{ color: "black", margin: "5px" }} to="/film">
                   <u>Film</u>
-                </a>
+                </Link>
               </div>
               <div
                 style={{
@@ -331,9 +331,9 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
                   color: "brown",
                 }}
               >
-                <a style={{ color: "brown" }} href="/gaming">
+                <Link style={{ color: "brown" }} to="/gaming">
                   <u>Gaming</u>
-                </a>
+                </Link>
               </div>
             </div>
           </>

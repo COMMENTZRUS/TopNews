@@ -2,7 +2,15 @@
  * All TopNews “HN instances”: same nav + features, unique `categoryKey` for the API.
  * `pathPrefix` is the React Router base (no trailing slash).
  */
-export type CategoryView = "main" | "new" | "comments" | "ask" | "show" | "jobs" | "submit";
+export type CategoryView =
+  | "main"
+  | "new"
+  | "comments"
+  | "ask"
+  | "show"
+  | "jobs"
+  | "submit"
+  | "job-submit";
 
 export type CategoryInstanceDef = {
   pathPrefix: string;
@@ -44,7 +52,19 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   { pathPrefix: "/degen/degen", categoryKey: "degen", title: "DEGEN", accent: "#122ea8" },
 ];
 
-const VIEW_SEGMENTS = new Set<string>(["new", "comments", "ask", "show", "jobs", "submit"]);
+export function pathPrefixForCategoryKey(categoryKey: string): string {
+  return CATEGORY_INSTANCES.find((i) => i.categoryKey === categoryKey)?.pathPrefix ?? "/crypto";
+}
+
+const VIEW_SEGMENTS = new Set<string>([
+  "new",
+  "comments",
+  "ask",
+  "show",
+  "jobs",
+  "submit",
+  "job-submit",
+]);
 
 export function matchCategoryInstance(pathname: string): {
   def: CategoryInstanceDef;
@@ -70,11 +90,36 @@ export function matchCategoryInstance(pathname: string): {
   return null;
 }
 
-/** Legacy flat URLs → nested instance URLs */
-export const LEGACY_CATEGORY_REDIRECTS: Array<{ from: string; to: string }> = [
-  { from: "/crypto-new", to: "/crypto/new" },
-  { from: "/crypto-comments", to: "/crypto/comments" },
-  { from: "/crypto-ask", to: "/crypto/ask" },
-  { from: "/crypto-show", to: "/crypto/show" },
-  { from: "/crypto-submit", to: "/crypto/submit" },
-];
+const LEGACY_SLUGS = [
+  "crypto",
+  "ai",
+  "memecoins",
+  "depin",
+  "nft",
+  "desci",
+  "film",
+  "gaming",
+] as const;
+
+/** Legacy flat URLs (`/crypto-new`, `/ai-comments`, …) → nested instance URLs */
+export const LEGACY_CATEGORY_REDIRECTS: Array<{ from: string; to: string }> = LEGACY_SLUGS.flatMap(
+  (slug) =>
+    [
+      { from: `/${slug}-new`, to: `/${slug}/new` },
+      { from: `/${slug}-comments`, to: `/${slug}/comments` },
+      { from: `/${slug}-ask`, to: `/${slug}/ask` },
+      { from: `/${slug}-show`, to: `/${slug}/show` },
+      { from: `/${slug}-submit`, to: `/${slug}/submit` },
+    ] as const,
+);
+
+/** `/crypto/jobs-selected` and `/degen/dark-ai/jobs-selected` → instance def (no id in path). */
+export function matchCategoryJobsSelectedPath(pathname: string): CategoryInstanceDef | null {
+  const sorted = [...CATEGORY_INSTANCES].sort((a, b) => b.pathPrefix.length - a.pathPrefix.length);
+  for (const def of sorted) {
+    if (pathname === `${def.pathPrefix}/jobs-selected`) {
+      return def;
+    }
+  }
+  return null;
+}

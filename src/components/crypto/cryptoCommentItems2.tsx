@@ -2,7 +2,8 @@ import React, { useState, useEffect } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 import RenderReplies from "./renderReplies";
 import { getApiBase } from "../../lib/apiBase";
-import { itemThreadPathPrefix } from "../../lib/itemThreadPath";
+import { itemThreadHref } from "../../lib/itemThreadPath";
+import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 
 interface Comment {
   _id: string;
@@ -29,9 +30,10 @@ interface UserProtectedData {
   // Add other fields as needed based on the API response
 }
 
-type CommentsPageProps = { categoryKey?: string };
+type CommentsPageProps = { categoryKey?: string; pathPrefix?: string };
 
-const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) => {
+const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pathPrefix }) => {
+  const basePathPrefix = pathPrefix ?? pathPrefixForCategoryKey(categoryKey);
   const [comments, setComments] = useState<Comment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
   const { login } = usePrivy();
@@ -136,8 +138,8 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
       const itemId = commentElement.id.replace("%", "");
       localStorage.setItem("selectedItem", itemId);
       localStorage.setItem("tnCommentCategory", categoryKey);
-      const prefix = itemThreadPathPrefix(categoryKey);
-      window.location.href = `${prefix}/${itemId}`;
+      localStorage.setItem("tnItemPathPrefix", basePathPrefix);
+      window.location.href = itemThreadHref(basePathPrefix, itemId);
     });
   });
   const handleDeleteComment = async (id: string) => {
@@ -175,11 +177,9 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
   const elements = document.querySelectorAll(".cnComment");
   elements.forEach((element) => {
     element.addEventListener("click", () => {
-      localStorage.setItem(
-        "SelectedUser",
-        element.textContent ? element.textContent : ""
-      );
-      window.location.href = "/user";
+      const name = (element.textContent || "").trim();
+      localStorage.setItem("SelectedUser", name);
+      window.location.href = name ? `/user/${encodeURIComponent(name)}` : "/user";
     });
   });
 
@@ -284,7 +284,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto" }) =
     element.addEventListener("click", () => {
       const commentId = element.id.replace("&", "");
       localStorage.setItem("selectedCommentIn", commentId);
-      window.location.href = `/crypto/comments/selected/${commentId}`;
+      window.location.href = `${basePathPrefix}/comments/selected/${commentId}`;
     });
   });
 

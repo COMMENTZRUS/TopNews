@@ -5,7 +5,7 @@ import "../../public/news.css"; // Adjust the path to your CSS file
 import HeaderMain from "./header";
 import { usePrivy } from "@privy-io/react-auth";
 import CryptoSelectedComment from "../components/crypto/cryptoSelectedComment";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
 // import { useParams } from "react-router-dom";
 
@@ -60,6 +60,14 @@ function CryptoCommentSelected() {
   // const { id } = useParams<{ id: string }>();
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { id } = useParams<{ id: string }>();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const mark = "/comments/selected";
+    const i = pathname.indexOf(mark);
+    if (i > 0) {
+      localStorage.setItem("tnItemPathPrefix", pathname.slice(0, i));
+    }
+  }, [pathname]);
   useEffect(() => {
     // Dynamically load the script
     const script = document.createElement("script");
@@ -103,7 +111,8 @@ function CryptoCommentSelected() {
     }
    else {
       await fetchData(bodyInput, idInput);
-      window.location.href = `/crypto-comments`;
+      const pp = localStorage.getItem("tnItemPathPrefix") || "/crypto";
+      window.location.href = `${pp}/comments`;
     }
   };
 

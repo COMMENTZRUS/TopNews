@@ -4,6 +4,7 @@ import "../../public/news.css";
 import HeaderMain from "./header";
 import { usePrivy } from "@privy-io/react-auth";
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
+import CategoryJobSubmitForm from "../components/category/CategoryJobSubmitForm";
 import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
 import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
 import { getApiBase } from "../lib/apiBase";
@@ -173,7 +174,7 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <HubCategoryCommentItems feedKey={categoryKey} />
+              <HubCategoryCommentItems feedKey={categoryKey} pathPrefix={pathPrefix} />
             </td>
           </tr>
         </tbody>
@@ -183,7 +184,21 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryJobsFeed categoryKey={categoryKey} />
+              <CategoryJobsFeed categoryKey={categoryKey} pathPrefix={pathPrefix} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    ) : view === "job-submit" ? (
+      <table cellPadding="0" cellSpacing="0">
+        <tbody>
+          <tr>
+            <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
+              <CategoryJobSubmitForm
+                pathPrefix={pathPrefix}
+                categoryKey={categoryKey}
+                instanceTitle={title}
+              />
             </td>
           </tr>
         </tbody>
@@ -193,7 +208,7 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryItemsFeed categoryKey={categoryKey} mode="newest" />
+              <CategoryItemsFeed categoryKey={categoryKey} mode="newest" pathPrefix={pathPrefix} />
             </td>
           </tr>
         </tbody>
@@ -203,7 +218,7 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryItemsFeed categoryKey={categoryKey} mode="ask" />
+              <CategoryItemsFeed categoryKey={categoryKey} mode="ask" pathPrefix={pathPrefix} />
             </td>
           </tr>
         </tbody>
@@ -213,7 +228,7 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryItemsFeed categoryKey={categoryKey} mode="show" />
+              <CategoryItemsFeed categoryKey={categoryKey} mode="show" pathPrefix={pathPrefix} />
             </td>
           </tr>
         </tbody>
@@ -223,7 +238,7 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryItemsFeed categoryKey={categoryKey} mode="main" />
+              <CategoryItemsFeed categoryKey={categoryKey} mode="main" pathPrefix={pathPrefix} />
             </td>
           </tr>
         </tbody>

@@ -5,7 +5,7 @@ import "../../public/news.css"; // Adjust the path to your CSS file
 import HeaderMain from "./header";
 import CryptoSelectedReply1 from "../components/crypto/cryptoSelectedReply1";
 import { usePrivy } from "@privy-io/react-auth";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
 const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/replies";
 
@@ -51,6 +51,14 @@ function CryptoReplySelected() {
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   const { id } = useParams<{ id: string }>();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const mark = "/comments/reply";
+    const i = pathname.indexOf(mark);
+    if (i > 0) {
+      localStorage.setItem("tnItemPathPrefix", pathname.slice(0, i));
+    }
+  }, [pathname]);
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
@@ -96,7 +104,8 @@ function CryptoReplySelected() {
       login();
     } else {
       await fetchData(bodyInput, idInput);
-      window.location.href = `/crypto-comments`;
+      const pp = localStorage.getItem("tnItemPathPrefix") || "/crypto";
+      window.location.href = `${pp}/comments`;
     }
   };
 

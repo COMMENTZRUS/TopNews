@@ -2,7 +2,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
 import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
 import { getApiBase } from "../../lib/apiBase";
-import { itemThreadPathPrefix } from "../../lib/itemThreadPath";
+import { itemThreadHref } from "../../lib/itemThreadPath";
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
@@ -13,7 +13,7 @@ const ENDPOINTS: Record<CategoryItemsListMode, string> = {
   show: "items/show/pages/cat",
 };
 
-type Props = { categoryKey: string; mode: CategoryItemsListMode };
+type Props = { categoryKey: string; mode: CategoryItemsListMode; pathPrefix: string };
 
 const stripToDomain = (url: string) => {
   if (!url) return "";
@@ -73,7 +73,7 @@ async function fetchTopHundred(categoryKey: string) {
   return pages.flatMap((page) => page || []).slice(0, 100);
 }
 
-const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
+const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [users, setUsers] = useState<any[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
@@ -227,8 +227,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
       const itemId = commentElement.id.replace("*", "");
       localStorage.setItem("selectedItem", itemId);
       localStorage.setItem("tnCommentCategory", categoryKey);
-      const prefix = itemThreadPathPrefix(categoryKey);
-      window.location.href = `${prefix}/${itemId}`;
+      localStorage.setItem("tnItemPathPrefix", pathPrefix);
+      window.location.href = itemThreadHref(pathPrefix, itemId);
     });
   });
 
@@ -241,8 +241,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
           {users.map((user, index) => {
             const rowId = String(user._id ?? user.id ?? index);
             const rawUrl = typeof user.url === "string" ? user.url.trim() : "";
-            const threadPrefix = itemThreadPathPrefix(categoryKey);
-            const titleHref = rawUrl ? rawUrl : `${threadPrefix}/${rowId}`;
+            const titleHref = rawUrl ? rawUrl : itemThreadHref(pathPrefix, rowId);
             return (
             <React.Fragment key={rowId}>
               <tr className="athing">
@@ -276,6 +275,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode }) => {
                       onClick={() => {
                         if (!rawUrl) {
                           localStorage.setItem("tnCommentCategory", categoryKey);
+                          localStorage.setItem("tnItemPathPrefix", pathPrefix);
                         }
                       }}
                     >

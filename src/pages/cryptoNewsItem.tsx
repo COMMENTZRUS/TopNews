@@ -104,7 +104,8 @@ const CryptoNewsItem = () => {
       login();
     } else {
       await fetchData(bodyInput, idInput);
-      window.location.href = `/crypto/item/${id}`;
+      const pp = localStorage.getItem("tnItemPathPrefix") || "/crypto";
+      window.location.href = `${pp}/item/${id}`;
     }
   };
 
