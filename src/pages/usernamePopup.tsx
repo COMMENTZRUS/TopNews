@@ -96,7 +96,7 @@ const Popup: React.FC = () => {
   //       // setLoading(true); // Start loading
   //       try {
   //         const response = await fetch(
-  //           `https://crypto-api-3-6bf97d4979d1.herokuapp.com/auth/register`,
+  //           `https://topnews-api-production.up.railway.app/auth/register`,
   //           {
   //             method: "POST",
   //             headers: {

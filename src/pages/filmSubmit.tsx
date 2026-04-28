@@ -9,7 +9,7 @@ declare global {
   }
 }
 
-const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/items";
+const API_URL = "https://topnews-api-production.up.railway.app/items";
 
 const fetchData = async (title: string, url: string, body: string) => {
   // const title = document.getElementById("title")?.value;

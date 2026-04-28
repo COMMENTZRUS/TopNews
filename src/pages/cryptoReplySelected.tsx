@@ -5,10 +5,8 @@ import "../../public/news.css"; // Adjust the path to your CSS file
 import HeaderMain from "./header";
 import CryptoSelectedReply1 from "../components/crypto/cryptoSelectedReply1";
 import { usePrivy } from "@privy-io/react-auth";
-import { useParams, useLocation } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
-const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/replies";
-
 const fetchData = async (body: string, id: string) => {
   // const title = document.getElementById("title")?.value;
   // const url = document.getElementById("url").value;
@@ -18,7 +16,7 @@ const fetchData = async (body: string, id: string) => {
   // console.log("body:", body);
 
   try {
-    const response = await fetch(API_URL, {
+    const response = await fetch(`${getApiBase()}/replies`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -51,14 +49,6 @@ function CryptoReplySelected() {
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   const { id } = useParams<{ id: string }>();
-  const { pathname } = useLocation();
-  useEffect(() => {
-    const mark = "/comments/reply";
-    const i = pathname.indexOf(mark);
-    if (i > 0) {
-      localStorage.setItem("tnItemPathPrefix", pathname.slice(0, i));
-    }
-  }, [pathname]);
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {

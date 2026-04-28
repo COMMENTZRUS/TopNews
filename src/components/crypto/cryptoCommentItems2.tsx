@@ -184,7 +184,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
   });
 
   // const fetchReplies = async (replyIds: Reply[]) => {
-  //   const USER_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/replies/replies/findbyIds`;
+  //   const USER_URL = `https://topnews-api-production.up.railway.app/replies/replies/findbyIds`;
 
   //   try {
   //     const response = await fetch(USER_URL, {

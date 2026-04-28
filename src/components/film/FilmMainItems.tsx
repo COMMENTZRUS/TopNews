@@ -4,7 +4,7 @@ import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 
 // Helper functions for fetching data
-const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/items/main/pages/cat";
+const API_URL = "https://topnews-api-production.up.railway.app/items/main/pages/cat";
 
 const fetchData = async (pageNum: number) => {
   try {
@@ -29,7 +29,7 @@ const fetchTopHundred = async () => {
 };
 
 const deleteItem = async (id: string) => {
-  const UPVOTE_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/items/${id}`;
+  const UPVOTE_URL = `https://topnews-api-production.up.railway.app/items/${id}`;
   try {
     const response = await fetch(UPVOTE_URL, {
       method: "DELETE",
@@ -44,7 +44,7 @@ const deleteItem = async (id: string) => {
 
 const UpVote = async (id: string) => {
   const username = localStorage.getItem("username");
-  const UPVOTE_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/items/upVote/${id}`;
+  const UPVOTE_URL = `https://topnews-api-production.up.railway.app/items/upVote/${id}`;
 
   try {
     const response = await fetch(UPVOTE_URL, {
@@ -61,7 +61,7 @@ const UpVote = async (id: string) => {
 
 const DownVote = async (id: string) => {
   const username = localStorage.getItem("username");
-  const UPVOTE_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/items/downVote/${id}`;
+  const UPVOTE_URL = `https://topnews-api-production.up.railway.app/items/downVote/${id}`;
 
   try {
     const response = await fetch(UPVOTE_URL, {
@@ -123,7 +123,7 @@ const FilmItems: React.FC = () => {
       return;
     }
 
-    const USER_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/users/findProtected/${username}`;
+    const USER_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${username}`;
 
     try {
       const response = await fetch(USER_URL, {

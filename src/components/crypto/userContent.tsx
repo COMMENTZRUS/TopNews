@@ -19,7 +19,7 @@ const IndexSelectedUser: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const { id } = useParams<{ id: string }>();
   
-  const API_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/users/findProtected/${id}`;
+  const API_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${id}`;
   // const [aboutInput, setAboutInput] = useState("");
 
   useEffect(() => {

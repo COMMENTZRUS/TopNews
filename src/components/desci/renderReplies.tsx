@@ -11,7 +11,7 @@ interface Reply {
 }
 
 const fetchReplies = async (replyIds: string[]) => {
-  const USER_URL = `https://crypto-api-3-6bf97d4979d1.herokuapp.com/replies/replies/findbyIds`;
+  const USER_URL = `https://topnews-api-production.up.railway.app/replies/replies/findbyIds`;
 
   try {
     const response = await fetch(USER_URL, {

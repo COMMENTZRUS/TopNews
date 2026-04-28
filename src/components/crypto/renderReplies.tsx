@@ -12,7 +12,7 @@ interface Reply {
 }
 
 const fetchReplies = async (replyIds: string[]) => {
-  const USER_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/replies/replies/findbyIds`;
+  const USER_URL = `https://topnews-api-production.up.railway.app/replies/replies/findbyIds`;
    console.log('replyIds:', replyIds);
   try {
     const response = await fetch(USER_URL, {
@@ -94,7 +94,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   const handleDeleteComment = async (id: string) => {
     try {
       const response = await fetch(
-        `https://toptop-api-facbf95cbd23.herokuapp.com/replies/${id}`,
+        `https://topnews-api-production.up.railway.app/replies/${id}`,
         { method: "DELETE", headers: { "Content-Type": "application/json" } }
       );
       if (response.ok) {
@@ -106,7 +106,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   };
 
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `https://toptop-api-facbf95cbd23.herokuapp.com/replies/${
+    const url = `https://topnews-api-production.up.railway.app/replies/${
       isUpvote ? "upVote" : "downVote"
     }/${id}`;
     try {

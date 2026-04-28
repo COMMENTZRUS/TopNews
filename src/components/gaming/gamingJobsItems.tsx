@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 
 // Helper functions for fetching data
 const API_URL =
-  "https://toptop-api-facbf95cbd23.herokuapp.com/jobs/jobs/newest/pages/cat";
+  "https://topnews-api-production.up.railway.app/jobs/jobs/newest/pages/cat";
 
 const fetchData = async (pageNum: number) => {
   try {
@@ -21,7 +21,7 @@ const fetchData = async (pageNum: number) => {
 };
 
 const deleteItem = async (id: string) => {
-  const UPVOTE_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/jobs/${id}`;
+  const UPVOTE_URL = `https://topnews-api-production.up.railway.app/jobs/${id}`;
   try {
     const response = await fetch(UPVOTE_URL, {
       method: "DELETE",
@@ -74,7 +74,7 @@ async function fetchCurrentUser1(): Promise<UserProtectedData | void> {
     return;
   }
 
-  const USER_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/users/findProtected/${username}`;
+  const USER_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${username}`;
 
   try {
     const response = await fetch(USER_URL, {

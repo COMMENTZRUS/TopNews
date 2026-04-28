@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
 
 const SelectedUser = localStorage.getItem("username");
-const API_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/users/findProtected/${SelectedUser}`;
-const JOB_API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/jobs";
+const API_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${SelectedUser}`;
+const JOB_API_URL = "https://topnews-api-production.up.railway.app/jobs";
 
 interface User {
   _id: string;
@@ -50,7 +50,7 @@ const IndexCurrentUser: React.FC = () => {
   const updateUserField = async (field: string, value: string) => {
     if (!user) return;
     try {
-      const response = await fetch(`https://toptop-api-facbf95cbd23.herokuapp.com/users/${user._id}`, {
+      const response = await fetch(`https://topnews-api-production.up.railway.app/users/${user._id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [field]: value }),

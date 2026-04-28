@@ -15,8 +15,6 @@ declare global {
   }
 }
 
-const API_URL = "https://toptop-api-facbf95cbd23.herokuapp.com/comments";
-
 const fetchData = async (body: string, id: string) => {
   // const title = document.getElementById("title")?.value;
   // const url = document.getElementById("url").value;
@@ -27,7 +25,7 @@ const fetchData = async (body: string, id: string) => {
   // console.log("body:", body);
 
   try {
-    const response = await fetch(API_URL, {
+    const response = await fetch(`${getApiBase()}/comments`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

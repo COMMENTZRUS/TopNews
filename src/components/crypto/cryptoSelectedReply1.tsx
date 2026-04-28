@@ -50,7 +50,7 @@ async function fetchCurrentUser1(): Promise<UserProtectedData | void> {
     return;
   }
 
-  const USER_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/users/findProtected/${username}`;
+  const USER_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${username}`;
 
   try {
     const response = await fetch(USER_URL, {
@@ -110,7 +110,7 @@ const CryptoSelectedReply1: React.FC = () => {
   // const { login, authenticated } = usePrivy();
   const { setItemComments } = usePopup();
   const { id } = useParams<{ id: string }>();
-  const API_URL = `https://toptop-api-facbf95cbd23.herokuapp.com/replies/${id}`;
+  const API_URL = `https://topnews-api-production.up.railway.app/replies/${id}`;
   const fetchData = async () => {
     try {
       const response = await fetch(API_URL, {
@@ -126,7 +126,7 @@ const CryptoSelectedReply1: React.FC = () => {
     }
   };
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `https://toptop-api-facbf95cbd23.herokuapp.com/replies/${
+    const url = `https://topnews-api-production.up.railway.app/replies/${
       isUpvote ? "upVote" : "downVote"
     }/${id}`;
     try {
@@ -148,7 +148,7 @@ const CryptoSelectedReply1: React.FC = () => {
     const handleDeleteComment = async (id: string) => {
     try {
       const response = await fetch(
-        `https://toptop-api-facbf95cbd23.herokuapp.com/replies/${id}`,
+        `https://topnews-api-production.up.railway.app/replies/${id}`,
         { method: "DELETE", headers: { "Content-Type": "application/json" } }
       );
       if (response.ok) {
