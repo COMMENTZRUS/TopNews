@@ -30,6 +30,15 @@ export const hubLogoSlotImageStyle: CSSProperties = {
   zIndex: 1,
 };
 
+/** Taller band + no bottom margin so the Denizen art reads larger and sits closer to the links. */
+export const hubLogoSlotDenizenStyle: CSSProperties = {
+  ...hubLogoSlotImageStyle,
+  minHeight: "292px",
+  maxHeight: "292px",
+  margin: "0 auto 0",
+  gap: "0px",
+};
+
 /** Matches original main hub flank links (pixel-for-pixel with inherited 36px context). */
 export const hubSideLinkStyle: CSSProperties = {
   color: "#000",
@@ -42,6 +51,15 @@ export const hubSideLinkStyle: CSSProperties = {
   alignItems: "center",
   gap: "2px",
 };
+
+/** Slightly smaller flanks on `/denizen` and `/degen` to match reduced hub body type. */
+function hubFlankLinkStyle(hub: HubRoute): CSSProperties {
+  if (hub === "main") return hubSideLinkStyle;
+  return {
+    ...hubSideLinkStyle,
+    fontSize: "clamp(24px, 3.4vw, 34px)",
+  };
+}
 
 /**
  * Crop to top of wide/tall exports so only the real logo shows; image ignores pointer
@@ -132,7 +150,14 @@ function ClassicEmoji({ src, fallback, alt }: { src: string; fallback: string; a
  * `fontSize: 36px` so category `<a>` sizes match `/` exactly.
  * On `/denizen` and `/degen`, the matching flank uses 🙂 → `/` so the hub emoji isn’t redundant.
  */
-export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
+export function HubCategoryNavigation({
+  hub = "main",
+  navMarginTop = "4px",
+}: {
+  hub?: HubRoute;
+  /** Space between hub logo block and this nav (Denizen uses a tighter stack). */
+  navMarginTop?: string;
+}) {
   const leftIsHomeSmiley = hub === "denizen";
   const rightIsHomeSmiley = hub === "degen";
 
@@ -147,7 +172,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
         width: "min(92vw, 820px)",
         marginLeft: "auto",
         marginRight: "auto",
-        marginTop: "4px",
+        marginTop: navMarginTop,
         gap: "8px",
         position: "relative",
         zIndex: 4,
@@ -156,7 +181,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
       {leftIsHomeSmiley ? (
         <Link
           to="/"
-          style={hubSideLinkStyle}
+          style={hubFlankLinkStyle(hub)}
           aria-label={CLASSIC_HOME_ARIA}
         >
           <span aria-hidden>{"<"}</span>
@@ -165,7 +190,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
       ) : (
         <Link
           to="/denizen"
-          style={hubSideLinkStyle}
+          style={hubFlankLinkStyle(hub)}
           aria-label="Open Denizen hub"
         >
           <span aria-hidden>{"<"}</span>
@@ -343,7 +368,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
       {rightIsHomeSmiley ? (
         <Link
           to="/"
-          style={hubSideLinkStyle}
+          style={hubFlankLinkStyle(hub)}
           aria-label={CLASSIC_HOME_ARIA}
         >
           <span aria-hidden>🙂</span>
@@ -352,7 +377,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
       ) : (
         <Link
           to="/degen"
-          style={hubSideLinkStyle}
+          style={hubFlankLinkStyle(hub)}
           aria-label="Open Degen hub"
         >
           <ClassicEmoji src={CLASSIC_DEVIL_EMOJI} fallback="😈" alt="devil emoji" />
@@ -378,7 +403,14 @@ export function TopNewsMenuShell({
   hub = "main",
 }: ShellProps) {
   const logoSlotStyle =
-    variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
+    variant === "image"
+      ? hub === "denizen"
+        ? hubLogoSlotDenizenStyle
+        : hubLogoSlotImageStyle
+      : hubLogoSlotMainStyle;
+  /** Denizen / Degen hub menus: slightly smaller than main `36px` classic scale. */
+  const hubBodyFontSize = hub === "main" ? "36px" : "33px";
+  const navMarginTop = variant === "image" && hub === "denizen" ? "0px" : "4px";
 
   return (
     <div
@@ -399,7 +431,7 @@ export function TopNewsMenuShell({
       >
         <div
           style={{
-            fontSize: "36px",
+            fontSize: hubBodyFontSize,
             marginLeft: "auto",
             marginRight: "auto",
             fontFamily: "auto",
@@ -409,7 +441,7 @@ export function TopNewsMenuShell({
           <div aria-label="Top News logo" style={logoSlotStyle}>
             {logo}
           </div>
-          <HubCategoryNavigation hub={hub} />
+          <HubCategoryNavigation hub={hub} navMarginTop={navMarginTop} />
         </div>
       </div>
     </div>

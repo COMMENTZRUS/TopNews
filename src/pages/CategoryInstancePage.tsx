@@ -11,6 +11,7 @@ import { getApiBase } from "../lib/apiBase";
 import { matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 import { SubmitEmojiRow } from "../components/SubmitEmojiRow";
+import { DenizenCategoryBanner } from "../components/DenizenCategoryBanner";
 
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
@@ -265,10 +266,13 @@ export default function CategoryInstancePage() {
       </table>
     );
 
+  const showDenizenCategoryBanner = pathPrefix.startsWith("/denizen");
+
   return (
     <div id="root">
       <script type="module" src="index.mjs"></script>
       <center>
+        {showDenizenCategoryBanner ? <DenizenCategoryBanner /> : null}
         <table id="hnmain" cellPadding="0" cellSpacing="0" width="85%" style={{ backgroundColor: "#f5f8f8" }}>
           <tbody>
             <tr>

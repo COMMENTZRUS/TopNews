@@ -345,7 +345,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                   </span>
                 </td>
               </tr>
-              {mode === "main" && (index + 1) % 20 === 0 ? (
+              {(index + 1) % 20 === 0 ? (
                 <tr style={{ width: "100%" }}>
                   <td
                     colSpan={2}

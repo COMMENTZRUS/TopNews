@@ -1,6 +1,12 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+/** Static imports: slot order is fixed at build time (no `glob` key / path matching issues). */
+import adReelHhfn2 from "../assets/commentmemes/ad-reel/HHFN2HaasAEOlSA.jpg";
+import adReelWorldWar from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-30-19 PsyopAnime on X World War 11 shit i'm so behind https __t.co_g0tLOjKgXO _ X.png";
+import adReelWhca from "../assets/commentmemes/ad-reel/Screenshot 2026-04-25 at 23-44-15 PsyopAnime on X WHCA UPDATE https __t.co_wMc2VjPc6L _ X.png";
+import adReelJpmorgan from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-27-44 PsyopAnime on X JPMorgan leading the way in employee benefits https __t.co_1LzG3LTTJr _ X.png";
+
 /** Ad slot block height; prior base was 125px, +10% = ~138. */
 const SLOT_HEIGHT_PX = 138;
 /** 30% darker: brightness(0.7). */
@@ -16,26 +22,19 @@ const FILM_STRIP_HEIGHT_PX = FILM_V_PAD_PX * 2 + SLOT_HEIGHT_PX;
 const SPROCKET_SQUARE_PX = 5;
 const SPROCKET_PATTERN_PERIOD_PX = 13;
 const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
-const FILM_Z = 6;
+/** Above feed chrome / table paint so the portaled strip stays visible. */
+const FILM_Z = 200;
 
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
-/** Four PsyopAnime creatives from `commentmemes/ad-reel` (sorted by path); all link to psyopanime.ai. */
-const adReelImageUrls = Object.entries(
-  import.meta.glob("../assets/commentmemes/ad-reel/*.{png,jpg,jpeg,webp}", {
-    eager: true,
-    import: "default",
-  }) as Record<string, string>,
-)
-  .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }))
-  .slice(0, 4)
-  .map(([, url]) => url);
-
+/**
+ * Left → right: HHFN2, World War 11, WHCA, JPMorgan (“More details are emerging” on the JPMorgan frame — last slot).
+ */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
-  adReelImageUrls[0] ?? "/psyopanime-ad.png",
-  adReelImageUrls[1] ?? "/psyopanime-ad.png",
-  adReelImageUrls[2] ?? "/psyopanime-ad.png",
-  adReelImageUrls[3] ?? "/psyopanime-ad.png",
+  adReelHhfn2,
+  adReelWorldWar,
+  adReelWhca,
+  adReelJpmorgan,
 ];
 
 type PanoramaFilmReelAdProps = {
@@ -43,7 +42,17 @@ type PanoramaFilmReelAdProps = {
   publisherId?: string;
 };
 
-function SideImageAd({ href, src, alt }: { href: string; src: string; alt: string }) {
+function SideImageAd({
+  href,
+  src,
+  alt,
+  imgLoading = "lazy",
+}: {
+  href: string;
+  src: string;
+  alt: string;
+  imgLoading?: "lazy" | "eager";
+}) {
   return (
     <a
       href={href}
@@ -61,7 +70,7 @@ function SideImageAd({ href, src, alt }: { href: string; src: string; alt: strin
       <img
         src={src}
         alt={alt}
-        loading="lazy"
+        loading={imgLoading}
         decoding="async"
         style={{ width: "100%", height: "100%", objectFit: "cover" }}
       />
@@ -144,10 +153,11 @@ function FilmReelBody() {
       >
         {FILM_STRIP_IMAGE_URLS.map((src, i) => (
           <SideImageAd
-            key={i}
+            key={`${i}-${src}`}
             href={PSYOP_ANIME_HREF}
             src={src}
             alt="PsyopAnime sponsored creative"
+            imgLoading="eager"
           />
         ))}
       </div>
