@@ -14,7 +14,7 @@ export function DenizenCategoryBanner() {
           src={DENIZEN_HUB_LOGO_SRC}
           alt="Top News Denizen"
           zoom={1.48}
-          yOffset={2}
+          yOffset={0}
           growToFillSlot={false}
           cropBottomPercent={9}
         />

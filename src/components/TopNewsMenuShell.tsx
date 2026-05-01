@@ -94,13 +94,17 @@ export function HubBrandedLogoImage({
     cropBottomPercent > 0 ? `inset(0 0 ${cropBottomPercent}% 0)` : undefined;
 
   if (!growToFillSlot) {
+    /** Wide PNG + `width > 100%` was clipping “Denizen” on the right; fit inside the slot instead. */
+    const maxH = Math.round(178 * Math.max(zoom, 1));
     return (
       <div
         style={{
           width: "100%",
           overflow: "hidden",
           lineHeight: 0,
-          display: "block",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "flex-start",
         }}
       >
         <img
@@ -111,13 +115,14 @@ export function HubBrandedLogoImage({
           loading="eager"
           decoding="async"
           style={{
-            width: `${100 * zoom}%`,
+            width: "100%",
+            maxWidth: "100%",
             height: "auto",
-            maxHeight: "min(248px, 50vh)",
+            maxHeight: `min(${maxH}px, 52vh)`,
+            objectFit: "contain",
+            objectPosition: "center top",
             display: "block",
-            margin: "0 auto",
-            objectFit: "cover",
-            objectPosition: "top center",
+            flexShrink: 0,
             clipPath,
             transform: `translateY(${yOffset}px)`,
             pointerEvents: "none",
