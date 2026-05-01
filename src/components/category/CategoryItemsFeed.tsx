@@ -1,7 +1,6 @@
 import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
-import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
-import { PANORAMA_FILM_REEL_EVERY_N_ROWS } from "../../lib/panoramaFilmReelInterval";
+import PanoramaFilmReelAd, { PANORAMA_FILM_REEL_EVERY_N_ROWS } from "../PanoramaFilmReelAd";
 import { getApiBase } from "../../lib/apiBase";
 import { itemThreadHref } from "../../lib/itemThreadPath";
 import { displayItemEmoji } from "../../lib/submitEmojis";

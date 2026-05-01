@@ -27,6 +27,9 @@ const FILM_Z = 200;
 
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
+/** Insert this ad after every N feed headlines (1-based index in the list). */
+export const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
+
 /**
  * Left → right: sword (HHFN2), WW11, reporter (JPMorgan), WHCA update last.
  */
