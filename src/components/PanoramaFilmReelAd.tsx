@@ -18,80 +18,27 @@ const SPROCKET_PATTERN_PERIOD_PX = 13;
 const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
 const FILM_Z = 6;
 
+const PSYOP_ANIME_HREF = "https://psyopanime.ai";
+
+/** First three PsyopAnime creatives from `commentmemes/ad-reel` (sorted by path); same link as the fourth slot. */
+const adReelImageUrls = Object.entries(
+  import.meta.glob("../assets/commentmemes/ad-reel/*.{png,jpg,jpeg,webp}", {
+    eager: true,
+    import: "default",
+  }) as Record<string, string>,
+)
+  .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+  .slice(0, 3)
+  .map(([, url]) => url);
+
+function adReelSlotSrc(index: 0 | 1 | 2): string {
+  return adReelImageUrls[index] ?? "/psyopanime-ad.png";
+}
+
 type PanoramaFilmReelAdProps = {
   placementId?: string;
   publisherId?: string;
 };
-
-function SideBanner({
-  href,
-  label,
-  headline,
-  cta,
-  accent,
-}: {
-  href: string;
-  label: string;
-  headline: string;
-  cta: string;
-  accent: string;
-}) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener sponsored"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        borderRadius: "3px",
-        overflow: "hidden",
-        border: "1px solid rgba(25, 20, 50, 0.22)",
-        height: `${SLOT_HEIGHT_PX}px`,
-        background: "#f7f7fb",
-        color: "#0d0f1f",
-        padding: "5px 8px 4px",
-        boxSizing: "border-box",
-        textDecoration: "none",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", alignItems: "center" }}>
-        <strong style={{ fontSize: "10px", letterSpacing: "0.06em" }}>{label}</strong>
-        <span
-          style={{
-            fontSize: "9px",
-            color: "#5a6289",
-            border: "1px solid rgba(90, 98, 137, 0.35)",
-            borderRadius: "999px",
-            padding: "0 5px",
-            lineHeight: 1.2,
-          }}
-        >
-          Ad
-        </span>
-      </div>
-      <p style={{ margin: "4px 0 5px", fontSize: "12px", lineHeight: 1.1, fontWeight: 700 }}>
-        {headline}
-      </p>
-      <span
-        style={{
-          display: "inline-flex",
-          width: "fit-content",
-          borderRadius: "4px",
-          padding: "2px 7px",
-          background: accent,
-          color: "#fff",
-          fontSize: "9px",
-          fontWeight: 700,
-          lineHeight: 1.2,
-        }}
-      >
-        {cta}
-      </span>
-    </a>
-  );
-}
 
 function SideImageAd({ href, src, alt }: { href: string; src: string; alt: string }) {
   return (
@@ -192,29 +139,23 @@ function FilmReelBody() {
           minWidth: 0,
         }}
       >
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="LEDGER"
-          headline="Keep your crypto secure"
-          cta="Shop now"
-          accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="NEXO"
-          headline="Earn up to 16% crypto"
-          cta="Start earning"
-          accent="linear-gradient(90deg, #00b88f, #33d17a)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="BINANCE.US"
-          headline="Buy crypto with low fees"
-          cta="Get started"
-          accent="linear-gradient(90deg, #d8a300, #f1b933)"
+        <SideImageAd
+          href={PSYOP_ANIME_HREF}
+          src={adReelSlotSrc(0)}
+          alt="PsyopAnime sponsored creative"
         />
         <SideImageAd
-          href="https://psyopanime.ai"
+          href={PSYOP_ANIME_HREF}
+          src={adReelSlotSrc(1)}
+          alt="PsyopAnime sponsored creative"
+        />
+        <SideImageAd
+          href={PSYOP_ANIME_HREF}
+          src={adReelSlotSrc(2)}
+          alt="PsyopAnime sponsored creative"
+        />
+        <SideImageAd
+          href={PSYOP_ANIME_HREF}
           src="/psyopanime-ad.png"
           alt="PsyopAnime sponsored creative"
         />
