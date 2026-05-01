@@ -5,9 +5,9 @@ import {
 
 /**
  * Prefer an image in `src/assets/commentmemes/` (including subfolders):
- * - Filename looks like a ChatGPT export (e.g. "ChatGPT Image.png"), or
- * - Exactly one file besides `logo-degen.png`.
- * That file must be committed (`git add`) — local-only files do not ship to Vercel.
+ * 1. `newdezlogo*.png` (etc.) — canonical Denizen hub art
+ * 2. ChatGPT-style export filenames
+ * 3. Exactly one file besides `logo-degen.png`
  * Fallback: `public/denizen-hub-logo.png`.
  */
 const commentmemeImages = import.meta.glob("../assets/commentmemes/**/*.{png,jpg,jpeg,webp}", {
@@ -18,6 +18,10 @@ const commentmemeImages = import.meta.glob("../assets/commentmemes/**/*.{png,jpg
 function commentmemeBasename(path: string): string {
   const seg = path.split(/[/\\]/);
   return (seg[seg.length - 1] ?? path).toLowerCase();
+}
+
+function isNewDenizenLogoPath(path: string): boolean {
+  return /newdezlogo/i.test(commentmemeBasename(path));
 }
 
 function isLikelyChatgptExportPath(path: string): boolean {
@@ -33,6 +37,8 @@ function isLikelyChatgptExportPath(path: string): boolean {
 
 function resolveFromCommentmemes(): string | null {
   const entries = Object.entries(commentmemeImages).filter(([path]) => !/logo-degen/i.test(path));
+  const newDez = entries.find(([path]) => isNewDenizenLogoPath(path));
+  if (newDez) return newDez[1];
   const chat = entries.find(([path]) => isLikelyChatgptExportPath(path));
   if (chat) return chat[1];
   if (entries.length === 1) return entries[0][1];
