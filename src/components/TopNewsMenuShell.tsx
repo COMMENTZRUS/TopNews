@@ -209,7 +209,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
                 <Link style={{ color: "red", margin: "5px" }} to="/denizen/health-and-fitness">
-                  <u>Health and Fitness</u>
+                  <u>{"Health & Fitness"}</u>
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>

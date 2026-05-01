@@ -270,27 +270,37 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                         id={rowId}
                       />
                     </span>
-                    {mode === "main" ? (
-                      <span
-                        style={{ marginRight: 6, fontSize: 14, lineHeight: "18px" }}
-                        aria-hidden
-                        title="Headline emoji"
-                      >
-                        {displayItemEmoji(user.emoji)}
-                      </span>
-                    ) : null}
-                    <a
-                      style={{ color: "black" }}
-                      href={titleHref}
-                      onClick={() => {
-                        if (!rawUrl) {
-                          localStorage.setItem("tnCommentCategory", categoryKey);
-                          localStorage.setItem("tnItemPathPrefix", pathPrefix);
-                        }
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "baseline",
+                        gap: 6,
+                        minWidth: 0,
+                        flex: "1 1 auto",
                       }}
                     >
-                      {user.title}
-                    </a>
+                      <a
+                        style={{ color: "black", minWidth: 0 }}
+                        href={titleHref}
+                        onClick={() => {
+                          if (!rawUrl) {
+                            localStorage.setItem("tnCommentCategory", categoryKey);
+                            localStorage.setItem("tnItemPathPrefix", pathPrefix);
+                          }
+                        }}
+                      >
+                        {user.title}
+                      </a>
+                      {mode === "main" ? (
+                        <span
+                          style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
+                          aria-hidden
+                          title="Headline emoji"
+                        >
+                          {displayItemEmoji(user.emoji)}
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="sitebit comhead">
                       {rawUrl && stripToDomain(rawUrl) && `(${stripToDomain(rawUrl)})`}
                     </span>

@@ -267,15 +267,25 @@ const DeSciItems: React.FC = () => {
                       />
                     </span>
                     <span
-                      style={{ marginRight: 6, fontSize: 14, lineHeight: "18px" }}
-                      aria-hidden
-                      title="Headline emoji"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "baseline",
+                        gap: 6,
+                        minWidth: 0,
+                        flex: "1 1 auto",
+                      }}
                     >
-                      {displayItemEmoji(user.emoji)}
+                      <a style={{ color: "black", minWidth: 0 }} href={user.url}>
+                        {user.title}
+                      </a>
+                      <span
+                        style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
+                        aria-hidden
+                        title="Headline emoji"
+                      >
+                        {displayItemEmoji(user.emoji)}
+                      </span>
                     </span>
-                    <a style={{ color: "black" }} href={user.url}>
-                      {user.title}
-                    </a>
                     <span className="sitebit comhead">
                       {user.url &&
                         stripToDomain(user.url) &&

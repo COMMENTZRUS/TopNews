@@ -217,18 +217,28 @@ const MemecoinsSubmit = () => {
                     <tr>
                       <td>title</td>
                       <td>
-                        <input
-                          type="text"
-                          name="title"
-                          id="title"
-                          value={titleInput}
-                          onChange={(e) => setTitleInput(e.target.value)}
-                          style={{ minWidth: "314px" }}
-                          onInput={handleTitleChange}
-                        />
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: 12,
+                            flexWrap: "wrap",
+                            maxWidth: "720px",
+                          }}
+                        >
+                          <input
+                            type="text"
+                            name="title"
+                            id="title"
+                            value={titleInput}
+                            onChange={(e) => setTitleInput(e.target.value)}
+                            style={{ minWidth: "240px", flex: "1 1 200px", maxWidth: "100%" }}
+                            onInput={handleTitleChange}
+                          />
+                          <SubmitEmojiRow value={submitEmoji} onChange={setSubmitEmoji} />
+                        </div>
                       </td>
                     </tr>
-                    <SubmitEmojiRow value={submitEmoji} onChange={setSubmitEmoji} />
                     <tr>
                       <td>url</td>
                       <td>

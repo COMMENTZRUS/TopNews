@@ -41,7 +41,7 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   {
     pathPrefix: "/denizen/health-and-fitness",
     categoryKey: "health-and-fitness",
-    title: "Health and Fitness",
+    title: "Health & Fitness",
     accent: "red",
   },
   { pathPrefix: "/denizen/ai-agriculture", categoryKey: "ai-agriculture", title: "AI Agriculture", accent: "orange" },
