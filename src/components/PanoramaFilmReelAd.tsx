@@ -28,14 +28,13 @@ const FILM_Z = 200;
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
 /**
- * Left → right (editorial): sword → boat → army → reporter.
- * sword = HHFN2, boat = World War 11 (ships), army = WHCA update, reporter = JPMorgan office frame.
+ * Left → right: sword (HHFN2), reporter (JPMorgan), boat / WW11 (World War 11), WHCA update last.
  */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelSword,
+  adReelReporter,
   adReelBoat,
   adReelArmy,
-  adReelReporter,
 ];
 
 type PanoramaFilmReelAdProps = {
