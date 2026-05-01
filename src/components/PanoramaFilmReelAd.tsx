@@ -28,13 +28,14 @@ const FILM_Z = 200;
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
 /**
- * Left → right: HHFN2, World War 11, WHCA, JPMorgan (“More details are emerging” on the JPMorgan frame — last slot).
+ * Left → right: HHFN2, World War 11, JPMorgan, WHCA.
+ * The “more details are emerging” line is on the WHCA UPDATE frame — keep that shot last (rightmost).
  */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelHhfn2,
   adReelWorldWar,
-  adReelWhca,
   adReelJpmorgan,
+  adReelWhca,
 ];
 
 type PanoramaFilmReelAdProps = {
