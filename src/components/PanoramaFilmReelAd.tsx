@@ -28,14 +28,14 @@ const FILM_Z = 200;
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
 /**
- * Left → right: HHFN2, World War 11 (ships), JPMorgan (“More details…”), WHCA.
- * Ships frame immediately before the newsroom frame so they read left→right as requested.
+ * Left → right: HHFN2, World War 11 (ships / “cannons…”), WHCA (“twenty-second century…”),
+ * then JPMorgan. WW and WHCA sit adjacent so the ship and soldier frames swap vs the prior WW|JPM pair.
  */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelHhfn2,
   adReelWorldWar,
-  adReelJpmorgan,
   adReelWhca,
+  adReelJpmorgan,
 ];
 
 type PanoramaFilmReelAdProps = {
