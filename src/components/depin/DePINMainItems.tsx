@@ -339,8 +339,15 @@ const DePINItems: React.FC = () => {
                 </td>
               </tr>
               {(index + 1) % 20 === 0 ? (
-                <tr>
-                  <td colSpan={2}>
+                <tr style={{ width: "100%" }}>
+                  <td
+                    colSpan={2}
+                    style={{
+                      width: "100%",
+                      padding: 0,
+                      overflow: "visible",
+                    }}
+                  >
                     <PanoramaFilmReelAd />
                   </td>
                 </tr>

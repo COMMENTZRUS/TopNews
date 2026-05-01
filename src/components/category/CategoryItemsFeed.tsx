@@ -346,8 +346,15 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                 </td>
               </tr>
               {mode === "main" && (index + 1) % 20 === 0 ? (
-                <tr>
-                  <td colSpan={2}>
+                <tr style={{ width: "100%" }}>
+                  <td
+                    colSpan={2}
+                    style={{
+                      width: "100%",
+                      padding: 0,
+                      overflow: "visible",
+                    }}
+                  >
                     <PanoramaFilmReelAd />
                   </td>
                 </tr>
