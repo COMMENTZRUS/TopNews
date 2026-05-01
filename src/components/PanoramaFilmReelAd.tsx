@@ -3,16 +3,15 @@ import { createPortal } from "react-dom";
 
 /** Ad slot block height; prior base was 125px, +10% = ~138. */
 const SLOT_HEIGHT_PX = 138;
-/** Full strip (gradient area) height; +10% vs prior 173. */
-const FILM_STRIP_HEIGHT_PX = 190;
-const FILM_V_PAD_PX = 26;
-const FILM_H_PAD_PX = 56;
 /** 30% darker: brightness(0.7). */
 const FILM_BRIGHTNESS = 0.7;
-/** Perforation track inset from top/bottom of strip; halved (was 7) for a thinner “film” border. */
-const SPROCKET_INSET_PX = 4;
-/** Height of the sprocket band; halved (was 14). */
+/** Sprocket band is drawn inside the top/bottom “padding” zone. Keep V-pad just below this so there is no large purple bar between the holes and the ads. */
+const SPROCKET_INSET_PX = 2;
 const SPROCKET_H_PX = 7;
+/** Inset + band height ≈ 9; use 10px V-padding so a 1px gap from sprocket to ad row, not ~26px of empty purple. */
+const FILM_V_PAD_PX = 10;
+const FILM_H_PAD_PX = 56;
+const FILM_STRIP_HEIGHT_PX = FILM_V_PAD_PX * 2 + SLOT_HEIGHT_PX;
 /** Sprocket hole pattern: white square + gap, 50% smaller than 10px / 16px period (→ 5px + 8px, period 13). */
 const SPROCKET_SQUARE_PX = 5;
 const SPROCKET_PATTERN_PERIOD_PX = 13;
