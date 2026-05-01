@@ -4,24 +4,36 @@ import {
 } from "../components/TopNewsMenuShell";
 
 /**
- * Prefer a ChatGPT export (or any single extra image) in `src/assets/commentmemes/`.
- * Otherwise use `public/denizen-hub-logo.png` (with deploy SHA for cache bust).
+ * Prefer an image in `src/assets/commentmemes/` (including subfolders):
+ * - Filename looks like a ChatGPT export (e.g. "ChatGPT Image.png"), or
+ * - Exactly one file besides `logo-degen.png`.
+ * That file must be committed (`git add`) — local-only files do not ship to Vercel.
+ * Fallback: `public/denizen-hub-logo.png`.
  */
-const commentmemeImages = import.meta.glob("../assets/commentmemes/*.{png,jpg,jpeg,webp}", {
+const commentmemeImages = import.meta.glob("../assets/commentmemes/**/*.{png,jpg,jpeg,webp}", {
   eager: true,
   import: "default",
 }) as Record<string, string>;
 
+function commentmemeBasename(path: string): string {
+  const seg = path.split(/[/\\]/);
+  return (seg[seg.length - 1] ?? path).toLowerCase();
+}
+
+function isLikelyChatgptExportPath(path: string): boolean {
+  const b = commentmemeBasename(path);
+  const full = path.toLowerCase();
+  return (
+    b.includes("chatgpt") ||
+    /\bchat\s*gpt\b/.test(b) ||
+    /\bchat\s*gpt\b/.test(full) ||
+    (b.includes("gpt") && b.includes("image"))
+  );
+}
+
 function resolveFromCommentmemes(): string | null {
   const entries = Object.entries(commentmemeImages).filter(([path]) => !/logo-degen/i.test(path));
-  const chat = entries.find(([path]) => {
-    const p = path.toLowerCase();
-    return (
-      p.includes("chatgpt") ||
-      /\bchat\b.*\bgpt\b/.test(p) ||
-      (p.includes("gpt") && p.includes("image"))
-    );
-  });
+  const chat = entries.find(([path]) => isLikelyChatgptExportPath(path));
   if (chat) return chat[1];
   if (entries.length === 1) return entries[0][1];
   return null;
