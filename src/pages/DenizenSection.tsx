@@ -15,6 +15,7 @@ const DenizenSection = () => {
           alt="Top News Denizen"
           zoom={1.48}
           yOffset={2}
+          growToFillSlot={false}
         />
       }
     />

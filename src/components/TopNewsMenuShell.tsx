@@ -33,11 +33,18 @@ export const hubLogoSlotImageStyle: CSSProperties = {
   zIndex: 1,
 };
 
-/** Same band height as Degen; tighter outer margins + Denizen zoom handles “larger logo” without extra dead space. */
+/**
+ * Denizen art is a wide PNG with lots of transparent / letterboxed canvas; a fixed 248px-tall
+ * “band” leaves a big white strip above the links. Shrink-wrap height (min auto) like Degen’s
+ * tighter visual, with a soft max so exports don’t blow the layout.
+ */
 export const hubLogoSlotDenizenStyle: CSSProperties = {
   ...hubLogoSlotImageStyle,
   margin: "0 auto 0",
   gap: "0px",
+  minHeight: "auto",
+  maxHeight: "min(280px, 52vh)",
+  lineHeight: 0,
 };
 
 /** Matches original main hub flank links (pixel-for-pixel with inherited 36px context). */
@@ -71,12 +78,49 @@ export function HubBrandedLogoImage({
   alt,
   zoom = 1,
   yOffset = 0,
+  /** When false, the image keeps its natural height (capped) so fixed-height bands don’t show empty white under the art. */
+  growToFillSlot = true,
 }: {
   src: string;
   alt: string;
   zoom?: number;
   yOffset?: number;
+  growToFillSlot?: boolean;
 }) {
+  if (!growToFillSlot) {
+    return (
+      <div
+        style={{
+          width: "100%",
+          overflow: "hidden",
+          lineHeight: 0,
+          display: "block",
+        }}
+      >
+        <img
+          src={src}
+          alt={alt}
+          width={1536}
+          height={600}
+          loading="eager"
+          decoding="async"
+          style={{
+            width: `${100 * zoom}%`,
+            height: "auto",
+            maxHeight: "min(248px, 50vh)",
+            display: "block",
+            margin: "0 auto",
+            objectFit: "cover",
+            objectPosition: "top center",
+            transform: `translateY(${yOffset}px)`,
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
