@@ -28,12 +28,12 @@ const FILM_Z = 200;
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
 /**
- * Left → right: sword (HHFN2), reporter (JPMorgan), boat / WW11 (World War 11), WHCA update last.
+ * Left → right: sword (HHFN2), WW11, reporter (JPMorgan), WHCA update last.
  */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelSword,
-  adReelReporter,
   adReelBoat,
+  adReelReporter,
   adReelArmy,
 ];
 
