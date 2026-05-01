@@ -2,10 +2,10 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /** Static imports: slot order is fixed at build time (no `glob` key / path matching issues). */
-import adReelHhfn2 from "../assets/commentmemes/ad-reel/HHFN2HaasAEOlSA.jpg";
-import adReelWorldWar from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-30-19 PsyopAnime on X World War 11 shit i'm so behind https __t.co_g0tLOjKgXO _ X.png";
-import adReelWhca from "../assets/commentmemes/ad-reel/Screenshot 2026-04-25 at 23-44-15 PsyopAnime on X WHCA UPDATE https __t.co_wMc2VjPc6L _ X.png";
-import adReelJpmorgan from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-27-44 PsyopAnime on X JPMorgan leading the way in employee benefits https __t.co_1LzG3LTTJr _ X.png";
+import adReelSword from "../assets/commentmemes/ad-reel/HHFN2HaasAEOlSA.jpg";
+import adReelBoat from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-30-19 PsyopAnime on X World War 11 shit i'm so behind https __t.co_g0tLOjKgXO _ X.png";
+import adReelArmy from "../assets/commentmemes/ad-reel/Screenshot 2026-04-25 at 23-44-15 PsyopAnime on X WHCA UPDATE https __t.co_wMc2VjPc6L _ X.png";
+import adReelReporter from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-27-44 PsyopAnime on X JPMorgan leading the way in employee benefits https __t.co_1LzG3LTTJr _ X.png";
 
 /** Ad slot block height; prior base was 125px, +10% = ~138. */
 const SLOT_HEIGHT_PX = 138;
@@ -28,14 +28,14 @@ const FILM_Z = 200;
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
 /**
- * Left → right: HHFN2, World War 11 (ships / “cannons…”), WHCA (“twenty-second century…”),
- * then JPMorgan. WW and WHCA sit adjacent so the ship and soldier frames swap vs the prior WW|JPM pair.
+ * Left → right (editorial): sword → boat → army → reporter.
+ * sword = HHFN2, boat = World War 11 (ships), army = WHCA update, reporter = JPMorgan office frame.
  */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
-  adReelHhfn2,
-  adReelWorldWar,
-  adReelWhca,
-  adReelJpmorgan,
+  adReelSword,
+  adReelBoat,
+  adReelArmy,
+  adReelReporter,
 ];
 
 type PanoramaFilmReelAdProps = {
