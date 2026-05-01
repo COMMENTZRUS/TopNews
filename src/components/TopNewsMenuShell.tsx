@@ -23,6 +23,9 @@ export const hubLogoSlotMainStyle: CSSProperties = {
 /** Denizen / Degen: fixed band + clip so tall PNGs don’t show painted fake menus. */
 export const hubLogoSlotImageStyle: CSSProperties = {
   ...hubLogoSlotBase,
+  /** Avoid `justifyContent: center` from base — it leaves a tall empty band under the art before the nav. */
+  justifyContent: "flex-start",
+  alignItems: "stretch",
   minHeight: "248px",
   maxHeight: "248px",
   overflow: "hidden",
@@ -30,11 +33,9 @@ export const hubLogoSlotImageStyle: CSSProperties = {
   zIndex: 1,
 };
 
-/** Taller band + no bottom margin so the Denizen art reads larger and sits closer to the links. */
+/** Same band height as Degen; tighter outer margins + Denizen zoom handles “larger logo” without extra dead space. */
 export const hubLogoSlotDenizenStyle: CSSProperties = {
   ...hubLogoSlotImageStyle,
-  minHeight: "292px",
-  maxHeight: "292px",
   margin: "0 auto 0",
   gap: "0px",
 };
@@ -81,7 +82,8 @@ export function HubBrandedLogoImage({
       style={{
         width: "100%",
         height: "100%",
-        minHeight: "220px",
+        flex: "1 1 auto",
+        minHeight: 0,
         overflow: "hidden",
         display: "flex",
         justifyContent: "center",
