@@ -28,15 +28,14 @@ const FILM_Z = 200;
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
 /**
- * Left → right: HHFN2, World War 11, WHCA, JPMorgan (last).
- * The newsroom “More details are emerging” PsyopAnime frame is the JPMorgan-titled screenshot (office
- * setting), not the WHCA filename — keep that asset rightmost.
+ * Left → right: HHFN2, World War 11 (ships), JPMorgan (“More details…”), WHCA.
+ * Ships frame immediately before the newsroom frame so they read left→right as requested.
  */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelHhfn2,
   adReelWorldWar,
-  adReelWhca,
   adReelJpmorgan,
+  adReelWhca,
 ];
 
 type PanoramaFilmReelAdProps = {
