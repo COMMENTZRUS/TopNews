@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
 import { getApiBase } from "../../lib/apiBase";
 import { itemThreadHref } from "../../lib/itemThreadPath";
+import { displayItemEmoji } from "../../lib/submitEmojis";
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
@@ -269,6 +270,15 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                         id={rowId}
                       />
                     </span>
+                    {mode === "main" ? (
+                      <span
+                        style={{ marginRight: 6, fontSize: 14, lineHeight: "18px" }}
+                        aria-hidden
+                        title="Headline emoji"
+                      >
+                        {displayItemEmoji(user.emoji)}
+                      </span>
+                    ) : null}
                     <a
                       style={{ color: "black" }}
                       href={titleHref}

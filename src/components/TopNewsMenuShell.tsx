@@ -192,7 +192,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
                 <Link style={{ color: "purple", margin: "5px" }} to="/denizen/open-source-ai">
-                  <u>OSS AI</u>
+                  <u>Open Source AI</u>
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
@@ -208,8 +208,8 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "red", margin: "5px" }} to="/denizen/lo-fi-music">
-                  <u>Lo-Fi Music</u>
+                <Link style={{ color: "red", margin: "5px" }} to="/denizen/health-and-fitness">
+                  <u>Health and Fitness</u>
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
@@ -221,7 +221,7 @@ export function HubCategoryNavigation({ hub = "main" }: { hub?: HubRoute }) {
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
                 <Link style={{ color: "brown", margin: "5px" }} to="/denizen/online-courses">
-                  <u>Online Courses</u>
+                  <u>Learning Tools</u>
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>

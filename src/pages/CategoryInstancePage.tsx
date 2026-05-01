@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import "../../public/news.css";
 import HeaderMain from "./header";
@@ -9,12 +9,15 @@ import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
 import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
 import { getApiBase } from "../lib/apiBase";
 import { matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
+import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
+import { SubmitEmojiRow } from "../components/SubmitEmojiRow";
 
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
 export default function CategoryInstancePage() {
   const { login, authenticated, user } = usePrivy();
   const { pathname } = useLocation();
+  const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
 
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
 
@@ -89,6 +92,7 @@ export default function CategoryInstancePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: submitTitle,
+        emoji: submitEmoji,
         url: submitUrl,
         points: 0,
         text: submitText,
@@ -137,6 +141,7 @@ export default function CategoryInstancePage() {
                         <input type="text" name="title" id="title" style={{ minWidth: "314px" }} />
                       </td>
                     </tr>
+                    <SubmitEmojiRow value={submitEmoji} onChange={setSubmitEmoji} />
                     <tr>
                       <td>url</td>
                       <td>

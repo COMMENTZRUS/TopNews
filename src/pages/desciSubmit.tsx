@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import HeaderMain from "./header";
 import { usePrivy } from "@privy-io/react-auth";
+import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
+import { SubmitEmojiRow } from "../components/SubmitEmojiRow";
 
 // Extend the global Window interface
 declare global {
@@ -11,7 +13,7 @@ declare global {
 
 const API_URL = "https://topnews-api-production.up.railway.app/items";
 
-const fetchData = async (title: string, url: string, body: string) => {
+const fetchData = async (title: string, url: string, body: string, emoji: string) => {
   // const title = document.getElementById("title")?.value;
   // const url = document.getElementById("url").value;
   // const body = document.getElementById("body").value;
@@ -30,6 +32,7 @@ const fetchData = async (title: string, url: string, body: string) => {
       },
       body: JSON.stringify({
         title: title,
+        emoji,
         url: url,
         points: 0,
         text: body || "",
@@ -55,6 +58,7 @@ const fetchData = async (title: string, url: string, body: string) => {
 const DeSciSubmit = () => {
   const [isNarrow, setIsNarrow] = useState(window.innerWidth <= 750);
   const [titleInput, setTitleInput] = useState("");
+  const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
   const [urlInput, setUrlInput] = useState("");
   const [bodyInput, setBodyInput] = useState("");
   const { login } = usePrivy();
@@ -96,7 +100,7 @@ const DeSciSubmit = () => {
     if (!username || username === "null") {
       login();
     } else {
-      await fetchData(titleInput, urlInput, bodyInput);
+      await fetchData(titleInput, urlInput, bodyInput, submitEmoji);
       window.location.href = "/desci";
     }
 
@@ -224,6 +228,7 @@ const DeSciSubmit = () => {
                         />
                       </td>
                     </tr>
+                    <SubmitEmojiRow value={submitEmoji} onChange={setSubmitEmoji} />
                     <tr>
                       <td>url</td>
                       <td>

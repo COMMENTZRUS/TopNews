@@ -2,6 +2,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
 import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
+import { displayItemEmoji } from "../../lib/submitEmojis";
 
 // Helper functions for fetching data
 const API_URL = "https://topnews-api-production.up.railway.app/items/main/pages/cat";
@@ -264,6 +265,13 @@ const AiItems: React.FC = () => {
                         className="cnUpVote"
                         id={`${user._id}`}
                       />
+                    </span>
+                    <span
+                      style={{ marginRight: 6, fontSize: 14, lineHeight: "18px" }}
+                      aria-hidden
+                      title="Headline emoji"
+                    >
+                      {displayItemEmoji(user.emoji)}
                     </span>
                     <a style={{ color: "black" }} href={user.url}>
                       {user.title}

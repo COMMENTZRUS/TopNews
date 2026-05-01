@@ -2,6 +2,7 @@ import "./App.css";
 import "../public/news.css";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
 import { CATEGORY_INSTANCES, LEGACY_CATEGORY_REDIRECTS } from "./lib/categoryInstances";
 
 const TopNewsNetwork = lazy(() => import("./pages/TopNewsNetwork"));
@@ -33,6 +34,16 @@ function App() {
         {LEGACY_CATEGORY_REDIRECTS.map(({ from, to }) => (
           <Route key={from} path={from} element={<Navigate to={to} replace />} />
         ))}
+
+        <Route
+          path="/denizen/lo-fi-music/*"
+          element={
+            <HubSlugReplaceRedirect
+              fromPrefix="/denizen/lo-fi-music"
+              toPrefix="/denizen/health-and-fitness"
+            />
+          }
+        />
 
         <Route path="/profile" element={<CryptoProfile />} />
         <Route path="/crypto-profile-jobs" element={<CryptoProfileJobs />} />
