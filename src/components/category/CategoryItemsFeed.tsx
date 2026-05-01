@@ -1,6 +1,7 @@
 import { usePrivy } from "@privy-io/react-auth";
 import React, { useEffect, useState } from "react";
 import PanoramaFilmReelAd from "../PanoramaFilmReelAd";
+import { PANORAMA_FILM_REEL_EVERY_N_ROWS } from "../../lib/panoramaFilmReelInterval";
 import { getApiBase } from "../../lib/apiBase";
 import { itemThreadHref } from "../../lib/itemThreadPath";
 import { displayItemEmoji } from "../../lib/submitEmojis";
@@ -345,7 +346,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                   </span>
                 </td>
               </tr>
-              {(index + 1) % 20 === 0 ? (
+              {(index + 1) % PANORAMA_FILM_REEL_EVERY_N_ROWS === 0 ? (
                 <tr style={{ width: "100%" }}>
                   <td
                     colSpan={2}
