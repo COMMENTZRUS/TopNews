@@ -1,16 +1,22 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-/** 20% taller than original 104px ad slots. */
-const SLOT_HEIGHT_PX = 125;
-/** 20% taller than original 144px strip (includes vertical padding). */
-const FILM_STRIP_HEIGHT_PX = 173;
-const FILM_V_PAD_PX = 24;
+/** Ad slot block height; prior base was 125px, +10% = ~138. */
+const SLOT_HEIGHT_PX = 138;
+/** Full strip (gradient area) height; +10% vs prior 173. */
+const FILM_STRIP_HEIGHT_PX = 190;
+const FILM_V_PAD_PX = 26;
 const FILM_H_PAD_PX = 56;
 /** 30% darker: brightness(0.7). */
 const FILM_BRIGHTNESS = 0.7;
-const SPROCKET_INSET_PX = 7;
-const SPROCKET_H_PX = 14;
+/** Perforation track inset from top/bottom of strip; halved (was 7) for a thinner “film” border. */
+const SPROCKET_INSET_PX = 4;
+/** Height of the sprocket band; halved (was 14). */
+const SPROCKET_H_PX = 7;
+/** Sprocket hole pattern: white square + gap, 50% smaller than 10px / 16px period (→ 5px + 8px, period 13). */
+const SPROCKET_SQUARE_PX = 5;
+const SPROCKET_PATTERN_PERIOD_PX = 13;
+const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
 const FILM_Z = 6;
 
 type PanoramaFilmReelAdProps = {
@@ -146,8 +152,7 @@ function FilmReelBody() {
           zIndex: 1,
           opacity: 0.9,
           pointerEvents: "none",
-          backgroundImage:
-            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
+          backgroundImage: sprocketHoleGradient,
         }}
       />
       <span
@@ -160,8 +165,7 @@ function FilmReelBody() {
           zIndex: 1,
           opacity: 0.9,
           pointerEvents: "none",
-          backgroundImage:
-            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
+          backgroundImage: sprocketHoleGradient,
         }}
       />
       <SideBanner
