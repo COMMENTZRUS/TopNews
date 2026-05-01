@@ -20,7 +20,7 @@ const FILM_Z = 6;
 
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 
-/** First three PsyopAnime creatives from `commentmemes/ad-reel` (sorted by path); same link as the fourth slot. */
+/** Four PsyopAnime creatives from `commentmemes/ad-reel` (sorted by path); all link to psyopanime.ai. */
 const adReelImageUrls = Object.entries(
   import.meta.glob("../assets/commentmemes/ad-reel/*.{png,jpg,jpeg,webp}", {
     eager: true,
@@ -28,12 +28,15 @@ const adReelImageUrls = Object.entries(
   }) as Record<string, string>,
 )
   .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }))
-  .slice(0, 3)
+  .slice(0, 4)
   .map(([, url]) => url);
 
-function adReelSlotSrc(index: 0 | 1 | 2): string {
-  return adReelImageUrls[index] ?? "/psyopanime-ad.png";
-}
+const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
+  adReelImageUrls[0] ?? "/psyopanime-ad.png",
+  adReelImageUrls[1] ?? "/psyopanime-ad.png",
+  adReelImageUrls[2] ?? "/psyopanime-ad.png",
+  adReelImageUrls[3] ?? "/psyopanime-ad.png",
+];
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -139,26 +142,14 @@ function FilmReelBody() {
           minWidth: 0,
         }}
       >
-        <SideImageAd
-          href={PSYOP_ANIME_HREF}
-          src={adReelSlotSrc(0)}
-          alt="PsyopAnime sponsored creative"
-        />
-        <SideImageAd
-          href={PSYOP_ANIME_HREF}
-          src={adReelSlotSrc(1)}
-          alt="PsyopAnime sponsored creative"
-        />
-        <SideImageAd
-          href={PSYOP_ANIME_HREF}
-          src={adReelSlotSrc(2)}
-          alt="PsyopAnime sponsored creative"
-        />
-        <SideImageAd
-          href={PSYOP_ANIME_HREF}
-          src="/psyopanime-ad.png"
-          alt="PsyopAnime sponsored creative"
-        />
+        {FILM_STRIP_IMAGE_URLS.map((src, i) => (
+          <SideImageAd
+            key={i}
+            href={PSYOP_ANIME_HREF}
+            src={src}
+            alt="PsyopAnime sponsored creative"
+          />
+        ))}
       </div>
     </div>
   );
