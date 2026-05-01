@@ -235,7 +235,7 @@ const GamingItems: React.FC = () => {
   return (
     <div>
       <table id="container">
-        <tbody style={{ display: "grid" }}>
+        <tbody>
           {users.map((user, index) => (
             <React.Fragment key={user._id}>
               <tr className="athing">

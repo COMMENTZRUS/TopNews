@@ -238,7 +238,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
   return (
     <div>
       <table id="container">
-        <tbody style={{ display: "grid" }}>
+        <tbody>
           {users.map((user, index) => {
             const rowId = String(user._id ?? user.id ?? index);
             const rawUrl = typeof user.url === "string" ? user.url.trim() : "";

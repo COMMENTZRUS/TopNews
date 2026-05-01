@@ -23,6 +23,10 @@ a:visited { color:#828282; text-decoration:none; }
 
 #hnmain { min-width: 796px; }
 
+/* PanoramaFilmReelAd: portaled to body as fixed+100vw; keep from inheriting table/column max-width. */
+.panorama-film-reel-fixed { max-width: none; }
+.panorama-film-sizer { overflow: visible; }
+
 .title a { word-break: break-word; }
 
 .comment a:link, .comment a:visited { text-decoration: underline; }

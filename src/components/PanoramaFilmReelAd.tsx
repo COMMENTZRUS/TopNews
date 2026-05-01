@@ -1,4 +1,5 @@
-import type { CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 /** 20% taller than original 104px ad slots. */
 const SLOT_HEIGHT_PX = 125;
@@ -10,6 +11,7 @@ const FILM_H_PAD_PX = 56;
 const FILM_BRIGHTNESS = 0.7;
 const SPROCKET_INSET_PX = 7;
 const SPROCKET_H_PX = 14;
+const FILM_Z = 6;
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -112,101 +114,163 @@ function SideImageAd({ href, src, alt }: { href: string; src: string; alt: strin
   );
 }
 
-/**
- * Viewport-bleed wrapper: inner overflow must not clip the breakout (see “full bleed” in layout guides).
- * Symmetric margin pulls the 100vw strip to align with the viewport; z-index above table rows.
- */
-const filmReelBreakout: CSSProperties = {
-  width: "100vw",
-  maxWidth: "100vw",
-  marginLeft: "calc(50% - 50vw)",
-  marginRight: "calc(50% - 50vw)",
-  position: "relative",
-  zIndex: 1,
-  boxSizing: "border-box",
-  isolation: "isolate",
-};
+/** Film art (gradient + sprocket holes + 4 ad slots) — also portaled to `document.body`. */
+function FilmReelBody() {
+  return (
+    <div
+      style={{
+        width: "100%",
+        minHeight: `${FILM_STRIP_HEIGHT_PX}px`,
+        height: `${FILM_STRIP_HEIGHT_PX}px`,
+        padding: `${FILM_V_PAD_PX}px ${FILM_H_PAD_PX}px`,
+        display: "grid",
+        gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+        gap: "18px",
+        position: "relative",
+        overflow: "hidden",
+        boxSizing: "border-box",
+        color: "#eef2ff",
+        filter: `brightness(${FILM_BRIGHTNESS})`,
+        background:
+          "linear-gradient(180deg, #2a2357 0%, #6c5bb8 12%, #241b4c 26%, #241b4c 74%, #6c5bb8 88%, #2a2357 100%)",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.42)",
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          left: 0,
+          top: `${SPROCKET_INSET_PX}px`,
+          width: "100%",
+          height: `${SPROCKET_H_PX}px`,
+          zIndex: 1,
+          opacity: 0.9,
+          pointerEvents: "none",
+          backgroundImage:
+            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
+        }}
+      />
+      <span
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: `${SPROCKET_INSET_PX}px`,
+          width: "100%",
+          height: `${SPROCKET_H_PX}px`,
+          zIndex: 1,
+          opacity: 0.9,
+          pointerEvents: "none",
+          backgroundImage:
+            "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
+        }}
+      />
+      <SideBanner
+        href="https://topnews.network/crypto"
+        label="LEDGER"
+        headline="Keep your crypto secure"
+        cta="Shop now"
+        accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
+      />
+      <SideBanner
+        href="https://topnews.network/crypto"
+        label="NEXO"
+        headline="Earn up to 16% crypto"
+        cta="Start earning"
+        accent="linear-gradient(90deg, #00b88f, #33d17a)"
+      />
+      <SideBanner
+        href="https://topnews.network/crypto"
+        label="BINANCE.US"
+        headline="Buy crypto with low fees"
+        cta="Get started"
+        accent="linear-gradient(90deg, #d8a300, #f1b933)"
+      />
+      <SideImageAd
+        href="https://psyopanime.ai"
+        src="/psyopanime-ad.png"
+        alt="PsyopAnime sponsored creative"
+      />
+    </div>
+  );
+}
 
+/**
+ * Table layouts often clip 100vw “bleed” margins. We reserve height in the feed, then port the
+ * film strip to `body` and paint it with `position: fixed` and `left:0; width:100vw` so it
+ * is truly edge-to-edge, syncing `top` to the sizer on scroll/resize.
+ */
 export default function PanoramaFilmReelAd({
   placementId: _placementId = "catalog-topnews-network-display-300x250",
   publisherId: _publisherId = "pub_topnews_network",
 }: PanoramaFilmReelAdProps) {
+  const sizerRef = useRef<HTMLDivElement | null>(null);
+  const rafId = useRef(0);
+  const [yTop, setYTop] = useState<number | null>(null);
+
+  const onScrollOrResize = useCallback(() => {
+    cancelAnimationFrame(rafId.current);
+    rafId.current = requestAnimationFrame(() => {
+      const el = sizerRef.current;
+      if (!el) return;
+      setYTop(el.getBoundingClientRect().top);
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = sizerRef.current;
+    if (!el) return;
+    setYTop(el.getBoundingClientRect().top);
+    const ro = new ResizeObserver(() => onScrollOrResize());
+    ro.observe(el);
+    window.addEventListener("scroll", onScrollOrResize, { capture: true, passive: true });
+    window.addEventListener("resize", onScrollOrResize, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("scroll", onScrollOrResize, { capture: true } as const);
+      window.removeEventListener("resize", onScrollOrResize);
+      cancelAnimationFrame(rafId.current);
+    };
+  }, [onScrollOrResize]);
+
   return (
-    <div style={filmReelBreakout}>
+    <>
       <div
+        ref={sizerRef}
+        className="panorama-film-sizer"
+        aria-hidden
         style={{
           width: "100%",
+          minWidth: 0,
           height: `${FILM_STRIP_HEIGHT_PX}px`,
-          padding: `${FILM_V_PAD_PX}px ${FILM_H_PAD_PX}px`,
-          display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gap: "18px",
-          position: "relative",
-          overflow: "hidden",
+          minHeight: `${FILM_STRIP_HEIGHT_PX}px`,
+          margin: 0,
+          padding: 0,
+          lineHeight: 0,
+          fontSize: 0,
           boxSizing: "border-box",
-          color: "#eef2ff",
-          filter: `brightness(${FILM_BRIGHTNESS})`,
-          background:
-            "linear-gradient(180deg, #2a2357 0%, #6c5bb8 12%, #241b4c 26%, #241b4c 74%, #6c5bb8 88%, #2a2357 100%)",
-          boxShadow:
-            "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.42)",
         }}
-      >
-        <span
-          style={{
-            position: "absolute",
-            left: 0,
-            top: `${SPROCKET_INSET_PX}px`,
-            width: "100%",
-            height: `${SPROCKET_H_PX}px`,
-            zIndex: 1,
-            opacity: 0.9,
-            pointerEvents: "none",
-            backgroundImage:
-              "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
-          }}
-        />
-        <span
-          style={{
-            position: "absolute",
-            left: 0,
-            bottom: `${SPROCKET_INSET_PX}px`,
-            width: "100%",
-            height: `${SPROCKET_H_PX}px`,
-            zIndex: 1,
-            opacity: 0.9,
-            pointerEvents: "none",
-            backgroundImage:
-              "repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 10px, transparent 10px, transparent 26px)",
-          }}
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="LEDGER"
-          headline="Keep your crypto secure"
-          cta="Shop now"
-          accent="linear-gradient(90deg, #4a4f63, #2a2f3f)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="NEXO"
-          headline="Earn up to 16% crypto"
-          cta="Start earning"
-          accent="linear-gradient(90deg, #00b88f, #33d17a)"
-        />
-        <SideBanner
-          href="https://topnews.network/crypto"
-          label="BINANCE.US"
-          headline="Buy crypto with low fees"
-          cta="Get started"
-          accent="linear-gradient(90deg, #d8a300, #f1b933)"
-        />
-        <SideImageAd
-          href="https://psyopanime.ai"
-          src="/psyopanime-ad.png"
-          alt="PsyopAnime sponsored creative"
-        />
-      </div>
-    </div>
+      />
+      {yTop !== null &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="panorama-film-reel-fixed"
+            style={{
+              position: "fixed",
+              top: yTop,
+              left: 0,
+              width: "100vw",
+              zIndex: FILM_Z,
+              boxSizing: "border-box",
+              margin: 0,
+            }}
+            role="region"
+            aria-label="Sponsored Panorama film strip"
+          >
+            <FilmReelBody />
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

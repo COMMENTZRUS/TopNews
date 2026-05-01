@@ -123,11 +123,13 @@ function MainFilm() {
             <tr id="pagespace" style={{ height: "5px" }}></tr>
             <tr>
               <td>
-                <table cellPadding="0" cellSpacing="0">
+                <table cellPadding="0" cellSpacing="0" style={{ width: "100%" }}>
                   <tbody>
-                    <div style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-                      <FilmItems />
-                    </div>
+                    <tr>
+                      <td style={{ paddingLeft: "8px", paddingRight: "8px", overflow: "visible" }}>
+                        <FilmItems />
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </td>
