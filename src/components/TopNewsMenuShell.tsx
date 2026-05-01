@@ -80,13 +80,19 @@ export function HubBrandedLogoImage({
   yOffset = 0,
   /** When false, the image keeps its natural height (capped) so fixed-height bands don’t show empty white under the art. */
   growToFillSlot = true,
+  /** Trims empty canvas from the bottom of the PNG (percentage of image box height). Denizen exports often need a small trim. */
+  cropBottomPercent = 0,
 }: {
   src: string;
   alt: string;
   zoom?: number;
   yOffset?: number;
   growToFillSlot?: boolean;
+  cropBottomPercent?: number;
 }) {
+  const clipPath =
+    cropBottomPercent > 0 ? `inset(0 0 ${cropBottomPercent}% 0)` : undefined;
+
   if (!growToFillSlot) {
     return (
       <div
@@ -112,6 +118,7 @@ export function HubBrandedLogoImage({
             margin: "0 auto",
             objectFit: "cover",
             objectPosition: "top center",
+            clipPath,
             transform: `translateY(${yOffset}px)`,
             pointerEvents: "none",
             userSelect: "none",
@@ -146,6 +153,7 @@ export function HubBrandedLogoImage({
           height: "100%",
           objectFit: "cover",
           objectPosition: "top center",
+          clipPath,
           display: "block",
           transform: `translateY(${yOffset}px)`,
           pointerEvents: "none",
