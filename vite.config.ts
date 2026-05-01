@@ -8,6 +8,15 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 export default defineConfig({
   // Allow NEXT_PUBLIC_* so Vercel can use the same Privy var name as Next.js projects.
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
+  define: {
+    /** Bust cache for `public/denizen-hub-logo.png` when the deployed commit changes (set by Vercel/GitHub Actions). */
+    __GIT_COMMIT__: JSON.stringify(
+      process.env.VERCEL_GIT_COMMIT_SHA ??
+        process.env.CF_PAGES_COMMIT_SHA ??
+        process.env.GITHUB_SHA ??
+        "",
+    ),
+  },
   plugins: [reactRefresh(), Pages(), nodePolyfills()],
   base: '/',
   build: {

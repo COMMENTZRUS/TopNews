@@ -1,13 +1,14 @@
-import denizenHubLogo from "../assets/commentmemes/denizen-hub-logo.png";
 import {
   HubBrandedLogoImage,
   TopNewsMenuShell,
 } from "../components/TopNewsMenuShell";
 
-/**
- * Hub art for `/denizen` — replace the image file in git to change the logo:
- * `src/assets/commentmemes/denizen-hub-logo.png` (re-run build after swapping).
- */
+/** `public/denizen-hub-logo.png` — replace that file and redeploy. `?v=` uses commit SHA so caches refresh each deploy. */
+const DENIZEN_HUB_LOGO_SRC =
+  __GIT_COMMIT__.length > 0
+    ? `/denizen-hub-logo.png?v=${encodeURIComponent(__GIT_COMMIT__.slice(0, 12))}`
+    : "/denizen-hub-logo.png";
+
 const DenizenSection = () => {
   return (
     <TopNewsMenuShell
@@ -15,7 +16,7 @@ const DenizenSection = () => {
       hub="denizen"
       logo={
         <HubBrandedLogoImage
-          src={denizenHubLogo}
+          src={DENIZEN_HUB_LOGO_SRC}
           alt="Top News Denizen"
           zoom={1.08}
           yOffset={6}
