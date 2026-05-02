@@ -1,10 +1,17 @@
 /**
- * Production default API (Railway).
- * Set `VITE_API_BASE_URL` to override when needed.
+ * Railway API origin (no trailing slash). Used as the Vite proxy target; avoid calling
+ * this from the browser in production or the host must send CORS for your web origin.
  */
-const CANONICAL_PROD_API = "https://topnews-api-production.up.railway.app";
+export const CANONICAL_PROD_API_ORIGIN = "https://topnews-api-production.up.railway.app";
 
-/** TopNews API origin (no trailing slash). */
+/**
+ * Production browser base path — same-origin so Vercel can reverse-proxy to Railway
+ * without CORS (see vercel.json). Override with absolute `VITE_API_BASE_URL` if the API
+ * already allows your origin.
+ */
+const PRODUCTION_BROWSER_API_BASE = "/api/topnews";
+
+/** TopNews API base URL for fetch (no trailing slash). */
 export function getApiBase(): string {
   const fromEnv = import.meta.env.VITE_API_BASE_URL;
   if (typeof fromEnv === "string" && fromEnv.trim()) {
@@ -13,7 +20,7 @@ export function getApiBase(): string {
   if (import.meta.env.DEV) {
     return "http://localhost:3000";
   }
-  return CANONICAL_PROD_API;
+  return PRODUCTION_BROWSER_API_BASE;
 }
 
 export function installApiFetchRewrite(): void {

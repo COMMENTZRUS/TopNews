@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/topnews/:path*",
+      "destination": "https://topnews-api-production.up.railway.app/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
