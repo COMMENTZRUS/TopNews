@@ -252,13 +252,13 @@ font-size: 10px;">
     )}</a></span> <span id="unv_40832214"></span> 
     | <a class="cnComment" id="${user._id}*">${
           user.comments?.length | 0
-        }&nbsp;comments </a><a  class="flag" id="${user._id}[" style="visibility: ${
-          currentUserMap
-            ? currentUserMap === "null"
-              ? "hidden"
-              : "visible"
-            : "hidden"
-        }">| ${user.author === currentUserMap ? "delete?" : "flag?"}</a>
+        }&nbsp;comments </a>${
+          user.author === currentUserMap &&
+          currentUserMap &&
+          currentUserMap !== "null"
+            ? `<a class="flag" id="${user._id}[" style="visibility:visible;cursor:pointer">| delete?</a>`
+            : ""
+        }
     <a style="visibility: hidden;" id="${user._id}$" class="cnDownVote"> 
      | unvote
    </a>
@@ -281,11 +281,7 @@ font-size: 10px;">
 
   flags.forEach((element) => {
     element.addEventListener("click", () => {
-      if (element.textContent === "| delete?") {
-        element.textContent = "| deleted";
-      } else {
-        element.textContent = "| flagged";
-      }
+      element.textContent = "| deleted";
       const itemId = element.id.replace("[", "");
       deleteItem(itemId);
     });

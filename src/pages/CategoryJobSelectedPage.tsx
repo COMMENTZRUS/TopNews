@@ -1,8 +1,14 @@
 import { useEffect, useMemo } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import "../../public/news.css";
+
 import HeaderMain from "./header";
-import { matchCategoryJobsSelectedPath, type CategoryInstanceDef } from "../lib/categoryInstances";
+import { DegenCategoryBanner } from "../components/DegenCategoryBanner";
+import { DenizenCategoryBanner } from "../components/DenizenCategoryBanner";
+import {
+  hubBarBackground,
+  matchCategoryJobsSelectedPath,
+  type CategoryInstanceDef,
+} from "../lib/categoryInstances";
 
 const NAV: { seg: string; label: string }[] = [
   { seg: "new", label: "new" },
@@ -33,6 +39,8 @@ export default function CategoryJobSelectedPage() {
 
 function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
   const { title, accent, pathPrefix } = def;
+  const showDenizenCategoryBanner = pathPrefix.startsWith("/denizen");
+  const showDegenCategoryBanner = pathPrefix.startsWith("/degen");
 
   useEffect(() => {
     const script = document.createElement("script");
@@ -47,10 +55,12 @@ function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
   return (
     <div id="root">
       <center>
+        {showDenizenCategoryBanner ? <DenizenCategoryBanner /> : null}
+        {showDegenCategoryBanner ? <DegenCategoryBanner /> : null}
         <table id="hnmain" cellPadding={0} cellSpacing={0} width="85%" style={{ backgroundColor: "#f5f8f8" }}>
           <tbody>
             <tr>
-              <td style={{ backgroundColor: accent }}>
+              <td style={{ backgroundColor: hubBarBackground(accent) }}>
                 <table cellPadding={0} cellSpacing={0} width="100%" style={{ padding: "2px" }}>
                   <tbody>
                     <tr>
@@ -110,7 +120,7 @@ function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
                 <table width="100%" cellSpacing={0} cellPadding={1}>
                   <tbody>
                     <tr>
-                      <td style={{ backgroundColor: accent }} />
+                      <td style={{ backgroundColor: hubBarBackground(accent) }} />
                     </tr>
                   </tbody>
                 </table>

@@ -39,7 +39,7 @@ For **each** row, open `{pathPrefix}` and confirm the bar title matches `title` 
 | `/degen/dark-ai` | dark-ai | Dark AI | [ ] |
 | `/degen/robotics` | robotics | Robotics | [ ] |
 | `/degen/cyberhacks` | cyberhacks | CyberHacks | [ ] |
-| `/degen/psychedelics` | psychedelics | Psychedelics | [ ] |
+| `/degen/psychedelia` | psychedelia | Psychedelia | [ ] |
 | `/degen/gangsta-rap` | gangsta-rap | Gangsta Rap | [ ] |
 | `/degen/politics` | politics | Politics | [ ] |
 | `/degen/sportsbetting` | sportsbetting | Sportsbetting | [ ] |

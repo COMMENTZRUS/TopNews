@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
+import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePopup } from "../../assets/providers/popupContext";
 import { useParams } from "react-router-dom";
-// import { usePrivy } from "@privy-io/react-auth";
+import { usePrivy } from "@privy-io/react-auth";
+import { fetchSingleComment, voteComment } from "../../lib/commentProtocol/adapter";
+import { getApiBase } from "../../lib/apiBase";
 
 // const SelectedItem = localStorage.getItem("selectedItem");
 
@@ -50,7 +53,7 @@ async function fetchCurrentUser1(): Promise<UserProtectedData | void> {
     return;
   }
 
-  const USER_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${username}`;
+  const USER_URL = `${getApiBase()}/users/findProtected/${username}`;
 
   try {
     const response = await fetch(USER_URL, {
@@ -110,53 +113,42 @@ const CryptoSelectedComment: React.FC = () => {
   // const { login, authenticated } = usePrivy();
   const { setItemComments } = usePopup();
   const { id } = useParams<{ id: string }>();
-  const API_URL = `https://topnews-api-production.up.railway.app/comments/${id}`;
+  const { login, getAccessToken } = usePrivy();
   const fetchData = async () => {
-    try {
-      const response = await fetch(API_URL, {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      });
-
-      if (!response.ok) throw new Error(`Error: ${response.status}`);
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error("Fetch error:", error);
-    }
+    if (!id) return null;
+    const c = await fetchSingleComment(id);
+    if (!c) return null;
+    return {
+      _id: c._id,
+      author: c.author,
+      comment: c.comment,
+      createdAt: c.createdAt,
+      category: c.category,
+      points: c.points,
+      replies: c.replies,
+      item: c.item,
+      comments: c.replies,
+      title: "",
+      url: "",
+      text: "",
+    } as Item;
   };
-  const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `https://topnews-api-production.up.railway.app/comments/${
-      isUpvote ? "upVote" : "downVote"
-    }/${id}`;
+  const handleVoteComment = async (commentId: string, isUpvote: boolean) => {
     try {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentUserName: localStorage.getItem("username"),
-        }),
-      });
-      if (response.ok) {
-        const updatedComments = await fetchData();
-        setUsers(updatedComments || []);
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
       }
+      await voteComment(commentId, isUpvote, token);
+      const updatedComments = await fetchData();
+      setUsers(updatedComments || null);
     } catch (error) {
       console.error("Error voting on comment:", error);
     }
   };
-    const handleDeleteComment = async (id: string) => {
-    try {
-      const response = await fetch(
-        `https://topnews-api-production.up.railway.app/comments/${id}`,
-        { method: "DELETE", headers: { "Content-Type": "application/json" } }
-      );
-      if (response.ok) {
-        window.location.href = `/crypto`;
-      }
-    } catch (error) {
-      console.error("Error deleting comment:", error);
-    }
+  const handleDeleteComment = async (_commentId: string) => {
+    window.location.href = `/crypto`;
   };
   const currentCommentMap = localStorage.getItem("username");
 
@@ -164,7 +156,7 @@ const CryptoSelectedComment: React.FC = () => {
     const loadData = async () => {
       const usersData = await fetchData();
       await fetchCurrentUser1();
-      setUsers(usersData || []);
+      setUsers(usersData || null);
       setItemComments(usersData?.comments);
     };
     loadData();
@@ -242,21 +234,12 @@ const CryptoSelectedComment: React.FC = () => {
               </a>{" "}
             </span>
             <span id="unv_41790045"></span>
-            <a
-              className="flags"
-              style={{
-                cursor: "pointer",
-                visibility: currentCommentMap
-                  ? currentCommentMap === "null"
-                    ? "hidden"
-                    : "visible"
-                  : "hidden",
-              }}
-              id={`${users ? users._id : ""}[`}
+            <ThreadModerationLink
+              author={users?.author}
+              viewerName={currentCommentMap}
+              anchorId={`${users ? users._id : ""}[`}
               onClick={() => handleDeleteComment(users ? users._id : "")}
-            >
-              | {"flag?"}
-            </a>{" "}
+            />{" "}
             <a
               style={{ visibility: "hidden", cursor: "pointer" }}
               id={`${users ? users._id : ""}$`}

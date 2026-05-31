@@ -1,6 +1,5 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import "../../public/news.css";
 import HeaderMain from "./header";
 import { usePrivy } from "@privy-io/react-auth";
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
@@ -8,10 +7,13 @@ import CategoryJobSubmitForm from "../components/category/CategoryJobSubmitForm"
 import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
 import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
 import { getApiBase } from "../lib/apiBase";
-import { matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
+import { hubBarBackground, matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
-import { SubmitEmojiRow } from "../components/SubmitEmojiRow";
+const SubmitEmojiRow = lazy(() =>
+  import("../components/SubmitEmojiRow").then((m) => ({ default: m.SubmitEmojiRow })),
+);
 import { DenizenCategoryBanner } from "../components/DenizenCategoryBanner";
+import { DegenCategoryBanner } from "../components/DegenCategoryBanner";
 
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
@@ -19,12 +21,13 @@ export default function CategoryInstancePage() {
   const { login, authenticated, user } = usePrivy();
   const { pathname } = useLocation();
   const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
+  const [submitTitleDraft, setSubmitTitleDraft] = useState("");
 
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
 
   if (!parsed) {
     return (
-      <div id="root" style={{ padding: 24, fontFamily: "sans-serif" }}>
+      <div className="category-unknown" style={{ padding: 24, fontFamily: "sans-serif" }}>
         Unknown category instance for <code>{pathname}</code>
       </div>
     );
@@ -152,9 +155,18 @@ export default function CategoryInstancePage() {
                             type="text"
                             name="title"
                             id="title"
+                            value={submitTitleDraft}
+                            autoComplete="off"
                             style={{ minWidth: "240px", flex: "1 1 200px", maxWidth: "100%" }}
+                            onChange={(e) => setSubmitTitleDraft(e.currentTarget.value)}
                           />
-                          <SubmitEmojiRow value={submitEmoji} onChange={setSubmitEmoji} />
+                          <Suspense fallback={<span style={{ fontSize: 12, color: "#666" }}>…</span>}>
+                            <SubmitEmojiRow
+                              value={submitEmoji}
+                              onChange={setSubmitEmoji}
+                              titleHint={submitTitleDraft}
+                            />
+                          </Suspense>
                         </div>
                       </td>
                     </tr>
@@ -267,16 +279,17 @@ export default function CategoryInstancePage() {
     );
 
   const showDenizenCategoryBanner = pathPrefix.startsWith("/denizen");
+  const showDegenCategoryBanner = pathPrefix.startsWith("/degen");
 
   return (
-    <div id="root">
-      <script type="module" src="index.mjs"></script>
+    <div className="category-instance-page">
       <center>
         {showDenizenCategoryBanner ? <DenizenCategoryBanner /> : null}
+        {showDegenCategoryBanner ? <DegenCategoryBanner /> : null}
         <table id="hnmain" cellPadding="0" cellSpacing="0" width="85%" style={{ backgroundColor: "#f5f8f8" }}>
           <tbody>
             <tr>
-              <td style={{ backgroundColor: accent }}>
+              <td style={{ backgroundColor: hubBarBackground(accent) }}>
                 <table cellPadding="0" cellSpacing="0" width="100%" style={{ padding: "2px" }}>
                   <tbody>
                     <tr>
@@ -322,7 +335,7 @@ export default function CategoryInstancePage() {
                 <table width="100%" cellSpacing="0" cellPadding="1">
                   <tbody>
                     <tr>
-                      <td style={{ backgroundColor: accent }} />
+                      <td style={{ backgroundColor: hubBarBackground(accent) }} />
                     </tr>
                   </tbody>
                 </table>

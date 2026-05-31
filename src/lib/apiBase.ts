@@ -17,7 +17,8 @@ function stripTrailingSlash(s: string): string {
 /** TopNews API base URL for fetch (no trailing slash). */
 export function getApiBase(): string {
   if (import.meta.env.DEV) {
-    return "http://localhost:3000";
+    /** Vite dev server proxies `/api/topnews` → Railway (or `VITE_DEV_PROXY_TARGET`). */
+    return "/api/topnews";
   }
 
   const fromEnv = import.meta.env.VITE_API_BASE_URL;

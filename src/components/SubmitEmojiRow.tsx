@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-/** Side-effect: registers `<emoji-picker>` (prefer entry that executes `picker.js`). */
+/** Side-effect: registers `<emoji-picker>` — must run when this module loads (not inside a late dynamic import). */
 import "emoji-picker-element/picker.js";
 import {
   DEFAULT_ITEM_EMOJI,
@@ -48,6 +48,9 @@ function EmojiLibraryWebPicker({
   onPickUnicode: (unicode: string) => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
+  /** Avoid re-mounting the web component when the parent passes a new `pick` function identity each render. */
+  const onPickRef = useRef(onPickUnicode);
+  onPickRef.current = onPickUnicode;
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -66,7 +69,7 @@ function EmojiLibraryWebPicker({
       const detail = (ev as CustomEvent<EmojiClickDetail>).detail;
       const unicode = detail?.unicode ?? detail?.emoji?.unicode;
       if (typeof unicode === "string" && unicode) {
-        onPickUnicode(unicode);
+        onPickRef.current(unicode);
       }
     };
 
@@ -77,7 +80,7 @@ function EmojiLibraryWebPicker({
       picker.removeEventListener("emoji-click", onEmojiClick as EventListener);
       mount.replaceChildren();
     };
-  }, [width, height, onPickUnicode]);
+  }, [width, height]);
 
   return <div ref={mountRef} style={{ width: "100%", minHeight: height }} />;
 }
@@ -219,7 +222,7 @@ export function SubmitEmojiRow({ value, onChange, titleHint = "" }: Props) {
               letterSpacing: "0.02em",
             }}
           >
-            Full emoji library
+            Emoji Library
           </div>
           <p style={{ margin: "0 0 8px", fontSize: 11, color: "#555", lineHeight: 1.4 }}>
             Search and browse every standard emoji below (native font / OS). Quick picks stay shortcuts only.

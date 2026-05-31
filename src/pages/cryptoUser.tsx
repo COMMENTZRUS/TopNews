@@ -1,7 +1,7 @@
 // import "./App.css";
 // import { usePrivy } from "@privy-io/react-auth";
 import { useEffect } from "react";
-import "../../public/news.css"; // Adjust the path to your CSS file
+
 import HeaderMain from "./header";
 import IndexSelectedUser from "../components/crypto/userContent";
 

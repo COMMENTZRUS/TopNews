@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { SublineModerationLink } from "../ModerationAnchors";
 import { Link } from "react-router-dom";
 import { getApiBase } from "../../lib/apiBase";
 
@@ -117,13 +118,10 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
                     <span className="age" title={job.createdAt}>
                       {timeSince(new Date(job.createdAt))}
                     </span>{" "}
-                    <a
+                    <SublineModerationLink
+                      author={job.author}
                       onClick={() => deleteJob(job._id)}
-                      style={{ cursor: "pointer", visibility: "visible" }}
-                    >
-                      |{" "}
-                      {job.author === localStorage.getItem("username") ? "delete?" : "flag?"}
-                    </a>
+                    />
                   </span>
                 </td>
               </tr>

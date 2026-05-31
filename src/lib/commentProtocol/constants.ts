@@ -1,0 +1,167 @@
+export const PROTOCOL_NAME = "comment-protocol";
+export const COMMENT_SCHEMA = "comment.v1";
+export const SIGNATURE_DOMAIN = "COMMENT_PROTOCOL_COMMENT_V1";
+export const MAX_BODY_LENGTH = 4000;
+export const TOPNEWS_APP_ID = "topnews";
+
+export type CommentTargetType = "url" | "domain" | "app_thread";
+
+export type CommentTarget = {
+  type: CommentTargetType;
+  id: string;
+};
+
+export type BodyFormat = "plain_text" | "markdown" | "limited_markdown";
+
+export type CanonicalCommentV1 = {
+  protocol: typeof PROTOCOL_NAME;
+  schema: typeof COMMENT_SCHEMA;
+  author: string;
+  target: CommentTarget;
+  target_hash: string;
+  parent: string | null;
+  body: string;
+  body_format: BodyFormat;
+  created_at: string;
+  nonce: string;
+  client: string;
+  signature: string;
+};
+
+export type ProtocolCommentNode = {
+  id: string;
+  authorWallet: string;
+  authorUsername?: string | null;
+  parentId: string | null;
+  body: string;
+  cid: string;
+  score: number;
+  upvotes: number;
+  downvotes: number;
+  commitmentStatus: string;
+  createdAt: string;
+  targetId?: string;
+  categoryTag?: string | null;
+  replies: ProtocolCommentNode[];
+};
+
+export type LegacyComment = {
+  _id: string;
+  author: string;
+  comment: string;
+  createdAt: string;
+  points: number;
+  replies: string[];
+  item: string;
+  category: string;
+};
+
+export function getCommentProtocolApiBase(): string {
+  const fromEnv = import.meta.env.VITE_COMMENT_PROTOCOL_API_URL;
+  if (typeof fromEnv === "string" && fromEnv.trim()) {
+    return fromEnv.trim().replace(/\/$/, "");
+  }
+  if (import.meta.env.DEV) {
+    return "/api/comment-protocol";
+  }
+  return "https://commentprotocol.com";
+}
+
+export class CommentProtocolClient {
+  constructor(
+    private readonly baseUrl: string = getCommentProtocolApiBase(),
+    private readonly defaultAppId = TOPNEWS_APP_ID,
+  ) {}
+
+  private url(path: string): string {
+    return `${this.baseUrl.replace(/\/$/, "")}${path}`;
+  }
+
+  async fetchThread(targetHash: string, appId = this.defaultAppId): Promise<ProtocolCommentNode[]> {
+    const res = await fetch(
+      this.url(`/api/v1/thread/${encodeURIComponent(targetHash)}?appId=${encodeURIComponent(appId)}`),
+    );
+    if (!res.ok) throw new Error(`Thread fetch failed (${res.status})`);
+    const data = (await res.json()) as { comments?: ProtocolCommentNode[] };
+    return data.comments ?? [];
+  }
+
+  async fetchComment(commentId: string): Promise<ProtocolCommentNode> {
+    const res = await fetch(this.url(`/api/v1/comment/${encodeURIComponent(commentId)}`));
+    if (!res.ok) throw new Error(`Comment fetch failed (${res.status})`);
+    return (await res.json()) as ProtocolCommentNode;
+  }
+
+  async postComment(input: {
+    comment: CanonicalCommentV1;
+    appId?: string;
+    parentId?: string | null;
+    accessToken?: string | null;
+  }): Promise<{ id: string; cid: string; targetHash: string }> {
+    const res = await fetch(this.url("/api/v1/comments"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(input.accessToken ? { Authorization: `Bearer ${input.accessToken}` } : {}),
+      },
+      body: JSON.stringify({
+        appId: input.appId ?? this.defaultAppId,
+        comment: input.comment,
+        ...(input.parentId ? { parentId: input.parentId } : {}),
+      }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(err?.error ?? `Comment post failed (${res.status})`);
+    }
+    return (await res.json()) as { id: string; cid: string; targetHash: string };
+  }
+
+  async voteComment(commentId: string, voteType: "up" | "down", accessToken: string): Promise<void> {
+    const res = await fetch(this.url(`/api/v1/comment/${encodeURIComponent(commentId)}/vote`), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ voteType }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(err?.error ?? `Vote failed (${res.status})`);
+    }
+  }
+
+  async fetchRecentComments(input: {
+    category?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<LegacyComment[]> {
+    const params = new URLSearchParams();
+    if (input.category) params.set("category", input.category);
+    if (input.page != null) params.set("page", String(input.page));
+    if (input.limit != null) params.set("limit", String(input.limit));
+    const res = await fetch(
+      this.url(`/api/v1/apps/${this.defaultAppId}/comments/recent?${params}`),
+    );
+    if (!res.ok) throw new Error(`Recent comments fetch failed (${res.status})`);
+    const data = (await res.json()) as { comments?: LegacyComment[] };
+    return data.comments ?? [];
+  }
+}
+
+export function flattenProtocolRoots(
+  nodes: ProtocolCommentNode[],
+  category?: string,
+): LegacyComment[] {
+  return nodes.map((n) => ({
+    _id: n.id,
+    author: n.authorUsername ?? n.authorWallet.slice(0, 8),
+    comment: n.body,
+    createdAt: n.createdAt,
+    points: n.score,
+    replies: n.replies.map((r) => r.id),
+    item: "",
+    category: category ?? n.categoryTag ?? "Crypto",
+  }));
+}

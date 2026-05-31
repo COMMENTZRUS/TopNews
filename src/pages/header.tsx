@@ -1,6 +1,6 @@
 // import "./App.css";
 import { usePrivy, useLogin } from "@privy-io/react-auth";
-import "../../public/news.css"; // Adjust the path to your CSS file
+
 import { useEffect } from "react";
 import { usePopup } from "../assets/providers/popupContext";
 import Popup from "./usernamePopup";

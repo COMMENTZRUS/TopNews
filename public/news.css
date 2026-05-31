@@ -27,6 +27,11 @@ a:visited { color:#828282; text-decoration:none; }
 .panorama-film-reel-fixed { max-width: none; }
 .panorama-film-sizer { overflow: visible; }
 
+/* Vercel preview “toolbar / feedback” UI (iframe from vercel.live) — small floater with dismiss / Close on some deploys. */
+iframe[src*="vercel.live"] {
+  display: none !important;
+}
+
 .title a { word-break: break-word; }
 
 .comment a:link, .comment a:visited { text-decoration: underline; }
@@ -45,16 +50,24 @@ a:visited { color:#828282; text-decoration:none; }
 .cdd, .cdd a:link, .cdd a:visited { color:#dddddd; }
 .ca2 { color:#a30000; }
 
-.pagetop a:visited { color:#000000;}
+/* Nav: links inherit bar text color (white on hub bars, default #222 on light .pagetop). */
+.pagetop a:link,
+.pagetop a:visited {
+  color: inherit;
+}
 .topsel a:link, .topsel a:visited { color:#ffffff; }
 
 .subtext a:link, .subtext a:visited { color:#828282; }
 .subtext a:hover { text-decoration:underline; }
 
-.comhead a:link, .subtext a:visited { color:#828282; }
+/* React feed rows use .subline (same intent as .subtext). */
+.subline a:link, .subline a:visited { color:#828282; }
+.subline a:hover { text-decoration:underline; }
+
+.comhead a:link, .comhead a:visited { color:#828282; }
 .comhead a:hover { text-decoration:underline; }
 
-.hnmore a:link, a:visited { color:#828282; }
+.hnmore a:link, .hnmore a:visited { color:#828282; }
 .hnmore { text-decoration:underline; }
 
 .default p { margin-top: 8px; margin-bottom: 0px; }

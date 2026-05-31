@@ -1,51 +1,18 @@
 // import "./App.css";
 // import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useState } from "react";
-import "../../public/news.css"; // Adjust the path to your CSS file
+
 import HeaderMain from "./header";
 import CryptoSelectedReply1 from "../components/crypto/cryptoSelectedReply1";
-import { usePrivy } from "@privy-io/react-auth";
+import { usePrivy, useSignMessage, useWallets } from "@privy-io/react-auth";
 import { useParams } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
-const fetchData = async (body: string, id: string) => {
-  // const title = document.getElementById("title")?.value;
-  // const url = document.getElementById("url").value;
-  // const body = document.getElementById("body").value;
-  const username = localStorage.getItem("username");
+import { postItemComment } from "../lib/commentProtocol/adapter";
 
-  // console.log("body:", body);
-
-  try {
-    const response = await fetch(`${getApiBase()}/replies`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        points: 0,
-        reply: body || "",
-        author: username,
-        isFlagged: 0,
-        commentId: id,
-        parentReply: id,
-        replies: [],
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    console.log("from within:", data);
-    return data;
-    // Use this data as needed in your frontend
-  } catch (error) {
-    console.error("Fetch error:", error);
-  }
-};
 function CryptoReplySelected() {
-  const { login, user } = usePrivy();
+  const { login, user, getAccessToken } = usePrivy();
+  const { signMessage } = useSignMessage();
+  const { wallets } = useWallets();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   const { id } = useParams<{ id: string }>();
@@ -88,15 +55,35 @@ function CryptoReplySelected() {
     return cached;
   };
 
+  const solanaWallet = wallets.find(
+    (w) => (w as { chainType?: string }).chainType === "solana",
+  ) ?? wallets[0] ?? null;
+
   const handleSubmitReply = async () => {
     const username = await resolveUsername();
-    if (!username || username === "null") {
+    if (!username || !solanaWallet?.address) {
       login();
-    } else {
-      await fetchData(bodyInput, idInput);
-      const pp = localStorage.getItem("tnItemPathPrefix") || "/crypto";
-      window.location.href = `${pp}/comments`;
+      return;
     }
+    const token = await getAccessToken();
+    const pathPrefix = localStorage.getItem("tnItemPathPrefix") || "/crypto";
+    const itemId = localStorage.getItem("selectedItem") || "";
+    await postItemComment({
+      body: bodyInput,
+      pathPrefix,
+      itemId,
+      parentId: idInput,
+      walletAddress: solanaWallet.address,
+      accessToken: token,
+      signMessage: async (message, address) => {
+        const { signature } = await signMessage(
+          { message },
+          { address, uiOptions: { showWalletUIs: false } },
+        );
+        return signature;
+      },
+    });
+    window.location.href = `${pathPrefix}/comments`;
   };
 
   return (

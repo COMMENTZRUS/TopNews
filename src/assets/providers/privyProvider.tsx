@@ -9,11 +9,14 @@ const privyClientConfig: PrivyClientConfig = {
     theme: "light",
     accentColor: "#676FFF",
     logo: "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/up-arrow.png",
-    walletChainType: "ethereum-only",
+    walletChainType: "solana-only",
     showWalletLoginFirst: true,
   },
   embeddedWallets: {
     createOnLogin: "users-without-wallets",
+    solana: {
+      createOnLogin: "users-without-wallets",
+    },
   },
   loginMethods: ["wallet", "email", "twitter", "farcaster"],
 };

@@ -1,13 +1,14 @@
 // import "./App.css";
 // import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useState } from "react";
-import "../../public/news.css"; // Adjust the path to your CSS file
+
 import HeaderMain from "./header";
-import { usePrivy } from "@privy-io/react-auth";
+import { usePrivy, useSignMessage, useWallets } from "@privy-io/react-auth";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
 import { useParams } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
+import { postItemComment } from "../lib/commentProtocol/adapter";
 // Extend the global Window interface
 declare global {
   interface Window {
@@ -15,68 +16,37 @@ declare global {
   }
 }
 
-const fetchData = async (body: string, id: string) => {
-  // const title = document.getElementById("title")?.value;
-  // const url = document.getElementById("url").value;
-  // const body = document.getElementById("body").value;
-  const username = localStorage.getItem("username");
-
-  // console.log("body:", body);
-
-  try {
-    const response = await fetch(`${getApiBase()}/comments`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        points: 0,
-        comment: body || "",
-        author: username,
-        isFlagged: 0,
-        category: "AI",
-        item: id,
-        replies: [],
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    console.log("from within:", data);
-    return data;
-    // Use this data as needed in your frontend
-  } catch (error) {
-    console.error("Fetch error:", error);
-  }
+const fetchData = async (
+  body: string,
+  id: string,
+  signMessage: (message: string, address: string) => Promise<string>,
+  walletAddress: string,
+  accessToken: string | null,
+  pathPrefix: string,
+) => {
+  await postItemComment({
+    body,
+    pathPrefix,
+    itemId: id,
+    walletAddress,
+    accessToken,
+    signMessage,
+  });
 };
 const AINewsItem = () => {
   const { id } = useParams<{ id: string }>();
 
-  const { login, user } = usePrivy();
+  const { login, user, getAccessToken } = usePrivy();
+  const { signMessage } = useSignMessage();
+  const { wallets } = useWallets();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
 
   useEffect(() => {
     localStorage.setItem("tnCommentCategory", "AI");
     localStorage.setItem("tnItemPathPrefix", "/ai");
+    setIdInput(`${id ?? ""}`);
   }, [id]);
-
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  useEffect(() => {
-    // Dynamically load the script
-    const script = document.createElement("script");
-    script.src = "/public/cryptoScripts/indexNewsItem.js"; // Ensure this path is correct
-    script.async = true;
-    document.body.appendChild(script);
-    setIdInput(`${id}`);
-    return () => {
-      // Cleanup the script when the component is unmounted
-      document.body.removeChild(script);
-    };
-  }, []);
 
   const resolveUsername = async (): Promise<string | null> => {
     if (user?.id) {
@@ -101,20 +71,37 @@ const AINewsItem = () => {
     return cached;
   };
 
+  const solanaWallet = wallets.find(
+    (w) => (w as { chainType?: string }).chainType === "solana",
+  ) ?? wallets[0] ?? null;
+
   const handleSubmitComment = async () => {
     const username = await resolveUsername();
-    if (!username) {
+    if (!username || !solanaWallet?.address) {
       login();
     } else {
-      await fetchData(bodyInput, idInput);
+      const token = await getAccessToken();
+      await fetchData(
+        bodyInput,
+        idInput,
+        async (message, address) => {
+          const { signature } = await signMessage(
+            { message },
+            { address, uiOptions: { showWalletUIs: false } },
+          );
+          return signature;
+        },
+        solanaWallet.address,
+        token,
+        "/ai",
+      );
       const pp = localStorage.getItem("tnItemPathPrefix") || "/ai";
       window.location.href = `${pp}/item/${id}`;
     }
   };
 
   return (
-    <div id="root">
-      <script src="indexNewsItem.js"></script>
+    <div className="ai-news-item-page">
       <center>
         <table
           id="hnmain"
@@ -237,9 +224,11 @@ const AINewsItem = () => {
                         <br />
                         <table border={0} className="comment-tree">
                           <tbody>
-                            <div style={{ marginLeft: "40px" }}>
-                              <SelectedItemComments />
-                            </div>
+                            <tr>
+                              <td style={{ paddingLeft: "40px" }}>
+                                <SelectedItemComments />
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                         <br />

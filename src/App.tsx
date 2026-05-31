@@ -1,5 +1,3 @@
-import "./App.css";
-import "../public/news.css";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
@@ -41,6 +39,16 @@ function App() {
             <HubSlugReplaceRedirect
               fromPrefix="/denizen/lo-fi-music"
               toPrefix="/denizen/health-and-fitness"
+            />
+          }
+        />
+
+        <Route
+          path="/degen/psychedelics/*"
+          element={
+            <HubSlugReplaceRedirect
+              fromPrefix="/degen/psychedelics"
+              toPrefix="/degen/psychedelia"
             />
           }
         />

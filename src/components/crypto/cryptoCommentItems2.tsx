@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from "react";
+import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePrivy } from "@privy-io/react-auth";
 import RenderReplies from "./renderReplies";
 import { getApiBase } from "../../lib/apiBase";
-import { itemThreadHref } from "../../lib/itemThreadPath";
+import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
+import { fetchRecentComments, voteComment } from "../../lib/commentProtocol/adapter";
 
 interface Comment {
   _id: string;
@@ -33,29 +36,17 @@ interface UserProtectedData {
 type CommentsPageProps = { categoryKey?: string; pathPrefix?: string };
 
 const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pathPrefix }) => {
-  const basePathPrefix = pathPrefix ?? pathPrefixForCategoryKey(categoryKey);
+  const apiCategory = resolveCategoryFeedKey(categoryKey);
+  const basePathPrefix = pathPrefix ?? pathPrefixForCategoryKey(apiCategory);
   const [comments, setComments] = useState<Comment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
-  const { login } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
   const fetchComments = async (pageNum: number) => {
     try {
-      const response = await fetch(
-        `${getApiBase()}/comments/comments/newest/pages/cat`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ pageNumber: pageNum || 0, cat: categoryKey }),
-        }
-      );
-      if (!response.ok) throw new Error(`Error: ${response.status}`);
-      const data = await response.json();
-
-      return data;
-      // setComments(data);
+      return await fetchRecentComments(apiCategory, pageNum || 0);
     } catch (error) {
       console.error("Error fetching comments:", error);
+      return [];
     }
   };
 
@@ -132,56 +123,24 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
     if (interval > 1) return `${Math.floor(interval)} minutes ago`;
     return `${Math.floor(seconds)} seconds ago`;
   };
-  const commentElements = document.querySelectorAll(".cnContext");
-  commentElements.forEach((commentElement) => {
-    commentElement.addEventListener("click", () => {
-      const itemId = commentElement.id.replace("%", "");
-      localStorage.setItem("selectedItem", itemId);
-      localStorage.setItem("tnCommentCategory", categoryKey);
-      localStorage.setItem("tnItemPathPrefix", basePathPrefix);
-      window.location.href = itemThreadHref(basePathPrefix, itemId);
-    });
-  });
   const handleDeleteComment = async (id: string) => {
-    try {
-      const response = await fetch(`${getApiBase()}/comments/${id}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (response.ok) {
-        setComments((prev) => prev.filter((comment) => comment._id !== id));
-      }
-    } catch (error) {
-      console.error("Error deleting comment:", error);
-    }
+    setComments((prev) => prev.filter((comment) => comment._id !== id));
   };
 
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `${getApiBase()}/comments/${isUpvote ? "upVote" : "downVote"}/${id}`;
     try {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentUserName: localStorage.getItem("username"),
-        }),
-      });
-      if (response.ok) {
-        const updatedComments = await fetchComments(pageNumber);
-        setComments(updatedComments || []);
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
       }
+      await voteComment(id, isUpvote, token);
+      const updatedComments = await fetchComments(pageNumber);
+      setComments(updatedComments || []);
     } catch (error) {
       console.error("Error voting on comment:", error);
     }
   };
-  const elements = document.querySelectorAll(".cnComment");
-  elements.forEach((element) => {
-    element.addEventListener("click", () => {
-      const name = (element.textContent || "").trim();
-      localStorage.setItem("SelectedUser", name);
-      window.location.href = name ? `/user/${encodeURIComponent(name)}` : "/user";
-    });
-  });
 
   // const fetchReplies = async (replyIds: Reply[]) => {
   //   const USER_URL = `https://topnews-api-production.up.railway.app/replies/replies/findbyIds`;
@@ -279,14 +238,6 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
   //   );
   // };
   const currentCommentMap = localStorage.getItem("username");
-  const repls = document.querySelectorAll(".reply");
-  repls.forEach((element) => {
-    element.addEventListener("click", () => {
-      const commentId = element.id.replace("&", "");
-      localStorage.setItem("selectedCommentIn", commentId);
-      window.location.href = `${basePathPrefix}/comments/selected/${commentId}`;
-    });
-  });
 
   useEffect(() => {
     const loadData = async () => {
@@ -295,32 +246,10 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
       setComments(usersData || []);
     };
     loadData();
-  }, [pageNumber, categoryKey]);
+  }, [pageNumber, apiCategory]);
   useEffect(() => {
     fetchCurrentUser1();
   }, [comments]);
-
-  const voteElements = document.querySelectorAll(".cnCommentUpVote");
-
-  voteElements.forEach((voteElement) => {
-    voteElement.addEventListener("click", () => {
-      const username = localStorage.getItem("username");
-      if (!username || username === "null") {
-        login();
-      }
-    });
-  });
-
-  const replyElements = document.querySelectorAll(".reply");
-
-  replyElements.forEach((replyElement) => {
-    replyElement.addEventListener("click", () => {
-      const username = localStorage.getItem("username");
-      if (!username || username === "null") {
-        login();
-      }
-    });
-  });
 
   return (
     <div>
@@ -348,9 +277,16 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                   </span>
                 </a>
                 <a
-                  id={`${comment._id}*`}
-                  className="cnComment"
+                  className="cnUser"
                   style={{ cursor: "pointer" }}
+                  href={
+                    comment?.author
+                      ? `/user/${encodeURIComponent(String(comment.author))}`
+                      : "/user"
+                  }
+                  onClick={() => {
+                    localStorage.setItem("SelectedUser", String(comment?.author ?? ""));
+                  }}
                 >
                   {comment ? comment?.author : ""}
                 </a>{" "}
@@ -370,26 +306,25 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                     className="cnContext"
                     style={{ cursor: "pointer" }}
                     id={`${comment?.item}%`}
+                    href={itemThreadHref(basePathPrefix, String(comment?.item ?? ""))}
+                    onClick={() =>
+                      primeItemThreadNavigation(
+                        basePathPrefix,
+                        apiCategory,
+                        String(comment?.item ?? ""),
+                      )
+                    }
                   >
                     | context
                   </a>{" "}
                 </span>
                 <span id="unv_41790045"></span>
-                <a
-                  className="flags"
-                  style={{
-                    cursor: "pointer",
-                    visibility: currentCommentMap
-                      ? currentCommentMap === "null"
-                        ? "hidden"
-                        : "visible"
-                      : "hidden",
-                  }}
-                  id={`${comment._id}[`}
+                <ThreadModerationLink
+                  author={comment.author}
+                  viewerName={currentCommentMap}
+                  anchorId={`${comment._id}[`}
                   onClick={() => handleDeleteComment(comment._id)}
-                >
-                  | {comment.author === currentCommentMap ? "delete?" : "flag?"}
-                </a>{" "}
+                />{" "}
                 <a
                   style={{ visibility: "hidden", cursor: "pointer" }}
                   id={`${comment._id}$`}
@@ -415,6 +350,16 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                       id={`${comment._id}&`}
                       rel="nofollow"
                       style={{ cursor: "pointer" }}
+                      href={`${basePathPrefix}/comments/selected/${comment._id}`}
+                      onClick={(e) => {
+                        const username = localStorage.getItem("username");
+                        if (!username || username === "null") {
+                          e.preventDefault();
+                          login();
+                          return;
+                        }
+                        localStorage.setItem("selectedCommentIn", comment._id);
+                      }}
                     >
                       reply
                     </a>

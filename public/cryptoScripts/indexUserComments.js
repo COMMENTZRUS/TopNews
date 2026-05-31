@@ -388,15 +388,13 @@ async function main() {
                                   | ${timeSince(
                                     new Date(data?.createdAt)
                                   )}</a></span> <span style="pointer-events: none;
-      cursor: default;"> | ${data.points} points</span> <a  class="replyFlags" id="${
-        data._id
-      }[" style="visibility: ${
-              currentUserMap
-                ? currentUserMap === "null"
-                  ? "hidden"
-                  : "visible"
-                : "hidden"
-            }">| ${data.author === currentUserMap ? "delete?" : "flag?"}</a>
+      cursor: default;"> | ${data.points} points</span> ${
+        data.author === currentUserMap &&
+        currentUserMap &&
+        currentUserMap !== "null"
+          ? `<a class="replyFlags" id="${data._id}[" style="visibility:visible;cursor:pointer">| delete?</a>`
+          : ""
+      }
                                   <span id="unv_41790045" style="pointer-events: none;
       cursor: default;"></span> 
                                    <a style="visibility: hidden;" id="${
@@ -434,11 +432,7 @@ async function main() {
 
       replyFlags.forEach((element) => {
         element.addEventListener("click", () => {
-          if (element.textContent === "delete?") {
-            element.textContent = "deleted";
-          } else {
-            element.textContent = "flagged";
-          }
+          element.textContent = "| deleted";
           const itemId = element.id.replace("[", "");
           deleteReply(itemId);
         });
@@ -535,15 +529,13 @@ async function main() {
                               <span id="unv_41790045"></span> 
                               <span ><a class="cnContext" id="${
                                 user?.item
-                              }%"> | context </a><a  class="flag" id="${
-          user._id
-        }[" style="visibility: ${
-          currentUserMap
-            ? currentUserMap === "null"
-              ? "hidden"
-              : "visible"
-            : "hidden"
-        }">| ${user.author === currentUserMap ? "delete?" : "flag?"}</a></span> 
+                              }%"> | context </a>${
+          user.author === currentUserMap &&
+          currentUserMap &&
+          currentUserMap !== "null"
+            ? `<a class="flag" id="${user._id}[" style="visibility:visible;cursor:pointer">| delete?</a>`
+            : ""
+        }</span> 
                               <span id="unv_41790045"></span> 
                                <a style="visibility: hidden;" id="${
                                  user._id
@@ -590,12 +582,7 @@ async function main() {
 
   flags.forEach((element) => {
     element.addEventListener("click", () => {
-      console.log("element.textContent:", element.textContent);
-      if (element.textContent === " | delete? ") {
-        element.textContent = "| deleted";
-      } else {
-        element.textContent = "| flagged";
-      }
+      element.textContent = "| deleted";
       const itemId = element.id.replace("[", "");
       deleteComment(itemId);
     });

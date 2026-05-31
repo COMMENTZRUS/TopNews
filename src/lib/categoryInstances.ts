@@ -23,12 +23,14 @@ export type CategoryInstanceDef = {
 export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   { pathPrefix: "/crypto", categoryKey: "Crypto", title: "Crypto", accent: "#053eff" },
   { pathPrefix: "/ai", categoryKey: "AI", title: "AI", accent: "purple" },
-  { pathPrefix: "/memecoins", categoryKey: "Memecoins", title: "Memecoins", accent: "#c47a00" },
-  { pathPrefix: "/depin", categoryKey: "DePIN", title: "DePIN", accent: "#2d6a4f" },
-  { pathPrefix: "/nft", categoryKey: "NFT", title: "NFT", accent: "#6a4c93" },
-  { pathPrefix: "/desci", categoryKey: "DeSci", title: "DeSci", accent: "#bc6c25" },
-  { pathPrefix: "/film", categoryKey: "Film", title: "Film", accent: "#9d0208" },
-  { pathPrefix: "/gaming", categoryKey: "Gaming", title: "Gaming", accent: "#0077b6" },
+  /** Accents align with `TopNewsMenuShell` satellite link colors */
+  { pathPrefix: "/memecoins", categoryKey: "Memecoins", title: "Memecoins", accent: "green" },
+  { pathPrefix: "/depin", categoryKey: "DePIN", title: "DePIN", accent: "red" },
+  { pathPrefix: "/nft", categoryKey: "NFT", title: "NFT", accent: "#d1d10a" },
+  { pathPrefix: "/desci", categoryKey: "DeSci", title: "DeSci", accent: "orange" },
+  /** True black bar (named `black` has been misread / overridden in some builds). */
+  { pathPrefix: "/film", categoryKey: "Film", title: "Film", accent: "#000000" },
+  { pathPrefix: "/gaming", categoryKey: "Gaming", title: "Gaming", accent: "green" },
   { pathPrefix: "/denizen/good-books", categoryKey: "good-books", title: "Books", accent: "#053eff" },
   {
     pathPrefix: "/denizen/open-source-ai",
@@ -55,7 +57,7 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   { pathPrefix: "/degen/dark-ai", categoryKey: "dark-ai", title: "Dark AI", accent: "#053eff" },
   { pathPrefix: "/degen/robotics", categoryKey: "robotics", title: "Robotics", accent: "orange" },
   { pathPrefix: "/degen/cyberhacks", categoryKey: "cyberhacks", title: "CyberHacks", accent: "green" },
-  { pathPrefix: "/degen/psychedelics", categoryKey: "psychedelics", title: "Psychedelics", accent: "#5d6d2a" },
+  { pathPrefix: "/degen/psychedelia", categoryKey: "psychedelia", title: "Psychedelia", accent: "#5d6d2a" },
   { pathPrefix: "/degen/gangsta-rap", categoryKey: "gangsta-rap", title: "Gangsta Rap", accent: "black" },
   { pathPrefix: "/degen/politics", categoryKey: "politics", title: "Politics", accent: "purple" },
   { pathPrefix: "/degen/sportsbetting", categoryKey: "sportsbetting", title: "Sportsbetting", accent: "red" },
@@ -64,6 +66,13 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
 
 export function pathPrefixForCategoryKey(categoryKey: string): string {
   return CATEGORY_INSTANCES.find((i) => i.categoryKey === categoryKey)?.pathPrefix ?? "/crypto";
+}
+
+/** Solid `<td style={{ backgroundColor }}>` for hub header/footer bars. */
+export function hubBarBackground(accent: string): string {
+  const a = accent.trim().toLowerCase();
+  if (a === "black") return "#000000";
+  return accent;
 }
 
 const VIEW_SEGMENTS = new Set<string>([

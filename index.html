@@ -2,6 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Warm connections for first API / auth requests (prod uses same-origin proxy; direct origin still used by some clients). -->
+    <link rel="dns-prefetch" href="https://topnews-api-production.up.railway.app" />
+    <link rel="preconnect" href="https://topnews-api-production.up.railway.app" crossorigin />
+    <link rel="dns-prefetch" href="https://auth.privy.io" />
+    <link rel="preconnect" href="https://auth.privy.io" crossorigin />
+    <link rel="dns-prefetch" href="https://s3.amazonaws.com" />
     <link rel="icon" type="image/png" href="/tpp.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TopNews Network</title>

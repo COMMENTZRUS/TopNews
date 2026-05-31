@@ -14,7 +14,7 @@ export const HUB_INSTANCE_FEED_KEYS = [
   "dark-ai",
   "robotics",
   "cyberhacks",
-  "psychedelics",
+  "psychedelia",
   "gangsta-rap",
   "politics",
   "sportsbetting",

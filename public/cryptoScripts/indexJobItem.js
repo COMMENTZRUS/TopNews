@@ -138,13 +138,11 @@ font-size: 10px;">
 
 <span class="age" title="2024-06-29T17:39:16"><a >${timeSince(
 new Date(Item.createdAt)
-)}</a>   <a  class="flag" id="${Item._id}[" style="visibility: ${
-currentUserMap
-? currentUserMap === "null"
-? "hidden"
-: "visible"
-: "hidden"
-}">| ${Item.author === currentUserMap ? "delete?" : "flag?"}</a></span> <span id="unv_40832214"></span> 
+)}</a>${
+  Item.author === currentUserMap && currentUserMap && currentUserMap !== "null"
+    ? `   <a class="flag" id="${Item._id}[" style="visibility:visible;cursor:pointer">| delete?</a>`
+    : ""
+}</span> <span id="unv_40832214"></span> 
 </span>
 </td>
 </tr>
@@ -170,11 +168,7 @@ currentUserMap
 
    flags.forEach((element) => {
      element.addEventListener("click", () => {
-       if (element.textContent === "| delete?") {
-         element.textContent = "| deleted";
-       } else {
-         element.textContent = "| flagged";
-       }
+       element.textContent = "| deleted";
        const itemId = element.id.replace("[", "");
       //  deleteJob(itemId);
      });

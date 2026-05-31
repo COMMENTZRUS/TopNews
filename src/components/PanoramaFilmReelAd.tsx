@@ -68,6 +68,7 @@ function SideImageAd({
         border: "1px solid rgba(25, 20, 50, 0.22)",
         height: `${SLOT_HEIGHT_PX}px`,
         background: "#f7f7fb",
+        pointerEvents: "auto",
       }}
     >
       <img
@@ -98,6 +99,7 @@ function FilmReelBody() {
         position: "relative",
         overflow: "hidden",
         boxSizing: "border-box",
+        pointerEvents: "none",
       }}
     >
       {/* Dark tint applies only to the “film” shell (gradient + sprockets), not the ad cards / image. */}
@@ -152,6 +154,7 @@ function FilmReelBody() {
           gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
           gap: "18px",
           minWidth: 0,
+          pointerEvents: "none",
         }}
       >
         {FILM_STRIP_IMAGE_URLS.map((src, i) => (
@@ -237,6 +240,7 @@ export default function PanoramaFilmReelAd({
               zIndex: FILM_Z,
               boxSizing: "border-box",
               margin: 0,
+              pointerEvents: "none",
             }}
             role="region"
             aria-label="Sponsored Panorama film strip"

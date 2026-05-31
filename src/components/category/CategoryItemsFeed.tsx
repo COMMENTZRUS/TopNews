@@ -1,9 +1,16 @@
 import { usePrivy } from "@privy-io/react-auth";
-import React, { useEffect, useState } from "react";
-import PanoramaFilmReelAd, { PANORAMA_FILM_REEL_EVERY_N_ROWS } from "../PanoramaFilmReelAd";
+import React, { lazy, Suspense, useCallback, useEffect, useState, startTransition } from "react";
+import { Link } from "react-router-dom";
+import { SublineModerationLink } from "../ModerationAnchors";
 import { getApiBase } from "../../lib/apiBase";
-import { itemThreadHref } from "../../lib/itemThreadPath";
+import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
+import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { displayItemEmoji } from "../../lib/submitEmojis";
+
+const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
+/** Keep in sync with `PanoramaFilmReelAd` export. */
+const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
@@ -14,7 +21,7 @@ const ENDPOINTS: Record<CategoryItemsListMode, string> = {
   show: "items/show/pages/cat",
 };
 
-type Props = { categoryKey: string; mode: CategoryItemsListMode; pathPrefix: string };
+type Props = { categoryKey: string; mode: CategoryItemsListMode; pathPrefix?: string };
 
 const stripToDomain = (url: string) => {
   if (!url) return "";
@@ -68,22 +75,48 @@ async function fetchPage(
   }
 }
 
-async function fetchTopHundred(categoryKey: string) {
+async function fetchMainTop(
+  categoryKey: string,
+  limit = 100,
+): Promise<unknown[] | undefined> {
+  const base = getApiBase();
+  try {
+    const response = await fetch(`${base}/items/main/top/cat`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cat: categoryKey, limit }),
+    });
+    if (!response.ok) throw new Error(`Error: ${response.status}`);
+    return (await response.json()) as unknown[];
+  } catch (error) {
+    console.error("Fetch error:", error);
+  }
+}
+
+/** Legacy fallback when the bulk endpoint is unavailable. */
+async function fetchTopHundredMerged(categoryKey: string) {
   const pageRequests = [0, 1, 2, 3].map((pageNum) => fetchPage(pageNum, categoryKey, "main"));
   const pages = await Promise.all(pageRequests);
   return pages.flatMap((page) => page || []).slice(0, 100);
 }
 
-const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) => {
+const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pathPrefixProp }) => {
+  /** API `cat` + `tnCommentCategory`: pathname override for hub URLs, else parent `categoryKey` (see `CategoryInstancePage`). */
+  const feedKey = resolveCategoryFeedKey(categoryKey);
+  /** Authoritative thread URL base — prefer route `pathPrefix` so `/degen/gangsta-rap/item/:id` matches the instance shell. */
+  const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [users, setUsers] = useState<any[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
+  const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
   const { login, authenticated } = usePrivy();
 
-  async function fetchCurrentUser1(): Promise<UserProtectedData | void> {
+  const refreshUpvotedIds = useCallback(async (): Promise<void> => {
     const username = localStorage.getItem("username");
-    if (!username) return;
-
+    if (!username || !authenticated) {
+      setUpvotedSubmissionIds(new Set());
+      return;
+    }
     const USER_URL = `${getApiBase()}/users/findProtected/${username}`;
     try {
       const response = await fetch(USER_URL, {
@@ -91,35 +124,19 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
         headers: { "Content-Type": "application/json" },
       });
       if (!response.ok) throw new Error(`Error: ${response.status}`);
-      if (authenticated) {
-        const data: UserProtectedData = await response.json();
-        const voteElements = document.querySelectorAll<HTMLElement>(".cnUpVote");
-        voteElements.forEach((voteElement) => {
-          if (data.upvotedSubmissions.includes(voteElement.id)) {
-            voteElement.style.visibility = "hidden";
-            const unvoteElement = document.getElementById(`${voteElement.id}$`);
-            if (unvoteElement) unvoteElement.style.visibility = "visible";
-          }
-        });
-        const unvoteElements = document.querySelectorAll<HTMLElement>(".cnDownVote");
-        unvoteElements.forEach((unvoteElement) => {
-          unvoteElement.addEventListener("click", () => {
-            const itemId = unvoteElement.id.replace("$", "");
-            unvoteElement.style.visibility = "hidden";
-            const upVoteElement = document.getElementById(itemId);
-            if (upVoteElement) upVoteElement.style.visibility = "visible";
-          });
-        });
-        return data;
-      }
+      const data: UserProtectedData = await response.json();
+      const ids = Array.isArray(data.upvotedSubmissions)
+        ? data.upvotedSubmissions.map((id) => String(id))
+        : [];
+      setUpvotedSubmissionIds(new Set(ids));
     } catch (error) {
       console.error("Fetch error:", error);
     }
-  }
+  }, [authenticated]);
 
   useEffect(() => {
     setCurrentPage(0);
-  }, [categoryKey, mode]);
+  }, [feedKey, mode]);
 
   const pageForFetch = mode === "main" ? 0 : currentPage;
 
@@ -127,22 +144,21 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
     let cancelled = false;
     void (async () => {
       if (mode === "main") {
-        const data = await fetchTopHundred(categoryKey);
-        if (!cancelled) setUsers(data || []);
+        let data = await fetchMainTop(feedKey);
+        if (data === undefined) {
+          data = await fetchTopHundredMerged(feedKey);
+        }
+        if (!cancelled) startTransition(() => setUsers(data || []));
       } else {
-        const data = await fetchPage(pageForFetch, categoryKey, mode);
-        if (!cancelled) setUsers((data as any[]) || []);
+        const data = await fetchPage(pageForFetch, feedKey, mode);
+        if (!cancelled) startTransition(() => setUsers((data as any[]) || []));
       }
-      await fetchCurrentUser1();
     })();
+    void refreshUpvotedIds();
     return () => {
       cancelled = true;
     };
-  }, [categoryKey, mode, pageForFetch]);
-
-  useEffect(() => {
-    fetchCurrentUser1();
-  }, [users, authenticated]);
+  }, [feedKey, mode, pageForFetch, refreshUpvotedIds]);
 
   const deleteItem = async (id: string) => {
     try {
@@ -195,43 +211,32 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
       else await DownVote(id);
     }
     if (mode === "main") {
-      const updated = await fetchTopHundred(categoryKey);
-      setUsers(updated || []);
+      let updated = await fetchMainTop(feedKey);
+      if (updated === undefined) {
+        updated = await fetchTopHundredMerged(feedKey);
+      }
+      startTransition(() => setUsers(updated || []));
     } else {
-      const updated = await fetchPage(currentPage, categoryKey, mode);
-      setUsers((updated as any[]) || []);
+      const updated = await fetchPage(currentPage, feedKey, mode);
+      startTransition(() => setUsers((updated as any[]) || []));
     }
+    await refreshUpvotedIds();
   };
 
   const handleDelete = async (id: string) => {
     await deleteItem(id);
     if (mode === "main") {
-      const updated = await fetchTopHundred(categoryKey);
-      setUsers(updated || []);
+      let updated = await fetchMainTop(feedKey);
+      if (updated === undefined) {
+        updated = await fetchTopHundredMerged(feedKey);
+      }
+      startTransition(() => setUsers(updated || []));
     } else {
-      const updated = await fetchPage(currentPage, categoryKey, mode);
-      setUsers((updated as any[]) || []);
+      const updated = await fetchPage(currentPage, feedKey, mode);
+      startTransition(() => setUsers((updated as any[]) || []));
     }
+    await refreshUpvotedIds();
   };
-
-  const elements = document.querySelectorAll(".cnUser");
-  elements.forEach((element) => {
-    element.addEventListener("click", () => {
-      localStorage.setItem("SelectedUser", element.textContent ? element.textContent : "");
-      window.location.href = `/user/${element.textContent}`;
-    });
-  });
-
-  const commentElements = document.querySelectorAll(".cnComment");
-  commentElements.forEach((commentElement) => {
-    commentElement.addEventListener("click", () => {
-      const itemId = commentElement.id.replace("*", "");
-      localStorage.setItem("selectedItem", itemId);
-      localStorage.setItem("tnCommentCategory", categoryKey);
-      localStorage.setItem("tnItemPathPrefix", pathPrefix);
-      window.location.href = itemThreadHref(pathPrefix, itemId);
-    });
-  });
 
   const rankOffset = mode === "main" ? 0 : currentPage * 30;
 
@@ -242,7 +247,6 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
           {users.map((user, index) => {
             const rowId = String(user._id ?? user.id ?? index);
             const rawUrl = typeof user.url === "string" ? user.url.trim() : "";
-            const titleHref = rawUrl ? rawUrl : itemThreadHref(pathPrefix, rowId);
             return (
             <React.Fragment key={rowId}>
               <tr className="athing">
@@ -262,12 +266,19 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                     <span style={{ fontSize: "11px", color: "black" }}>
                       <img
                         onClick={() => handleVote(rowId, true)}
-                        style={{ cursor: "pointer", marginRight: "8px" }}
+                        style={{
+                          cursor: "pointer",
+                          marginRight: "8px",
+                          visibility: upvotedSubmissionIds.has(rowId) ? "hidden" : "visible",
+                        }}
                         src="/tpp.png"
                         height="18"
+                        width="18"
                         alt="Upvote"
                         className="cnUpVote"
                         id={rowId}
+                        loading="lazy"
+                        decoding="async"
                       />
                     </span>
                     <span
@@ -279,18 +290,22 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                         flex: "1 1 auto",
                       }}
                     >
-                      <a
-                        style={{ color: "black", minWidth: 0 }}
-                        href={titleHref}
-                        onClick={() => {
-                          if (!rawUrl) {
-                            localStorage.setItem("tnCommentCategory", categoryKey);
-                            localStorage.setItem("tnItemPathPrefix", pathPrefix);
-                          }
-                        }}
-                      >
-                        {user.title}
-                      </a>
+                      {rawUrl ? (
+                        <a style={{ color: "black", minWidth: 0 }} href={rawUrl}>
+                          {user.title}
+                        </a>
+                      ) : (
+                        <Link
+                          style={{ color: "black", minWidth: 0 }}
+                          to={itemThreadHref(itemPathPrefix, rowId)}
+                          onClick={() => {
+                            localStorage.setItem("tnCommentCategory", feedKey);
+                            localStorage.setItem("tnItemPathPrefix", itemPathPrefix);
+                          }}
+                        >
+                          {user.title}
+                        </Link>
+                      )}
                       {mode === "main" ? (
                         <span
                           style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
@@ -318,27 +333,41 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                     }}
                   >
                     <span className="score">{user.points} points</span> | by{" "}
-                    <a className="cnUser" style={{ cursor: "pointer" }}>
+                    <a
+                      className="cnUser"
+                      style={{ cursor: "pointer" }}
+                      href={`/user/${encodeURIComponent(String(user.author ?? ""))}`}
+                      onClick={() => {
+                        localStorage.setItem("SelectedUser", String(user.author ?? ""));
+                      }}
+                    >
                       {user.author}
                     </a>{" "}
                     <span className="age" title={user.createdAt}>
                       | {timeSince(new Date(user.createdAt))}
                     </span>{" "}
-                    <a className="cnComment" style={{ cursor: "pointer" }} id={`${rowId}*`}>
-                      | {user.comments?.length | 0}&nbsp;comments
-                    </a>{" "}
                     <a
-                      onClick={() => handleDelete(rowId)}
-                      style={{ cursor: "pointer", visibility: "visible" }}
+                      className="cnComment"
+                      style={{ cursor: "pointer" }}
+                      href={itemThreadHref(itemPathPrefix, rowId)}
+                      id={`${rowId}*`}
+                      onClick={() => primeItemThreadNavigation(itemPathPrefix, feedKey, rowId)}
                     >
-                      |{" "}
-                      {user.author === localStorage.getItem("username") ? "delete?" : "flag?"}
+                      | {threadCommentCount(user)}&nbsp;comments
                     </a>{" "}
+                    <SublineModerationLink
+                      author={user.author}
+                      onClick={() => handleDelete(rowId)}
+                    />{" "}
                     <a
                       id={`${rowId}$`}
                       className="cnDownVote"
                       onClick={() => handleVote(rowId, false)}
-                      style={{ cursor: "pointer", visibility: "hidden" }}
+                      style={{
+                        cursor: "pointer",
+                        visibility: upvotedSubmissionIds.has(rowId) ? "visible" : "hidden",
+                        pointerEvents: upvotedSubmissionIds.has(rowId) ? "auto" : "none",
+                      }}
                     >
                       | unvote
                     </a>
@@ -355,7 +384,9 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix }) =
                       overflow: "visible",
                     }}
                   >
-                    <PanoramaFilmReelAd />
+                    <Suspense fallback={null}>
+                      <PanoramaFilmReelAd />
+                    </Suspense>
                   </td>
                 </tr>
               ) : null}

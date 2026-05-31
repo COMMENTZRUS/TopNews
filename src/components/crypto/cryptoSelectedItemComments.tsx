@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from "react";
+import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePrivy } from "@privy-io/react-auth";
 import { usePopup } from "../../assets/providers/popupContext";
 import RenderReplies from "./renderReplies";
+import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
+import { fetchItemThreadComments, voteComment } from "../../lib/commentProtocol/adapter";
 
 interface ItemSingle {
   _id: string;
@@ -31,27 +35,14 @@ interface UserProtectedData {
 const SelectedItemComments: React.FC = () => {
   const [comments, setComments] = useState<ItemSingle[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
-  const { login } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
   const { itemComments } = usePopup();
-  const fetchComments = async (itemComments: string[] | undefined) => {
+  const fetchComments = async () => {
     try {
-      const response = await fetch(
-        "https://topnews-api-production.up.railway.app/comments/comments/findbyIds",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ comments: itemComments }),
-        }
-      );
-      if (!response.ok) throw new Error(`Error: ${response.status}`);
-      const data = await response.json();
-
-      return data;
-      // setComments(data);
+      return await fetchItemThreadComments();
     } catch (error) {
       console.error("Error fetching comments:", error);
+      return [];
     }
   };
 
@@ -130,49 +121,23 @@ const SelectedItemComments: React.FC = () => {
   };
 
   const handleDeleteComment = async (id: string) => {
-    try {
-      const response = await fetch(
-        `https://topnews-api-production.up.railway.app/comments/${id}`,
-        { method: "DELETE", headers: { "Content-Type": "application/json" } }
-      );
-      if (response.ok) {
-        setComments((prev) => prev.filter((comment) => comment._id !== id));
-      }
-    } catch (error) {
-      console.error("Error deleting comment:", error);
-    }
+    setComments((prev) => prev.filter((comment) => comment._id !== id));
   };
 
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `https://topnews-api-production.up.railway.app/comments/${
-      isUpvote ? "upVote" : "downVote"
-    }/${id}`;
     try {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentUserName: localStorage.getItem("username"),
-        }),
-      });
-      if (response.ok) {
-        const updatedComments = await fetchComments(itemComments);
-        setComments(updatedComments || []);
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
       }
+      await voteComment(id, isUpvote, token);
+      const updatedComments = await fetchComments();
+      setComments(updatedComments || []);
     } catch (error) {
       console.error("Error voting on comment:", error);
     }
   };
-  const elements = document.querySelectorAll(".cnComment");
-  elements.forEach((element) => {
-    element.addEventListener("click", () => {
-      localStorage.setItem(
-        "SelectedUser",
-        element.textContent ? element.textContent : ""
-      );
-      window.location.href = `/user/${element.textContent}`;
-    });
-  });
 
   // const fetchReplies = async (replyIds: Reply[]) => {
   //   const USER_URL = `https://topnews-api-production.up.railway.app/replies/replies/findbyIds`;
@@ -270,49 +235,19 @@ const SelectedItemComments: React.FC = () => {
   //   );
   // };
   const currentCommentMap = localStorage.getItem("username");
-  const repls = document.querySelectorAll(".reply");
-  repls.forEach((element) => {
-    element.addEventListener("click", () => {
-      const commentId = element.id.replace("&", "");
-      localStorage.setItem("selectedCommentIn", commentId);
-      window.location.href = `/crypto/comments/selected/${commentId}`;
-    });
-  });
 
   useEffect(() => {
     const loadData = async () => {
-      console.log("itemComments", itemComments);
-      const usersData = await fetchComments(itemComments);
+      const usersData = await fetchComments();
       await fetchCurrentUser1();
-      setComments(usersData || []);
+      const list = usersData || [];
+      setComments(list);
     };
-    loadData();
+    void loadData();
   }, [pageNumber, itemComments]);
   useEffect(() => {
     fetchCurrentUser1();
   }, [comments]);
-
-  const voteElements = document.querySelectorAll(".cnCommentUpVote");
-
-  voteElements.forEach((voteElement) => {
-    voteElement.addEventListener("click", () => {
-      const username = localStorage.getItem("username");
-      if (!username || username === "null") {
-        login();
-      }
-    });
-  });
-
-  const replyElements = document.querySelectorAll(".reply");
-
-  replyElements.forEach((replyElement) => {
-    replyElement.addEventListener("click", () => {
-      const username = localStorage.getItem("username");
-      if (!username || username === "null") {
-        login();
-      }
-    });
-  });
 
   return (
     <div>
@@ -345,8 +280,16 @@ const SelectedItemComments: React.FC = () => {
                     </a>
                     <a
                       id={`${comment ? comment._id : ""}*`}
-                      className="cnComment"
+                      className="cnUser"
                       style={{ cursor: "pointer" }}
+                      href={
+                        comment?.author
+                          ? `/user/${encodeURIComponent(String(comment.author))}`
+                          : "/user"
+                      }
+                      onClick={() => {
+                        localStorage.setItem("SelectedUser", String(comment?.author ?? ""));
+                      }}
                     >
                       {comment ? comment?.author : ""}
                     </a>{" "}
@@ -366,30 +309,28 @@ const SelectedItemComments: React.FC = () => {
                         className="cnContext"
                         style={{ cursor: "pointer" }}
                         id={`${comment?.item}%`}
-                        href={`/${comment?.category}/item/${comment?.item}`}
+                        href={itemThreadHref(
+                          pathPrefixForCategoryKey(comment.category),
+                          String(comment?.item ?? ""),
+                        )}
+                        onClick={() =>
+                          primeItemThreadNavigation(
+                            pathPrefixForCategoryKey(comment.category),
+                            comment.category,
+                            String(comment?.item ?? ""),
+                          )
+                        }
                       >
                         | context
                       </a>{" "}
                     </span>
                     <span id="unv_41790045"></span>
-                    <a
-                      className="flags"
-                      style={{
-                        cursor: "pointer",
-                        visibility: currentCommentMap
-                          ? currentCommentMap === "null"
-                            ? "hidden"
-                            : "visible"
-                          : "hidden",
-                      }}
-                      id={`${comment?._id}[`}
+                    <ThreadModerationLink
+                      author={comment?.author}
+                      viewerName={currentCommentMap}
+                      anchorId={`${comment?._id}[`}
                       onClick={() => handleDeleteComment(comment?._id)}
-                    >
-                      |{" "}
-                      {comment?.author === currentCommentMap
-                        ? "delete?"
-                        : "flag?"}
-                    </a>{" "}
+                    />{" "}
                     <a
                       style={{ visibility: "hidden", cursor: "pointer" }}
                       id={`${comment?._id}$`}
@@ -415,10 +356,19 @@ const SelectedItemComments: React.FC = () => {
                       <u>
                         <a
                           className="reply"
-                          href={`/${comment.category}/comments/selected/${comment?._id}`}
+                          href={`${pathPrefixForCategoryKey(comment.category)}/comments/selected/${comment?._id}`}
                           id={`${comment?._id}&`}
                           rel="nofollow"
                           style={{ cursor: "pointer" }}
+                          onClick={(e) => {
+                            const username = localStorage.getItem("username");
+                            if (!username || username === "null") {
+                              e.preventDefault();
+                              login();
+                              return;
+                            }
+                            localStorage.setItem("selectedCommentIn", String(comment._id));
+                          }}
                         >
                           reply
                         </a>

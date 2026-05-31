@@ -339,13 +339,13 @@ async function main() {
                               <span id="unv_41790045" style="pointer-events: none;
   cursor: default;"></span><span ><a class="cnContext" id="${
     Item?.item
-  }%"> | context </a><a  class="flag" id="${Item._id}[" style="visibility: ${
-    currentUserMap
-      ? currentUserMap === "null"
-        ? "hidden"
-        : "visible"
-      : "hidden"
-  }">| ${Item.author === currentUserMap ? "delete?" : "flag?"}</a></span> 
+                              }%"> | context </a>${
+    Item.author === currentUserMap &&
+    currentUserMap &&
+    currentUserMap !== "null"
+      ? `<a class="flag" id="${Item._id}[" style="visibility:visible;cursor:pointer">| delete?</a>`
+      : ""
+  }</span>
                                <a style="visibility: hidden;" id="${
                                  Item._id
                                }$" class="cnCommentDownVote"> 
@@ -371,11 +371,7 @@ async function main() {
 
   flags.forEach((element) => {
     element.addEventListener("click", () => {
-      if (element.textContent === "| delete?") {
-        element.textContent = "| deleted";
-      } else {
-        element.textContent = "| flagged";
-      }
+      element.textContent = "| deleted";
       const itemId = element.id.replace("[", "");
       deleteComment(itemId);
     });

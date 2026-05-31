@@ -1,6 +1,7 @@
 import { usePrivy } from "@privy-io/react-auth";
+import { ThreadModerationLink } from "../ModerationAnchors";
 import React, { useState, useEffect } from "react";
-
+import { fetchSingleComment, voteComment } from "../../lib/commentProtocol/adapter";
 interface Reply {
   _id: string;
   author: string;
@@ -12,23 +13,19 @@ interface Reply {
 }
 
 const fetchReplies = async (replyIds: string[]) => {
-  const USER_URL = `https://topnews-api-production.up.railway.app/replies/replies/findbyIds`;
-   console.log('replyIds:', replyIds);
   try {
-    const response = await fetch(USER_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ replies: replyIds }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Error: ${response.status}`);
-    }
-
-    const datas: Reply[] = await response.json();
-    return datas;
+    const rows = await Promise.all(replyIds.map((id) => fetchSingleComment(id)));
+    return rows
+      .filter((c): c is NonNullable<typeof c> => c != null)
+      .map((c) => ({
+        _id: c._id,
+        author: c.author,
+        createdAt: c.createdAt,
+        points: c.points,
+        reply: c.comment,
+        commentId: c._id,
+        replies: c.replies,
+      }));
   } catch (error) {
     console.error("Fetch error:", error);
     return [];
@@ -67,7 +64,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   const [nestedReplies, setNestedReplies] = useState<Reply[]>([]);
   const [loading, setLoading] = useState(true);
   const voteElements = document.querySelectorAll(".cnReplyUpVote");
-  const { login } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
   voteElements.forEach((voteElement) => {
     voteElement.addEventListener("click", () => {
       const username = localStorage.getItem("username");
@@ -81,44 +78,38 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   // }, [comments]);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchNestedReplies = async () => {
       if (replies && replies.length > 0) {
         const fetchedReplies = await fetchReplies(replies);
+        if (cancelled) return;
         setNestedReplies(fetchedReplies);
+      } else {
+        if (!cancelled) setNestedReplies([]);
       }
-      setLoading(false);
+      if (!cancelled) setLoading(false);
     };
 
-    fetchNestedReplies();
+    void fetchNestedReplies();
+    return () => {
+      cancelled = true;
+    };
   }, [replies]);
   const handleDeleteComment = async (id: string) => {
-    try {
-      const response = await fetch(
-        `https://topnews-api-production.up.railway.app/replies/${id}`,
-        { method: "DELETE", headers: { "Content-Type": "application/json" } }
-      );
-      if (response.ok) {
-        window.location.href = `/crypto-comments`;
-      }
-    } catch (error) {
-      console.error("Error deleting comment:", error);
-    }
+    setNestedReplies((prev) => prev.filter((r) => r._id !== id));
   };
 
   const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    const url = `https://topnews-api-production.up.railway.app/replies/${
-      isUpvote ? "upVote" : "downVote"
-    }/${id}`;
     try {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentUserName: localStorage.getItem("username"),
-        }),
-      });
-      if (response.ok) {
-        window.location.href = `/crypto-comments`;
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      await voteComment(id, isUpvote, token);
+      if (replies && replies.length > 0) {
+        const fetchedReplies = await fetchReplies(replies);
+        setNestedReplies(fetchedReplies);
       }
     } catch (error) {
       console.error("Error voting on comment:", error);
@@ -173,22 +164,12 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                     <span style={{ pointerEvents: "none", cursor: "default" }}>
                       | {reply.points} points
                     </span>{" "}
-                    <a
-                      className="flags"
-                      style={{
-                        cursor: "pointer",
-                        visibility: currentCommentMap
-                          ? currentCommentMap === "null"
-                            ? "hidden"
-                            : "visible"
-                          : "hidden",
-                      }}
-                      id={`${reply._id}[`}
-                        onClick={() => handleDeleteComment(reply._id)}
-                    >
-                      |{" "}
-                      {reply.author === currentCommentMap ? "delete?" : "flag?"}
-                    </a>{" "}
+                    <ThreadModerationLink
+                      author={reply.author}
+                      viewerName={currentCommentMap}
+                      anchorId={`${reply._id}[`}
+                      onClick={() => handleDeleteComment(reply._id)}
+                    />{" "}
                   </span>
                 </div>
                 <br />

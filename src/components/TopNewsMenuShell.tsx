@@ -112,7 +112,8 @@ export function HubBrandedLogoImage({
           alt={alt}
           width={1536}
           height={600}
-          loading="eager"
+          loading="lazy"
+          fetchPriority="low"
           decoding="async"
           style={{
             width: "100%",
@@ -151,7 +152,8 @@ export function HubBrandedLogoImage({
         alt={alt}
         width={1536}
         height={600}
-        loading="eager"
+        loading="lazy"
+        fetchPriority="low"
         decoding="async"
         style={{
           width: `${100 * zoom}%`,
@@ -190,7 +192,8 @@ function ClassicEmoji({ src, fallback, alt }: { src: string; fallback: string; a
         alt={alt}
         width={32}
         height={32}
-        loading="eager"
+        loading="lazy"
+        fetchPriority="low"
         decoding="async"
         style={{ width: "1em", height: "1em", display: "block" }}
         onError={(e) => {
@@ -336,8 +339,8 @@ export function HubCategoryNavigation({
             </div>
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#5d6d2a", margin: "5px" }} to="/degen/psychedelics">
-                  <u>Psychedelics</u>
+                <Link style={{ color: "#5d6d2a", margin: "5px" }} to="/degen/psychedelia">
+                  <u>Psychedelia</u>
                 </Link>
               </div>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
@@ -402,7 +405,7 @@ export function HubCategoryNavigation({
             </div>
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
               <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "black", margin: "5px" }} to="/film">
+                <Link style={{ color: "#000000", margin: "5px" }} to="/film">
                   <u>Film</u>
                 </Link>
               </div>
@@ -412,10 +415,9 @@ export function HubCategoryNavigation({
                   marginLeft: "0px",
                   justifyContent: "center",
                   display: "flex",
-                  color: "brown",
                 }}
               >
-                <Link style={{ color: "brown" }} to="/gaming">
+                <Link style={{ color: "green", margin: "5px" }} to="/gaming">
                   <u>Gaming</u>
                 </Link>
               </div>

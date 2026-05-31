@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { usePopup } from "../../assets/providers/popupContext";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
+import { SublineModerationLink } from "../ModerationAnchors";
+import { usePopup } from "../../assets/providers/popupContext";
+import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
+import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 
 // const SelectedItem = localStorage.getItem("selectedItem");
 
@@ -190,7 +193,7 @@ const CryptoSelectedItem: React.FC = () => {
       setItemComments(usersData?.comments);
     };
     loadData();
-  }, [currentPage]);
+  }, [currentPage, id]);
   useEffect(() => {
     fetchCurrentUser1();
   }, [users]);
@@ -216,25 +219,18 @@ const CryptoSelectedItem: React.FC = () => {
     const updatedUsers = await fetchData();
     setUsers(updatedUsers || []);
   };
-  const elements = document.querySelectorAll(".cnUser");
-  elements.forEach((element) => {
-    element.addEventListener("click", () => {
-      localStorage.setItem(
-        "SelectedUser",
-        element.textContent ? element.textContent : ""
-      );
-      window.location.href = `/user/${element.textContent}`;
-    });
-  });
-
-  const commentElements = document.querySelectorAll(".cnComment");
-  commentElements.forEach((commentElement) => {
-    commentElement.addEventListener("click", () => {
-      const itemId = commentElement.id.replace("*", "");
-      localStorage.setItem("selectedItem", itemId);
-      window.location.href = "/crypto/item";
-    });
-  });
+  const pathPrefix =
+    typeof localStorage !== "undefined"
+      ? (localStorage.getItem("tnItemPathPrefix") ?? "/crypto")
+      : "/crypto";
+  const feedKey = resolveCategoryFeedKey(
+    typeof localStorage !== "undefined"
+      ? (localStorage.getItem("tnCommentCategory") ?? "Crypto")
+      : "Crypto",
+  );
+  /** Use item payload only — `liveCommentTally` from comments/replies fetch raced and mixed tree counts. */
+  const commentDisplayCount = threadCommentCount(users ?? ({} as Item));
+  const commentLabel = commentDisplayCount === 1 ? "1 comment" : `${commentDisplayCount} comments`;
 
   return (
     <div>
@@ -304,15 +300,19 @@ const CryptoSelectedItem: React.FC = () => {
                     <span className="age" title={users?.createdAt}>
                       | {timeSince(new Date(users ? users?.createdAt : ""))}
                     </span>{" "}
-                    <a
-                      onClick={() => handleDelete(users ? users?._id : "")}
-                      style={{ cursor: "pointer", visibility: "visible" }}
+                    <Link
+                      className="cnComment"
+                      style={{ cursor: "pointer" }}
+                      to={itemThreadHref(pathPrefix, String(id ?? users?._id ?? ""))}
+                      id={`${users?._id}*`}
+                      onClick={() => primeItemThreadNavigation(pathPrefix, feedKey, String(id ?? users?._id ?? ""))}
                     >
-                      |{" "}
-                      {users?.author === localStorage.getItem("username")
-                        ? "delete?"
-                        : "flag?"}
-                    </a>{" "}
+                      | {commentLabel}
+                    </Link>{" "}
+                    <SublineModerationLink
+                      author={users?.author}
+                      onClick={() => handleDelete(users ? users?._id : "")}
+                    />{" "}
                     <a
                       id={`${users?._id}$`}
                       className="cnDownVote"
