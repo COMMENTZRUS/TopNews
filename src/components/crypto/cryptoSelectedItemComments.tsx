@@ -4,6 +4,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import { usePopup } from "../../assets/providers/popupContext";
 import RenderReplies from "./renderReplies";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { fetchItemThreadComments, voteComment } from "../../lib/commentProtocol/adapter";
@@ -328,6 +329,7 @@ const SelectedItemComments: React.FC = () => {
                       humanityTier={comment?.humanityTier}
                       onChainBatchId={comment?.onChainBatchId}
                     />{" "}
+                    <CommentTipButton commentId={comment._id} authorLabel={comment?.author ?? ""} />{" "}
                     <span id="unv_41790045"></span>
                     <span>
                       <a

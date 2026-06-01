@@ -3,6 +3,7 @@ import { ThreadModerationLink } from "../ModerationAnchors";
 import React, { useState, useEffect } from "react";
 import { fetchSingleComment, voteComment } from "../../lib/commentProtocol/adapter";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 interface Reply {
   _id: string;
   author: string;
@@ -179,6 +180,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       humanityTier={reply.humanityTier}
                       onChainBatchId={reply.onChainBatchId}
                     />{" "}
+                    <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
                     <ThreadModerationLink
                       author={reply.author}
                       viewerName={currentCommentMap}
