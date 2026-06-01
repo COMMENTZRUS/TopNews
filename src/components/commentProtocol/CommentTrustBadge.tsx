@@ -1,8 +1,4 @@
 
-const PASSPORT_BASE =
-  import.meta.env.VITE_COMMENT_PROTOCOL_URL?.trim()?.replace(/\/$/, "") ||
-  "https://commentprotocol.com";
-
 export type CommentTrustProps = {
   commitmentStatus?: string;
   verifiedOnChain?: boolean;
@@ -10,8 +6,16 @@ export type CommentTrustProps = {
   onChainBatchId?: string | null;
   authorWallet?: string;
   commentId?: string;
+  authorReputation?: number;
+  categoryTag?: string | null;
+  hasActiveStake?: boolean;
+  commentKind?: string;
   compact?: boolean;
 };
+
+const PASSPORT_BASE =
+  import.meta.env.VITE_COMMENT_PROTOCOL_URL?.trim()?.replace(/\/$/, "") ||
+  "https://commentprotocol.com";
 
 export function CommentTrustBadge({
   commitmentStatus,
@@ -20,23 +24,29 @@ export function CommentTrustBadge({
   onChainBatchId,
   authorWallet,
   commentId,
+  authorReputation = 0,
+  categoryTag,
+  hasActiveStake,
+  commentKind,
   compact = true,
 }: CommentTrustProps) {
   const onChain = verifiedOnChain ?? commitmentStatus === "committed";
   const human = humanityTier >= 1;
+  const isAgent = commentKind === "agent";
 
-  if (!onChain && !human && !authorWallet) return null;
-
-  const parts: string[] = [];
-  if (onChain) parts.push("Solana");
-  parts.push("IPFS");
-  if (human) parts.push("Verified");
+  if (!onChain && !human && !authorWallet && authorReputation <= 0 && !hasActiveStake && !isAgent) {
+    return null;
+  }
 
   const title = [
     onChain ? "Committed on Solana" : null,
     "Stored on IPFS",
     human ? "Privy-verified human" : null,
     onChainBatchId ? `Batch ${onChainBatchId}` : null,
+    authorReputation > 0 ? `Reputation ${authorReputation}` : null,
+    categoryTag ? `Category: ${categoryTag}` : null,
+    hasActiveStake ? "Reputation staked on this comment" : null,
+    isAgent ? "Agent comment" : null,
     commentId ? `Proof: ${PASSPORT_BASE}/api/v1/comment/${commentId}/proof` : null,
   ]
     .filter(Boolean)
@@ -53,6 +63,14 @@ export function CommentTrustBadge({
           <span style={{ color: "#14b87a" }}>✓</span> Human
         </>
       )}
+      {hasActiveStake && (
+        <>
+          {" "}
+          <span style={{ color: "#14b87a" }}>✓</span> Staked
+        </>
+      )}
+      {isAgent && <> · agent</>}
+      {categoryTag && authorReputation >= 25 ? <> · {categoryTag}</> : null}
     </>
   );
 
@@ -81,21 +99,7 @@ export function CommentTrustBadge({
 
   return (
     <div className="cp-trust-badge-block" title={title} style={{ fontSize: "10px", color: "#828282" }}>
-      {parts.map((p) => (
-        <span key={p} style={{ marginRight: "8px" }}>
-          <span style={{ color: "#14b87a" }}>✓</span> {p}
-        </span>
-      ))}
-      {authorWallet && (
-        <a
-          href={`${PASSPORT_BASE}/passport/${authorWallet}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: "#828282" }}
-        >
-          passport
-        </a>
-      )}
+      {badgeInner}
     </div>
   );
 }

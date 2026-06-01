@@ -51,9 +51,11 @@ export type ProtocolCommentNode = {
   authorReputation?: number;
   verifiedOnChain?: boolean;
   onChainBatchId?: string | null;
+  categoryTag?: string | null;
+  hasActiveStake?: boolean;
+  commentKind?: string;
   createdAt: string;
   targetId?: string;
-  categoryTag?: string | null;
   replies: ProtocolCommentNode[];
 };
 
@@ -72,6 +74,9 @@ export type LegacyComment = {
   onChainBatchId?: string | null;
   authorReputation?: number;
   authorWallet?: string;
+  categoryTag?: string | null;
+  hasActiveStake?: boolean;
+  commentKind?: string;
 };
 
 export function getCommentProtocolApiBase(): string {
@@ -194,5 +199,8 @@ export function flattenProtocolRoots(
     onChainBatchId: n.onChainBatchId,
     authorReputation: n.authorReputation,
     authorWallet: n.authorWallet,
+    categoryTag: n.categoryTag,
+    hasActiveStake: n.hasActiveStake,
+    commentKind: n.commentKind,
   }));
 }

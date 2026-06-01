@@ -9,6 +9,8 @@ import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { fetchItemThreadComments, voteComment } from "../../lib/commentProtocol/adapter";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
+import { ThreadIntelligenceBar } from "../commentProtocol/ThreadIntelligenceBar";
+import { WorldIdVerifyLink } from "../commentProtocol/WorldIdVerifyLink";
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 
 interface ItemSingle {
@@ -26,6 +28,9 @@ interface ItemSingle {
   onChainBatchId?: string | null;
   authorReputation?: number;
   authorWallet?: string;
+  categoryTag?: string | null;
+  hasActiveStake?: boolean;
+  commentKind?: string;
 }
 
 // interface Reply {
@@ -272,6 +277,12 @@ const SelectedItemComments: React.FC = () => {
         onSortChange={setThreadSort}
         onFilterChange={setThreadFilter}
       />
+      {comments[0]?.item ? (
+        <ThreadIntelligenceBar
+          pathPrefix={pathPrefixForCategoryKey(comments[0].category)}
+          itemId={String(comments[0].item)}
+        />
+      ) : null}
       {comments.map((comment) => (
         <div>
           {comment ? (
@@ -331,6 +342,14 @@ const SelectedItemComments: React.FC = () => {
                       onChainBatchId={comment?.onChainBatchId}
                       authorWallet={comment?.authorWallet}
                       commentId={comment?._id}
+                      authorReputation={comment?.authorReputation}
+                      categoryTag={comment?.categoryTag}
+                      hasActiveStake={comment?.hasActiveStake}
+                      commentKind={comment?.commentKind}
+                    />{" "}
+                    <WorldIdVerifyLink
+                      wallet={comment?.authorWallet}
+                      humanityTier={comment?.humanityTier}
                     />{" "}
                     <CommentTipButton commentId={comment._id} authorLabel={comment?.author ?? ""} />{" "}
                     <span id="unv_41790045"></span>

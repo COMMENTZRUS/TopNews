@@ -150,6 +150,9 @@ export async function fetchSingleComment(commentId: string): Promise<LegacyComme
       onChainBatchId: node.onChainBatchId,
       authorReputation: node.authorReputation,
       authorWallet: node.authorWallet,
+      categoryTag: node.categoryTag,
+      hasActiveStake: node.hasActiveStake,
+      commentKind: node.commentKind,
     };
   } catch {
     return null;
