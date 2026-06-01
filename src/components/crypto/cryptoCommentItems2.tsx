@@ -6,17 +6,10 @@ import { getApiBase } from "../../lib/apiBase";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
-import { fetchRecentComments, voteComment } from "../../lib/commentProtocol/adapter";
+import { fetchRecentComments, voteComment, type LegacyComment } from "../../lib/commentProtocol/adapter";
+import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 
-interface Comment {
-  _id: string;
-  author: string;
-  comment: string;
-  createdAt: string;
-  points: number;
-  replies: string[];
-  item: string;
-}
+interface Comment extends LegacyComment {}
 
 // interface Reply {
 //   _id: string;
@@ -300,6 +293,12 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                 <span style={{ pointerEvents: "none", cursor: "default" }}>
                   | {comment.points} points
                 </span>{" "}
+                <CommentTrustBadge
+                  commitmentStatus={comment.commitmentStatus}
+                  verifiedOnChain={comment.verifiedOnChain}
+                  humanityTier={comment.humanityTier}
+                  onChainBatchId={comment.onChainBatchId}
+                />{" "}
                 <span id="unv_41790045"></span>
                 <span>
                   <a
