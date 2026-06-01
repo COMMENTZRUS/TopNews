@@ -26,6 +26,18 @@ const ENDPOINTS: Record<CategoryItemsListMode, string> = {
 
 type Props = { categoryKey: string; mode: CategoryItemsListMode; pathPrefix?: string };
 
+type FeedItem = {
+  _id?: string;
+  id?: string;
+  url?: string;
+  title?: string;
+  author?: string;
+  points?: number;
+  createdAt?: string;
+  emoji?: string;
+  comments?: unknown;
+};
+
 const stripToDomain = (url: string) => {
   if (!url) return "";
   try {
@@ -63,7 +75,7 @@ async function fetchPage(
   pageNum: number,
   categoryKey: string,
   mode: CategoryItemsListMode
-): Promise<unknown[] | undefined> {
+): Promise<FeedItem[] | undefined> {
   const base = getApiBase();
   try {
     const response = await fetch(`${base}/${ENDPOINTS[mode]}`, {
@@ -72,7 +84,7 @@ async function fetchPage(
       body: JSON.stringify({ pageNumber: pageNum || 0, cat: categoryKey }),
     });
     if (!response.ok) throw new Error(`Error: ${response.status}`);
-    return (await response.json()) as unknown[];
+    return (await response.json()) as FeedItem[];
   } catch (error) {
     console.error("Fetch error:", error);
   }
@@ -81,7 +93,7 @@ async function fetchPage(
 async function fetchMainTop(
   categoryKey: string,
   limit = 100,
-): Promise<unknown[] | undefined> {
+): Promise<FeedItem[] | undefined> {
   const base = getApiBase();
   try {
     const response = await fetch(`${base}/items/main/top/cat`, {
@@ -90,7 +102,7 @@ async function fetchMainTop(
       body: JSON.stringify({ cat: categoryKey, limit }),
     });
     if (!response.ok) throw new Error(`Error: ${response.status}`);
-    return (await response.json()) as unknown[];
+    return (await response.json()) as FeedItem[];
   } catch (error) {
     console.error("Fetch error:", error);
   }
@@ -108,8 +120,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   const feedKey = resolveCategoryFeedKey(categoryKey);
   /** Authoritative thread URL base — prefer route `pathPrefix` so `/degen/gangsta-rap/item/:id` matches the instance shell. */
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [users, setUsers] = useState<unknown[]>([]);
+  const [users, setUsers] = useState<FeedItem[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
   const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
   const { login, authenticated } = usePrivy();
@@ -352,7 +363,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                       {user.author}
                     </a>{" "}
                     <span className="age" title={user.createdAt}>
-                      | {timeSince(new Date(user.createdAt))}
+                      | {user.createdAt ? timeSince(new Date(user.createdAt)) : ""}
                     </span>{" "}
                     <a
                       className="cnComment"
