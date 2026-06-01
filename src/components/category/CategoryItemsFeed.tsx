@@ -109,7 +109,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   /** Authoritative thread URL base — prefer route `pathPrefix` so `/degen/gangsta-rap/item/:id` matches the instance shell. */
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<unknown[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
   const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
   const { login, authenticated } = usePrivy();
@@ -154,7 +154,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         if (!cancelled) startTransition(() => setUsers(data || []));
       } else {
         const data = await fetchPage(pageForFetch, feedKey, mode);
-        if (!cancelled) startTransition(() => setUsers((data as any[]) || []));
+        if (!cancelled) startTransition(() => setUsers(Array.isArray(data) ? data : []));
       }
     })();
     void refreshUpvotedIds();
@@ -221,7 +221,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       startTransition(() => setUsers(updated || []));
     } else {
       const updated = await fetchPage(currentPage, feedKey, mode);
-      startTransition(() => setUsers((updated as any[]) || []));
+      startTransition(() => setUsers(Array.isArray(updated) ? updated : []));
     }
     await refreshUpvotedIds();
   };
@@ -236,7 +236,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       startTransition(() => setUsers(updated || []));
     } else {
       const updated = await fetchPage(currentPage, feedKey, mode);
-      startTransition(() => setUsers((updated as any[]) || []));
+      startTransition(() => setUsers(Array.isArray(updated) ? updated : []));
     }
     await refreshUpvotedIds();
   };

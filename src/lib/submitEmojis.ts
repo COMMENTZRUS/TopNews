@@ -94,7 +94,10 @@ export function isAllowedHeadlineEmoji(raw: unknown): raw is string {
       if (parts.length !== 1) return false;
       const g = parts[0].segment;
       if (!/\p{Extended_Pictographic}/u.test(g)) return false;
-      if (/[\u0000-\u001F\u007F]/.test(g)) return false;
+      if ([...g].some((ch) => {
+        const cp = ch.codePointAt(0) ?? 0;
+        return (cp >= 0 && cp <= 0x1f) || cp === 0x7f;
+      })) return false;
       return true;
     }
   } catch {

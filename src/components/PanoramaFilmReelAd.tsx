@@ -46,6 +46,7 @@ const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelArmy,
 ];
 
+
 type PanoramaFilmReelAdProps = {
   placementId?: string;
   publisherId?: string;

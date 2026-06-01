@@ -147,7 +147,7 @@ const CryptoSelectedReply1: React.FC = () => {
       console.error("Error voting on comment:", error);
     }
   };
-  const handleDeleteComment = async (_commentId: string) => {
+  const handleDeleteComment = async () => {
     window.location.href = `/crypto`;
   };
   const currentCommentMap = localStorage.getItem("username");
