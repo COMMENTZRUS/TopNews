@@ -369,58 +369,56 @@ export function HubCategoryNavigation({
           </>
         ) : (
           <>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ color: "#053eff", margin: "5px", marginLeft: "0px" }}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, minmax(5.5rem, auto))",
+                justifyContent: "center",
+                justifyItems: "center",
+                margin: "0 auto",
+              }}
+            >
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "#053eff", margin: "5px" }} to="/crypto">
                   <u>Crypto</u>
                 </Link>
               </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "purple", margin: "5px" }} to="/ai">
                   <u>AI</u>
                 </Link>
               </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "green", margin: "5px" }} to="/memecoins">
                   <u>Memecoins</u>
                 </Link>
               </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "red", margin: "5px" }} to="/depin">
                   <u>DePIN</u>
                 </Link>
               </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "#d1d10a", margin: "5px" }} to="/nft">
                   <u>NFT</u>
                 </Link>
               </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "orange", margin: "5px" }} to="/desci">
                   <u>DeSci</u>
                 </Link>
               </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "#000000", margin: "5px" }} to="/film">
                   <u>Film</u>
                 </Link>
               </div>
-              <div
-                style={{
-                  margin: "5px",
-                  marginLeft: "0px",
-                  justifyContent: "center",
-                  display: "flex",
-                }}
-              >
+              <div style={{ margin: "5px" }}>
                 <Link style={{ color: "green", margin: "5px" }} to="/gaming">
                   <u>Gaming</u>
                 </Link>
               </div>
+              <div style={{ margin: "5px" }} aria-hidden="true" />
             </div>
           </>
         )}
