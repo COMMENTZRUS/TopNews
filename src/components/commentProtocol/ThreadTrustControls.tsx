@@ -8,12 +8,13 @@ type Props = {
   onFilterChange: (filter: ThreadFilter) => void;
 };
 
-const FILTER_CYCLE: ThreadFilter[] = ["all", "verified_human", "high_reputation"];
+const FILTER_CYCLE: ThreadFilter[] = ["all", "verified_human", "high_reputation", "staked_claims"];
 
 const FILTER_LABEL: Record<ThreadFilter, string> = {
   all: "All comments",
   verified_human: "Verified humans only",
   high_reputation: "High reputation only",
+  staked_claims: "Staked claims only",
 };
 
 export function ThreadTrustControls({ sort, filter, onSortChange, onFilterChange }: Props) {
