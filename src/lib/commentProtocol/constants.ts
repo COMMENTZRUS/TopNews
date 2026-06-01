@@ -4,7 +4,15 @@ export const SIGNATURE_DOMAIN = "COMMENT_PROTOCOL_COMMENT_V1";
 export const MAX_BODY_LENGTH = 4000;
 export const TOPNEWS_APP_ID = "topnews";
 
-export type CommentTargetType = "url" | "domain" | "app_thread";
+export type CommentTargetType =
+  | "url"
+  | "domain"
+  | "solana_account"
+  | "token_mint"
+  | "nft_mint"
+  | "transaction"
+  | "dao_proposal"
+  | "app_thread";
 
 export type CommentTarget = {
   type: CommentTargetType;
@@ -39,6 +47,10 @@ export type ProtocolCommentNode = {
   upvotes: number;
   downvotes: number;
   commitmentStatus: string;
+  authorHumanityTier?: number;
+  authorReputation?: number;
+  verifiedOnChain?: boolean;
+  onChainBatchId?: string | null;
   createdAt: string;
   targetId?: string;
   categoryTag?: string | null;
@@ -54,6 +66,10 @@ export type LegacyComment = {
   replies: string[];
   item: string;
   category: string;
+  commitmentStatus?: string;
+  verifiedOnChain?: boolean;
+  humanityTier?: number;
+  onChainBatchId?: string | null;
 };
 
 export function getCommentProtocolApiBase(): string {
@@ -77,9 +93,16 @@ export class CommentProtocolClient {
     return `${this.baseUrl.replace(/\/$/, "")}${path}`;
   }
 
-  async fetchThread(targetHash: string, appId = this.defaultAppId): Promise<ProtocolCommentNode[]> {
+  async fetchThread(
+    targetHash: string,
+    appId = this.defaultAppId,
+    opts?: { sort?: string; filter?: string },
+  ): Promise<ProtocolCommentNode[]> {
+    const params = new URLSearchParams({ appId });
+    if (opts?.sort) params.set("sort", opts.sort);
+    if (opts?.filter) params.set("filter", opts.filter);
     const res = await fetch(
-      this.url(`/api/v1/thread/${encodeURIComponent(targetHash)}?appId=${encodeURIComponent(appId)}`),
+      this.url(`/api/v1/thread/${encodeURIComponent(targetHash)}?${params}`),
     );
     if (!res.ok) throw new Error(`Thread fetch failed (${res.status})`);
     const data = (await res.json()) as { comments?: ProtocolCommentNode[] };
@@ -163,5 +186,9 @@ export function flattenProtocolRoots(
     replies: n.replies.map((r) => r.id),
     item: "",
     category: category ?? n.categoryTag ?? "Crypto",
+    commitmentStatus: n.commitmentStatus,
+    verifiedOnChain: n.verifiedOnChain,
+    humanityTier: n.authorHumanityTier,
+    onChainBatchId: n.onChainBatchId,
   }));
 }

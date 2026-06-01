@@ -156,6 +156,16 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
       },
 
+      signTransaction: async (tx) => {
+
+        const w = solanaWallet as { signTransaction?: (t: typeof tx) => Promise<typeof tx> };
+
+        if (!w.signTransaction) throw new Error("Wallet cannot sign transactions");
+
+        return w.signTransaction(tx);
+
+      },
+
     });
 
     window.location.href = `${pathPrefix}/item/${idInput}`;

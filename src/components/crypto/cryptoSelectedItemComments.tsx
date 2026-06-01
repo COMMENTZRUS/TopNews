@@ -6,6 +6,7 @@ import RenderReplies from "./renderReplies";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { fetchItemThreadComments, voteComment } from "../../lib/commentProtocol/adapter";
+import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 
 interface ItemSingle {
   _id: string;
@@ -16,6 +17,10 @@ interface ItemSingle {
   points: number;
   replies: string[];
   item: string;
+  commitmentStatus?: string;
+  verifiedOnChain?: boolean;
+  humanityTier?: number;
+  onChainBatchId?: string | null;
 }
 
 // interface Reply {
@@ -303,6 +308,12 @@ const SelectedItemComments: React.FC = () => {
                     <span style={{ pointerEvents: "none", cursor: "default" }}>
                       | {comment?.points} points
                     </span>{" "}
+                    <CommentTrustBadge
+                      commitmentStatus={comment?.commitmentStatus}
+                      verifiedOnChain={comment?.verifiedOnChain}
+                      humanityTier={comment?.humanityTier}
+                      onChainBatchId={comment?.onChainBatchId}
+                    />{" "}
                     <span id="unv_41790045"></span>
                     <span>
                       <a

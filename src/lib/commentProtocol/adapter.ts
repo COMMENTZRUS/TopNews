@@ -10,6 +10,8 @@ import {
   type LegacyComment,
 } from "./constants";
 import { computeTargetHash, itemThreadTargetUrl } from "./target";
+import { ensureOnChainProfile } from "./profile";
+import type { Transaction } from "@solana/web3.js";
 
 export type { LegacyComment };
 
@@ -38,7 +40,9 @@ export async function fetchItemThreadComments(
 
   const target = itemThreadTargetUrl(prefix, id);
   const targetHash = await computeTargetHash(target.type, target.id);
-  const tree = await client.fetchThread(targetHash, TOPNEWS_APP_ID);
+  const tree = await client.fetchThread(targetHash, TOPNEWS_APP_ID, {
+    sort: "reputation",
+  });
   return flattenProtocolRoots(tree, category ?? getCategoryKey()).map((c) => ({
     ...c,
     item: id,
@@ -69,6 +73,7 @@ export async function postItemComment(input: {
   signMessage: (message: string, address: string) => Promise<string>;
   walletAddress: string;
   accessToken?: string | null;
+  signTransaction?: (tx: Transaction) => Promise<Transaction>;
 }): Promise<void> {
   const prefix = input.pathPrefix ?? getPathPrefix();
   const id = input.itemId ?? getItemId();
@@ -90,6 +95,16 @@ export async function postItemComment(input: {
     parentId: input.parentId ?? null,
     accessToken: input.accessToken,
   });
+
+  if (input.signTransaction) {
+    void ensureOnChainProfile({
+      wallet: input.walletAddress,
+      signTransaction: input.signTransaction,
+      accessToken: input.accessToken,
+    }).catch(() => {
+      /* profile creation is best-effort */
+    });
+  }
 }
 
 export async function voteComment(
