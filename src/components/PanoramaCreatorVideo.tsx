@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   emitPanoramaVideoMilestone,
   fetchVideoPlayback,
@@ -186,6 +186,11 @@ export default function PanoramaCreatorVideo({
   }
 
   if (phase === "error" || !manifest) {
+    if (error) {
+      return (
+        <div style={{ padding: 12, fontSize: 12, color: "#c00" }}>{error}</div>
+      );
+    }
     return null;
   }
 
