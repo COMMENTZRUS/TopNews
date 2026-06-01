@@ -12,7 +12,9 @@ interface ImportMetaEnv {
   readonly VITE_PANORAMA_ASSET_ORIGIN?: string;
   readonly NEXT_PUBLIC_PANORAMA_MARKET_API?: string;
   readonly NEXT_PUBLIC_PANORAMA_LOADER_ORIGIN?: string;
-  readonly NEXT_PUBLIC_PANORAMA_ASSET_ORIGIN?: string;
+  readonly VITE_PANORAMA_DISPLAY_ADS_KEY?: string;
+  readonly NEXT_PUBLIC_PANORAMA_DISPLAY_ADS_KEY?: string;
+  readonly VITE_PANORAMA_CREATOR_VIDEO_ID?: string;
 }
 
 interface ImportMeta {

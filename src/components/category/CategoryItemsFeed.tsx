@@ -9,8 +9,11 @@ import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from ".
 import { displayItemEmoji } from "../../lib/submitEmojis";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
+const PanoramaCreatorVideo = lazy(() => import("../PanoramaCreatorVideo"));
 /** Keep in sync with `PanoramaFilmReelAd` export. */
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
+
+const PANORAMA_CREATOR_VIDEO_ID = String(import.meta.env.VITE_PANORAMA_CREATOR_VIDEO_ID || "").trim();
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
@@ -242,6 +245,11 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
   return (
     <div>
+      {mode === "main" && PANORAMA_CREATOR_VIDEO_ID && feedKey === "crypto" ? (
+        <Suspense fallback={null}>
+          <PanoramaCreatorVideo videoId={PANORAMA_CREATOR_VIDEO_ID} />
+        </Suspense>
+      ) : null}
       <table id="container">
         <tbody>
           {users.map((user, index) => {

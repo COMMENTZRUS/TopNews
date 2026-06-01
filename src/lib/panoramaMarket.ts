@@ -99,6 +99,7 @@ export async function emitPanoramaImpression(
   const adType = args.adType || "static";
   const correlationId = args.correlationId || args.decisionId || crypto.randomUUID();
   const eventId = `evt_topnews_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const surface = adType === "video" ? "video" : "display";
   const payload: Record<string, unknown> = {
     eventId,
     placementId: args.placementId,
@@ -109,7 +110,7 @@ export async function emitPanoramaImpression(
     adType,
     correlationId,
     publisherId: args.publisherId,
-    surface: "display",
+    surface,
     ctx: {
       source: "topnews-film-reel",
       ...(args.context || {}),
@@ -132,4 +133,87 @@ export async function emitPanoramaImpression(
   } catch {
     return { ok: false, status: 0 };
   }
+}
+
+export type VideoPlaybackAdSlot = {
+  slotId: string;
+  slotType: string;
+  midrollAtPercent?: number | null;
+  campaignId: string | null;
+  creativeId: string;
+  placementId: string | null;
+  creative: {
+    title?: string;
+    poster?: string;
+    sources?: { src: string; type: string }[];
+  };
+};
+
+export type VideoPlaybackManifest = {
+  videoId: string;
+  creatorId: string;
+  title: string;
+  poster?: string | null;
+  sources: { src: string; type: string }[];
+  placementId?: string | null;
+  adPolicy?: {
+    skipAfterSec: number;
+    maxAdDurationSec: number;
+    defaultMidrollAtPercent: number;
+  };
+  adSlots: VideoPlaybackAdSlot[];
+};
+
+export async function fetchVideoPlayback(videoId: string): Promise<VideoPlaybackManifest | null> {
+  const base = getPanoramaMarketApi();
+  if (!base || !videoId) return null;
+  try {
+    const res = await fetch(`${base}/v1/creator-videos/${encodeURIComponent(videoId)}/playback`);
+    if (!res.ok) return null;
+    const json = (await res.json()) as { data?: VideoPlaybackManifest };
+    return json?.data?.sources?.length ? json.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export type EmitVideoMilestoneArgs = {
+  placementId: string;
+  publisherId: string;
+  campaignId: string;
+  creativeId: string;
+  videoId: string;
+  slotId: string;
+  slotType: string;
+  milestone: string;
+  correlationId?: string;
+  viewerKey?: string;
+  context?: Record<string, unknown>;
+};
+
+export async function emitPanoramaVideoMilestone(
+  args: EmitVideoMilestoneArgs,
+): Promise<{ ok: boolean; status: number }> {
+  return emitPanoramaImpression({
+    placementId: args.placementId,
+    publisherId: args.publisherId,
+    campaignId: args.campaignId,
+    creativeId: args.creativeId,
+    decisionId: args.correlationId || args.slotId,
+    adType: "video",
+    correlationId: args.correlationId,
+    viewerKey: args.viewerKey,
+    context: {
+      source: "topnews-creator-video",
+      milestone: args.milestone,
+      creatorVideoId: args.videoId,
+      slotId: args.slotId,
+      slotType: args.slotType,
+      ...(args.context || {}),
+    },
+  });
+}
+
+export function getPanoramaCreatorVideoId(): string {
+  return String(import.meta.env.VITE_PANORAMA_CREATOR_VIDEO_ID || "").trim();
 }
