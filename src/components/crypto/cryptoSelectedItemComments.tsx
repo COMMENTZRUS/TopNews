@@ -3,10 +3,12 @@ import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePrivy } from "@privy-io/react-auth";
 import { usePopup } from "../../assets/providers/popupContext";
 import RenderReplies from "./renderReplies";
+import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { fetchItemThreadComments, voteComment } from "../../lib/commentProtocol/adapter";
-import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
+import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 
 interface ItemSingle {
   _id: string;
@@ -21,6 +23,7 @@ interface ItemSingle {
   verifiedOnChain?: boolean;
   humanityTier?: number;
   onChainBatchId?: string | null;
+  authorReputation?: number;
 }
 
 // interface Reply {
@@ -40,11 +43,16 @@ interface UserProtectedData {
 const SelectedItemComments: React.FC = () => {
   const [comments, setComments] = useState<ItemSingle[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
+  const [threadSort, setThreadSort] = useState<ThreadSort>("reputation");
+  const [threadFilter, setThreadFilter] = useState<ThreadFilter>("all");
   const { login, getAccessToken } = usePrivy();
   const { itemComments } = usePopup();
   const fetchComments = async () => {
     try {
-      return await fetchItemThreadComments();
+      return await fetchItemThreadComments(undefined, undefined, undefined, {
+        sort: threadSort,
+        filter: threadFilter,
+      });
     } catch (error) {
       console.error("Error fetching comments:", error);
       return [];
@@ -249,13 +257,19 @@ const SelectedItemComments: React.FC = () => {
       setComments(list);
     };
     void loadData();
-  }, [pageNumber, itemComments]);
+  }, [pageNumber, itemComments, threadSort, threadFilter]);
   useEffect(() => {
     fetchCurrentUser1();
   }, [comments]);
 
   return (
     <div>
+      <ThreadTrustControls
+        sort={threadSort}
+        filter={threadFilter}
+        onSortChange={setThreadSort}
+        onFilterChange={setThreadFilter}
+      />
       {comments.map((comment) => (
         <div>
           {comment ? (

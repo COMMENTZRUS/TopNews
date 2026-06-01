@@ -2,6 +2,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import { ThreadModerationLink } from "../ModerationAnchors";
 import React, { useState, useEffect } from "react";
 import { fetchSingleComment, voteComment } from "../../lib/commentProtocol/adapter";
+import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 interface Reply {
   _id: string;
   author: string;
@@ -9,7 +10,11 @@ interface Reply {
   points: number;
   reply: string;
   commentId: string;
-  replies?: string[]; // Array of reply IDs
+  replies?: string[];
+  commitmentStatus?: string;
+  verifiedOnChain?: boolean;
+  humanityTier?: number;
+  onChainBatchId?: string | null;
 }
 
 const fetchReplies = async (replyIds: string[]) => {
@@ -25,6 +30,10 @@ const fetchReplies = async (replyIds: string[]) => {
         reply: c.comment,
         commentId: c._id,
         replies: c.replies,
+        commitmentStatus: c.commitmentStatus,
+        verifiedOnChain: c.verifiedOnChain,
+        humanityTier: c.humanityTier,
+        onChainBatchId: c.onChainBatchId,
       }));
   } catch (error) {
     console.error("Fetch error:", error);
@@ -164,6 +173,12 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                     <span style={{ pointerEvents: "none", cursor: "default" }}>
                       | {reply.points} points
                     </span>{" "}
+                    <CommentTrustBadge
+                      commitmentStatus={reply.commitmentStatus}
+                      verifiedOnChain={reply.verifiedOnChain}
+                      humanityTier={reply.humanityTier}
+                      onChainBatchId={reply.onChainBatchId}
+                    />{" "}
                     <ThreadModerationLink
                       author={reply.author}
                       viewerName={currentCommentMap}

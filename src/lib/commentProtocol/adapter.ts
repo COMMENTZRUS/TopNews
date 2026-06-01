@@ -11,6 +11,7 @@ import {
 } from "./constants";
 import { computeTargetHash, itemThreadTargetUrl } from "./target";
 import { ensureOnChainProfile } from "./profile";
+import type { ThreadFilter, ThreadSort } from "./thread-options";
 import type { Transaction } from "@solana/web3.js";
 
 export type { LegacyComment };
@@ -33,6 +34,7 @@ export async function fetchItemThreadComments(
   pathPrefix?: string,
   itemId?: string,
   category?: string,
+  opts?: { sort?: ThreadSort; filter?: ThreadFilter },
 ): Promise<LegacyComment[]> {
   const prefix = pathPrefix ?? getPathPrefix();
   const id = itemId ?? getItemId();
@@ -41,7 +43,8 @@ export async function fetchItemThreadComments(
   const target = itemThreadTargetUrl(prefix, id);
   const targetHash = await computeTargetHash(target.type, target.id);
   const tree = await client.fetchThread(targetHash, TOPNEWS_APP_ID, {
-    sort: "reputation",
+    sort: opts?.sort ?? "reputation",
+    filter: opts?.filter ?? "all",
   });
   return flattenProtocolRoots(tree, category ?? getCategoryKey()).map((c) => ({
     ...c,
@@ -62,6 +65,11 @@ export async function fetchReplyComments(parentId: string): Promise<LegacyCommen
     replies: r.replies.map((x) => x.id),
     item: getItemId(),
     category,
+    commitmentStatus: r.commitmentStatus,
+    verifiedOnChain: r.verifiedOnChain,
+    humanityTier: r.authorHumanityTier,
+    onChainBatchId: r.onChainBatchId,
+    authorReputation: r.authorReputation,
   }));
 }
 
@@ -135,6 +143,11 @@ export async function fetchSingleComment(commentId: string): Promise<LegacyComme
       replies: node.replies.map((r) => r.id),
       item: getItemId(),
       category,
+      commitmentStatus: node.commitmentStatus,
+      verifiedOnChain: node.verifiedOnChain,
+      humanityTier: node.authorHumanityTier,
+      onChainBatchId: node.onChainBatchId,
+      authorReputation: node.authorReputation,
     };
   } catch {
     return null;

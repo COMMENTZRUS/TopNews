@@ -13,6 +13,7 @@ import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
 
 import { postItemComment } from "../lib/commentProtocol/adapter";
+import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 
 import { hubBarBackground, type CategoryInstanceDef } from "../lib/categoryInstances";
 
@@ -156,16 +157,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
       },
 
-      signTransaction: async (tx) => {
-
-        const w = solanaWallet as { signTransaction?: (t: typeof tx) => Promise<typeof tx> };
-
-        if (!w.signTransaction) throw new Error("Wallet cannot sign transactions");
-
-        return w.signTransaction(tx);
-
-      },
-
+      signTransaction: solanaSignTransactionFromWallet(solanaWallet),
     });
 
     window.location.href = `${pathPrefix}/item/${idInput}`;

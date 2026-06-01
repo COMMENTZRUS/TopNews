@@ -8,6 +8,7 @@ import CryptoSelectedComment from "../components/crypto/cryptoSelectedComment";
 import { useParams, useLocation } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
 import { postItemComment } from "../lib/commentProtocol/adapter";
+import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 
 function CryptoCommentSelected() {
   const { login, user, getAccessToken } = usePrivy();
@@ -87,6 +88,7 @@ function CryptoCommentSelected() {
         );
         return signature;
       },
+      signTransaction: solanaSignTransactionFromWallet(solanaWallet),
     });
     window.location.href = `${pathPrefix}/comments`;
   };

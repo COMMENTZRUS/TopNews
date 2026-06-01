@@ -9,6 +9,7 @@ import SelectedItemComments from "../components/crypto/cryptoSelectedItemComment
 import { useParams } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
 import { postItemComment } from "../lib/commentProtocol/adapter";
+import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 // Extend the global Window interface
 declare global {
   interface Window {
@@ -23,6 +24,7 @@ const fetchData = async (
   walletAddress: string,
   accessToken: string | null,
   pathPrefix: string,
+  signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>,
 ) => {
   await postItemComment({
     body,
@@ -31,6 +33,7 @@ const fetchData = async (
     walletAddress,
     accessToken,
     signMessage,
+    signTransaction,
   });
 };
 const AINewsItem = () => {
@@ -94,6 +97,7 @@ const AINewsItem = () => {
         solanaWallet.address,
         token,
         "/ai",
+        solanaSignTransactionFromWallet(solanaWallet),
       );
       const pp = localStorage.getItem("tnItemPathPrefix") || "/ai";
       window.location.href = `${pp}/item/${id}`;

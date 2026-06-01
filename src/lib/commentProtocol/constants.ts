@@ -70,6 +70,7 @@ export type LegacyComment = {
   verifiedOnChain?: boolean;
   humanityTier?: number;
   onChainBatchId?: string | null;
+  authorReputation?: number;
 };
 
 export function getCommentProtocolApiBase(): string {
@@ -190,5 +191,6 @@ export function flattenProtocolRoots(
     verifiedOnChain: n.verifiedOnChain,
     humanityTier: n.authorHumanityTier,
     onChainBatchId: n.onChainBatchId,
+    authorReputation: n.authorReputation,
   }));
 }

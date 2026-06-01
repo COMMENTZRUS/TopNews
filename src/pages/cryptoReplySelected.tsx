@@ -8,6 +8,7 @@ import { usePrivy, useSignMessage, useWallets } from "@privy-io/react-auth";
 import { useParams } from "react-router-dom";
 import { getApiBase } from "../lib/apiBase";
 import { postItemComment } from "../lib/commentProtocol/adapter";
+import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 
 function CryptoReplySelected() {
   const { login, user, getAccessToken } = usePrivy();
@@ -82,6 +83,7 @@ function CryptoReplySelected() {
         );
         return signature;
       },
+      signTransaction: solanaSignTransactionFromWallet(solanaWallet),
     });
     window.location.href = `${pathPrefix}/comments`;
   };
