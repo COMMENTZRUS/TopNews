@@ -1,5 +1,5 @@
 export type ThreadSort = "reputation" | "newest" | "verified_human_first" | "controversial";
-export type ThreadFilter = "all" | "verified_human";
+export type ThreadFilter = "all" | "verified_human" | "high_reputation";
 
 export const THREAD_SORT_OPTIONS: { value: ThreadSort; label: string }[] = [
   { value: "reputation", label: "Best" },
@@ -16,6 +16,7 @@ export function protocolNodeToLegacyComment(
   return {
     _id: n.id,
     author: n.authorUsername ?? n.authorWallet.slice(0, 8),
+    authorWallet: n.authorWallet,
     comment: n.body,
     createdAt: n.createdAt,
     points: n.score,

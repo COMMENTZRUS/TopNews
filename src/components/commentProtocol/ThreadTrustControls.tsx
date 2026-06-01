@@ -8,7 +8,20 @@ type Props = {
   onFilterChange: (filter: ThreadFilter) => void;
 };
 
+const FILTER_CYCLE: ThreadFilter[] = ["all", "verified_human", "high_reputation"];
+
+const FILTER_LABEL: Record<ThreadFilter, string> = {
+  all: "All comments",
+  verified_human: "Verified humans only",
+  high_reputation: "High reputation only",
+};
+
 export function ThreadTrustControls({ sort, filter, onSortChange, onFilterChange }: Props) {
+  const nextFilter = () => {
+    const idx = FILTER_CYCLE.indexOf(filter);
+    onFilterChange(FILTER_CYCLE[(idx + 1) % FILTER_CYCLE.length]);
+  };
+
   return (
     <div style={{ fontSize: 11, color: "#828282", marginBottom: 8, marginLeft: 4 }}>
       Sort:{" "}
@@ -34,18 +47,18 @@ export function ThreadTrustControls({ sort, filter, onSortChange, onFilterChange
       {" · "}
       <button
         type="button"
-        onClick={() => onFilterChange(filter === "all" ? "verified_human" : "all")}
+        onClick={nextFilter}
         style={{
           cursor: "pointer",
-          fontWeight: filter === "verified_human" ? "bold" : "normal",
+          fontWeight: filter !== "all" ? "bold" : "normal",
           background: "none",
           border: "none",
-          color: filter === "verified_human" ? "#000" : "#828282",
+          color: filter !== "all" ? "#000" : "#828282",
           fontSize: 11,
           padding: 0,
         }}
       >
-        {filter === "verified_human" ? "Verified humans only" : "All comments"}
+        {FILTER_LABEL[filter]}
       </button>
     </div>
   );

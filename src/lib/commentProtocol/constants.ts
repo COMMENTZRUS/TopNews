@@ -71,6 +71,7 @@ export type LegacyComment = {
   humanityTier?: number;
   onChainBatchId?: string | null;
   authorReputation?: number;
+  authorWallet?: string;
 };
 
 export function getCommentProtocolApiBase(): string {
@@ -192,5 +193,6 @@ export function flattenProtocolRoots(
     humanityTier: n.authorHumanityTier,
     onChainBatchId: n.onChainBatchId,
     authorReputation: n.authorReputation,
+    authorWallet: n.authorWallet,
   }));
 }

@@ -25,6 +25,7 @@ interface ItemSingle {
   humanityTier?: number;
   onChainBatchId?: string | null;
   authorReputation?: number;
+  authorWallet?: string;
 }
 
 // interface Reply {
@@ -328,6 +329,8 @@ const SelectedItemComments: React.FC = () => {
                       verifiedOnChain={comment?.verifiedOnChain}
                       humanityTier={comment?.humanityTier}
                       onChainBatchId={comment?.onChainBatchId}
+                      authorWallet={comment?.authorWallet}
+                      commentId={comment?._id}
                     />{" "}
                     <CommentTipButton commentId={comment._id} authorLabel={comment?.author ?? ""} />{" "}
                     <span id="unv_41790045"></span>

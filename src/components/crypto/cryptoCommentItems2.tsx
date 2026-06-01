@@ -298,6 +298,8 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                   verifiedOnChain={comment.verifiedOnChain}
                   humanityTier={comment.humanityTier}
                   onChainBatchId={comment.onChainBatchId}
+                  authorWallet={comment.authorWallet}
+                  commentId={comment._id}
                 />{" "}
                 <span id="unv_41790045"></span>
                 <span>

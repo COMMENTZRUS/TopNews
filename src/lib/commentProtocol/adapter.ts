@@ -70,6 +70,7 @@ export async function fetchReplyComments(parentId: string): Promise<LegacyCommen
     humanityTier: r.authorHumanityTier,
     onChainBatchId: r.onChainBatchId,
     authorReputation: r.authorReputation,
+    authorWallet: r.authorWallet,
   }));
 }
 
@@ -148,6 +149,7 @@ export async function fetchSingleComment(commentId: string): Promise<LegacyComme
       humanityTier: node.authorHumanityTier,
       onChainBatchId: node.onChainBatchId,
       authorReputation: node.authorReputation,
+      authorWallet: node.authorWallet,
     };
   } catch {
     return null;

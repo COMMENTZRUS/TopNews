@@ -16,6 +16,7 @@ interface Reply {
   verifiedOnChain?: boolean;
   humanityTier?: number;
   onChainBatchId?: string | null;
+  authorWallet?: string;
 }
 
 const fetchReplies = async (replyIds: string[]) => {
@@ -35,6 +36,7 @@ const fetchReplies = async (replyIds: string[]) => {
         verifiedOnChain: c.verifiedOnChain,
         humanityTier: c.humanityTier,
         onChainBatchId: c.onChainBatchId,
+        authorWallet: c.authorWallet,
       }));
   } catch (error) {
     console.error("Fetch error:", error);
@@ -179,6 +181,8 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       verifiedOnChain={reply.verifiedOnChain}
                       humanityTier={reply.humanityTier}
                       onChainBatchId={reply.onChainBatchId}
+                      authorWallet={reply.authorWallet}
+                      commentId={reply._id}
                     />{" "}
                     <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
                     <ThreadModerationLink
