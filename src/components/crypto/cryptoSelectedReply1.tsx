@@ -1,242 +1,114 @@
 import React, { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePopup } from "../../assets/providers/popupContext";
-import { useParams } from "react-router-dom";
-import { usePrivy } from "@privy-io/react-auth";
-import { fetchSingleComment, voteComment } from "../../lib/commentProtocol/adapter";
-import { getApiBase } from "../../lib/apiBase";
+import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
+import { fetchSingleComment, voteComment, type LegacyComment } from "../../lib/commentProtocol/adapter";
+import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { timeSince } from "../../lib/safeUrl";
 
-// const SelectedItem = localStorage.getItem("selectedItem");
-
-interface Item {
-  _id: string;
-  author: string;
-  title: string;
-  url: string;
-  comments: string[];
-  reply: string;
-  createdAt: string;
-  category: string;
-  points: number;
-  replies: string[];
-  item: string;
-  text: string;
-}
-
-
-const timeSince = (date: Date) => {
-  const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
-  let interval = seconds / 31536000;
-  if (interval > 1) return `${Math.floor(interval)} years ago`;
-  interval = seconds / 2592000;
-  if (interval > 1) return `${Math.floor(interval)} months ago`;
-  interval = seconds / 86400;
-  if (interval > 1) return `${Math.floor(interval)} days ago`;
-  interval = seconds / 3600;
-  if (interval > 1) return `${Math.floor(interval)} hours ago`;
-  interval = seconds / 60;
-  if (interval > 1) return `${Math.floor(interval)} minutes ago`;
-  return `${Math.floor(seconds)} seconds ago`;
-};
-
-// Define types for the API response
-interface UserProtectedData {
-  username: string;
-  upvotedSubmissions: string[];
-  // Add other fields as needed based on the API response
-}
-
-async function fetchCurrentUser1(): Promise<UserProtectedData | void> {
-  const username = localStorage.getItem("username");
-  if (!username) {
-    console.error("No username found in localStorage.");
-    return;
-  }
-
-  const USER_URL = `${getApiBase()}/users/findProtected/${username}`;
-
-  try {
-    const response = await fetch(USER_URL, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Error: ${response.status}`);
-    }
-
-    const data: UserProtectedData = await response.json();
-
-    // Hide vote elements that the user has already voted on
-    const voteElements = document.querySelectorAll<HTMLElement>(".cnUpVote");
-    voteElements.forEach((voteElement) => {
-      if (data.upvotedSubmissions.includes(voteElement.id)) {
-        voteElement.style.visibility = "hidden";
-
-        const unvoteElement = document.getElementById(`${voteElement.id}$`);
-        if (unvoteElement) {
-          unvoteElement.style.visibility = "visible";
-        }
-      }
-    });
-
-    const unvoteElements =
-      document.querySelectorAll<HTMLElement>(".cnDownVote");
-
-    unvoteElements.forEach((unvoteElement) => {
-      unvoteElement.addEventListener("click", () => {
-        const itemId = unvoteElement.id.replace("$", "");
-
-        unvoteElement.style.visibility = "hidden";
-
-        const upVoteElement = document.getElementById(itemId);
-
-        if (upVoteElement) {
-          upVoteElement.style.visibility = "visible";
-        }
-      });
-    });
-
-    return data;
-  } catch (error) {
-    console.error("Fetch error:", error);
-  }
-}
-
-// React component
 const CryptoSelectedReply1: React.FC = () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [users, setUsers] = useState<Item | null>(null);
-  // const [currentPage, setCurrentPage] = useState<number>(0);
-  // const { login, authenticated } = usePrivy();
+  const [reply, setReply] = useState<LegacyComment | null>(null);
   const { setItemComments } = usePopup();
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { login, getAccessToken } = usePrivy();
-  const fetchData = async () => {
-    if (!id) return null;
-    const c = await fetchSingleComment(id);
-    if (!c) return null;
-    return {
-      _id: c._id,
-      author: c.author,
-      reply: c.comment,
-      createdAt: c.createdAt,
-      category: c.category,
-      points: c.points,
-      replies: c.replies,
-      item: c.item,
-      comments: c.replies,
-      title: "",
-      url: "",
-      text: "",
-    } as Item;
-  };
+  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    void fetchSingleComment(id).then((c) => {
+      if (cancelled) return;
+      setReply(c);
+      setItemComments(c?.replies);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, setItemComments]);
+
   const handleVoteComment = async (commentId: string, isUpvote: boolean) => {
+    if (!commentId) return;
     try {
       const token = await getAccessToken();
       if (!token) {
         login();
         return;
       }
+      markItemUpvotedLocal(commentId, isUpvote);
+      setReply((prev) =>
+        prev ? { ...prev, points: prev.points + (isUpvote ? 1 : -1) } : prev,
+      );
       await voteComment(commentId, isUpvote, token);
-      const updatedComments = await fetchData();
-      setUsers(updatedComments || null);
     } catch (error) {
       console.error("Error voting on comment:", error);
     }
   };
+
   const handleDeleteComment = async (commentId: string) => {
     void commentId;
-    window.location.href = `/crypto`;
+    const prefix = pathPrefixForCategoryKey(reply?.category ?? "Crypto");
+    navigate(prefix);
   };
-  const currentCommentMap = localStorage.getItem("username");
 
-  useEffect(() => {
-    const loadData = async () => {
-      const usersData = await fetchData();
-      await fetchCurrentUser1();
-      setUsers(usersData || null);
-      setItemComments(usersData?.comments);
-    };
-    loadData();
-  }, []);
-  useEffect(() => {
-    fetchCurrentUser1();
-  }, [users]);
-
-  const commentElements = document.querySelectorAll(".cnContext");
-  commentElements.forEach((commentElement) => {
-    commentElement.addEventListener("click", () => {
-      const itemId = commentElement.id.replace("%", "");
-      localStorage.setItem("selectedItem", itemId);
-      window.location.href = `/crypto/item/${itemId}`;
-    });
-  });
-  const userElements = document.querySelectorAll(".cnComment");
-  userElements.forEach((commentElement) => {
-    commentElement.addEventListener("click", () => {
-      const itemId = commentElement.id.replace("*", "");
-      window.location.href = `/user/${itemId}`;
-    });
-  });
+  const isUpvoted = Boolean(reply?._id) && upvotedSubmissionIds.has(reply!._id);
 
   return (
     <div>
-      <td className="default">
+      <div className="default">
         <div style={{ marginTop: "2px", marginBottom: "-10px" }}>
           <span className="comhead">
-            <a id="up_41790045" className="clicky">
-              <span
+            <span style={{ fontSize: "10px", marginRight: "4px", marginLeft: "4px" }}>
+              <img
                 style={{
-                  fontSize: "10px",
-                  marginRight: "4px",
-                  marginLeft: "4px",
+                  cursor: "pointer",
+                  marginRight: "8px",
+                  visibility: isUpvoted ? "hidden" : "visible",
                 }}
-              >
-                <img
-                  style={{ cursor: "pointer", marginRight: "8px" }}
-                  id={`${users ? users._id : ""}`}
-                  onClick={() =>
-                    handleVoteComment(users ? users._id : "", true)
-                  }
-                  src="/Hacker News_files/tpp.png"
-                  height="18"
-                  className="cnCommentUpVote"
-                />
-              </span>
-            </a>
-            <a
-              id={`${users ? users.author : ""}*`}
+                id={reply?._id ?? ""}
+                onClick={() => void handleVoteComment(reply?._id ?? "", true)}
+                src="/tpp.png"
+                height="18"
+                width="18"
+                decoding="async"
+                alt="Upvote"
+                className="cnCommentUpVote"
+              />
+            </span>
+            <Link
+              id={`${reply?.author ?? ""}*`}
               className="cnComment"
               style={{ cursor: "pointer" }}
+              to={`/user/${encodeURIComponent(reply?.author ?? "")}`}
             >
-              {users ? users?.author : ""}
-            </a>{" "}
+              {reply?.author ?? ""}
+            </Link>{" "}
             <span
               className="age"
-              title="2024-10-09T16:55:00.000000Z"
+              title={reply?.createdAt}
               style={{ pointerEvents: "none", cursor: "default" }}
             >
-              <a> | {timeSince(new Date(users ? users.createdAt : ""))}</a>
+              | {timeSince(reply?.createdAt)}
             </span>{" "}
             <span style={{ pointerEvents: "none", cursor: "default" }}>
-              | {users ? users?.points : ""} points
+              | {reply?.points ?? 0} points
             </span>{" "}
-           
-            <span id="unv_41790045"></span>
             <ThreadModerationLink
-              author={users?.author}
-              viewerName={currentCommentMap}
-              anchorId={`${users ? users._id : ""}[`}
-              onClick={() => handleDeleteComment(users ? users._id : "")}
+              author={reply?.author}
+              viewerName={username}
+              anchorId={`${reply?._id ?? ""}[`}
+              onClick={() => void handleDeleteComment(reply?._id ?? "")}
             />{" "}
             <a
-              style={{ visibility: "hidden", cursor: "pointer" }}
-              id={`${users ? users._id : ""}$`}
+              style={{
+                visibility: isUpvoted ? "visible" : "hidden",
+                pointerEvents: isUpvoted ? "auto" : "none",
+                cursor: "pointer",
+              }}
+              id={`${reply?._id ?? ""}$`}
               className="cnCommentDownVote"
-              onClick={() => handleVoteComment(users ? users._id : "", false)}
+              onClick={() => void handleVoteComment(reply?._id ?? "", false)}
             >
               | unvote
             </a>
@@ -244,13 +116,11 @@ const CryptoSelectedReply1: React.FC = () => {
         </div>
         <br />
         <div className="comment">
-          <a>
-            <div className="commtext c00" style={{ marginLeft: "40px" }}>
-              {users? users.reply : ''}
-            </div>
-          </a>
+          <div className="commtext c00" style={{ marginLeft: "40px" }}>
+            {reply?.comment ?? ""}
+          </div>
         </div>
-      </td>
+      </div>
     </div>
   );
 };

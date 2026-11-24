@@ -3,9 +3,8 @@ import ReactDOM from "react-dom/client";
 import "../public/news.css";
 import App from "./App";
 
-import Providers from "./assets/providers/privyProvider";
+import { AuthBridgeProvider } from "./assets/providers/authBridge";
 import { BrowserRouter } from "react-router-dom";
-import { HelmetProvider } from "react-helmet-async";
 import { PopupProvider } from "./assets/providers/popupContext";
 import { installApiFetchRewrite } from "./lib/apiBase";
 
@@ -14,15 +13,13 @@ installApiFetchRewrite();
 const Root = () => {
   return (
     <StrictMode>
-      <Providers>
-        <HelmetProvider>
-          <BrowserRouter>
-            <PopupProvider>
-              <App />
-            </PopupProvider>
-          </BrowserRouter>
-        </HelmetProvider>
-      </Providers>
+      <AuthBridgeProvider>
+        <BrowserRouter>
+          <PopupProvider>
+            <App />
+          </PopupProvider>
+        </BrowserRouter>
+      </AuthBridgeProvider>
     </StrictMode>
   );
 };

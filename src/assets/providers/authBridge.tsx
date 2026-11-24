@@ -1,0 +1,456 @@
+import React, {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { getApiBase } from "../../lib/apiBase";
+import { getResolvedPrivyAppId } from "../../lib/privyAppId";
+
+const PrivyAuthMount = lazy(() => import("./privyMount"));
+
+export interface AuthUserLike {
+  id: string;
+  wallet?: { address?: string };
+}
+
+export interface WalletLike {
+  address?: string;
+  walletAddress?: string;
+  chainType?: string;
+  signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>;
+}
+
+export type SignMessageFn = (
+  input: { message: string },
+  options?: { address?: string; uiOptions?: { showWalletUIs?: boolean } },
+) => Promise<{ signature: string }>;
+
+export interface PrivyBridgeSnapshot {
+  ready: boolean;
+  authenticated: boolean;
+  user: AuthUserLike | null;
+  wallets: WalletLike[];
+  login: () => void;
+  logout: () => Promise<void>;
+  getAccessToken: () => Promise<string | null>;
+  signMessage: SignMessageFn;
+}
+
+interface AuthBridgeContextValue {
+  ready: boolean;
+  authenticated: boolean;
+  user: AuthUserLike | null;
+  wallets: WalletLike[];
+  login: () => void;
+  logout: () => Promise<void>;
+  getAccessToken: () => Promise<string | null>;
+  signMessage: SignMessageFn;
+  registerLoginComplete: (cb: () => void) => () => void;
+  /** Shared cached TopNews username (deduplicates `/users/find/privy/:id` calls). */
+  username: string | null;
+  usernameLoading: boolean;
+  usernameMissing: boolean;
+  setCachedUsername: (name: string | null) => void;
+  resolveUsername: () => Promise<string | null>;
+  /** Shared upvoted IDs set (deduplicates `/users/findProtected/:username` calls). */
+  upvotedSubmissionIds: Set<string>;
+  refreshUpvotedIds: () => Promise<Set<string>>;
+  markItemUpvotedLocal: (id: string, upvoted: boolean) => void;
+}
+
+function hasStoredPrivySession(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const cachedUsername = localStorage.getItem("username");
+    if (cachedUsername && cachedUsername !== "null" && cachedUsername.trim() !== "") {
+      return true;
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("privy:")) {
+        const val = localStorage.getItem(key);
+        if (val && val !== "null" && val !== "false" && val !== "[]") {
+          return true;
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function readCachedUsername(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem("username");
+    return raw && raw !== "null" && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
+
+export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const privyAppId = getResolvedPrivyAppId();
+  const [privyEnabled, setPrivyEnabled] = useState<boolean>(() =>
+    Boolean(privyAppId) && hasStoredPrivySession(),
+  );
+  const [ready, setReady] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [user, setUser] = useState<AuthUserLike | null>(null);
+  const [wallets, setWallets] = useState<WalletLike[]>([]);
+  const [username, setUsername] = useState<string | null>(() => readCachedUsername());
+  const [usernameLoading, setUsernameLoading] = useState(false);
+  const [usernameMissing, setUsernameMissing] = useState(false);
+  const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
+
+  const pendingLoginRef = useRef(false);
+  const loginCompleteCallbacksRef = useRef<Set<() => void>>(new Set());
+  const actionsRef = useRef<{
+    login: () => void;
+    logout: () => Promise<void>;
+    getAccessToken: () => Promise<string | null>;
+    signMessage: SignMessageFn;
+  }>({
+    login: () => {},
+    logout: async () => {},
+    getAccessToken: async () => null,
+    signMessage: async () => {
+      throw new Error("Wallet not connected");
+    },
+  });
+
+  const upvotedFetchPromiseRef = useRef<Promise<Set<string>> | null>(null);
+  const usernameFetchPromiseRef = useRef<Promise<string | null> | null>(null);
+  const upvotedRef = useRef<Set<string>>(upvotedSubmissionIds);
+  upvotedRef.current = upvotedSubmissionIds;
+
+  const handlePrivySync = useCallback((snapshot: PrivyBridgeSnapshot) => {
+    actionsRef.current = {
+      login: snapshot.login,
+      logout: snapshot.logout,
+      getAccessToken: snapshot.getAccessToken,
+      signMessage: snapshot.signMessage,
+    };
+    setReady(snapshot.ready);
+    setAuthenticated(snapshot.authenticated);
+    setUser((prev) => (prev?.id === snapshot.user?.id ? prev : snapshot.user));
+    setWallets((prev) => {
+      if (
+        prev.length === snapshot.wallets.length &&
+        prev.every((w, i) => w.address === snapshot.wallets[i]?.address)
+      ) {
+        return prev;
+      }
+      return snapshot.wallets;
+    });
+
+    if (snapshot.ready && pendingLoginRef.current) {
+      pendingLoginRef.current = false;
+      if (!snapshot.authenticated) {
+        snapshot.login();
+      }
+    }
+  }, []);
+
+  const handleLoginComplete = useCallback(() => {
+    loginCompleteCallbacksRef.current.forEach((cb) => {
+      try {
+        cb();
+      } catch {
+        /* ignore subscriber errors */
+      }
+    });
+  }, []);
+
+  const login = useCallback(() => {
+    if (!privyAppId) return;
+    if (!privyEnabled) {
+      pendingLoginRef.current = true;
+      setPrivyEnabled(true);
+      return;
+    }
+    if (!ready) {
+      pendingLoginRef.current = true;
+      return;
+    }
+    actionsRef.current.login();
+  }, [privyAppId, privyEnabled, ready]);
+
+  const logout = useCallback(async () => {
+    if (privyEnabled && ready) {
+      await actionsRef.current.logout();
+    }
+    try {
+      localStorage.setItem("username", "");
+      sessionStorage.removeItem("hasReloaded");
+    } catch {
+      /* ignore */
+    }
+    setUsername(null);
+    setUsernameMissing(false);
+    setUpvotedSubmissionIds(new Set());
+    setAuthenticated(false);
+    setUser(null);
+    setWallets([]);
+  }, [privyEnabled, ready]);
+
+  const getAccessToken = useCallback(async (): Promise<string | null> => {
+    if (!privyEnabled || !ready) return null;
+    return actionsRef.current.getAccessToken();
+  }, [privyEnabled, ready]);
+
+  const signMessage: SignMessageFn = useCallback(async (input, options) => {
+    return actionsRef.current.signMessage(input, options);
+  }, []);
+
+  const registerLoginComplete = useCallback((cb: () => void) => {
+    loginCompleteCallbacksRef.current.add(cb);
+    return () => {
+      loginCompleteCallbacksRef.current.delete(cb);
+    };
+  }, []);
+
+  const setCachedUsername = useCallback((name: string | null) => {
+    const clean = name && name !== "null" && name.trim() ? name.trim() : null;
+    setUsername(clean);
+    setUsernameMissing(false);
+    try {
+      localStorage.setItem("username", clean ?? "");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const resolveUsername = useCallback(async (): Promise<string | null> => {
+    const privyId = user?.id;
+    if (authenticated && privyId) {
+      if (usernameFetchPromiseRef.current) {
+        return usernameFetchPromiseRef.current;
+      }
+      const p = (async () => {
+        setUsernameLoading(true);
+        try {
+          const res = await fetch(
+            `${getApiBase()}/users/find/privy/${encodeURIComponent(String(privyId))}`,
+          );
+          if (res.ok) {
+            const doc = await res.json();
+            const fetched = String(doc?.username || "").trim();
+            if (fetched) {
+              setCachedUsername(fetched);
+              return fetched;
+            }
+          }
+          const cached = readCachedUsername();
+          if (!cached) {
+            setUsernameMissing(true);
+          }
+          return cached;
+        } catch {
+          const cached = readCachedUsername();
+          if (!cached) {
+            setUsernameMissing(true);
+          }
+          return cached;
+        } finally {
+          setUsernameLoading(false);
+          usernameFetchPromiseRef.current = null;
+        }
+      })();
+      usernameFetchPromiseRef.current = p;
+      return p;
+    }
+    return readCachedUsername();
+  }, [authenticated, user?.id, setCachedUsername]);
+
+  // Fetch username once whenever authenticated user changes.
+  useEffect(() => {
+    if (authenticated && user?.id) {
+      void resolveUsername();
+    } else if (!authenticated && ready) {
+      setUsernameMissing(false);
+      setUpvotedSubmissionIds(new Set());
+    }
+  }, [authenticated, user?.id, ready, resolveUsername]);
+
+  const refreshUpvotedIds = useCallback(async (): Promise<Set<string>> => {
+    const activeName = username ?? readCachedUsername();
+    if (!activeName || !authenticated) {
+      const empty = new Set<string>();
+      setUpvotedSubmissionIds(empty);
+      return empty;
+    }
+    if (upvotedFetchPromiseRef.current) {
+      return upvotedFetchPromiseRef.current;
+    }
+    const p = (async () => {
+      try {
+        const res = await fetch(
+          `${getApiBase()}/users/findProtected/${encodeURIComponent(activeName)}`,
+          { method: "GET", headers: { "Content-Type": "application/json" } },
+        );
+        if (!res.ok) throw new Error(`Error: ${res.status}`);
+        const data = (await res.json()) as { upvotedSubmissions?: unknown[] };
+        const ids = Array.isArray(data?.upvotedSubmissions)
+          ? data.upvotedSubmissions.map((id) => String(id))
+          : [];
+        const next = new Set(ids);
+        setUpvotedSubmissionIds(next);
+        return next;
+      } catch {
+        return upvotedRef.current;
+      } finally {
+        upvotedFetchPromiseRef.current = null;
+      }
+    })();
+    upvotedFetchPromiseRef.current = p;
+    return p;
+  }, [authenticated, username]);
+
+  // Load upvoted IDs once after username resolves while authenticated.
+  useEffect(() => {
+    if (authenticated && username) {
+      void refreshUpvotedIds();
+    }
+  }, [authenticated, username, refreshUpvotedIds]);
+
+  const markItemUpvotedLocal = useCallback((id: string, upvoted: boolean) => {
+    setUpvotedSubmissionIds((prev) => {
+      const next = new Set(prev);
+      if (upvoted) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const value = useMemo<AuthBridgeContextValue>(
+    () => ({
+      ready,
+      authenticated,
+      user,
+      wallets,
+      login,
+      logout,
+      getAccessToken,
+      signMessage,
+      registerLoginComplete,
+      username,
+      usernameLoading,
+      usernameMissing,
+      setCachedUsername,
+      resolveUsername,
+      upvotedSubmissionIds,
+      refreshUpvotedIds,
+      markItemUpvotedLocal,
+    }),
+    [
+      ready,
+      authenticated,
+      user,
+      wallets,
+      login,
+      logout,
+      getAccessToken,
+      signMessage,
+      registerLoginComplete,
+      username,
+      usernameLoading,
+      usernameMissing,
+      setCachedUsername,
+      resolveUsername,
+      upvotedSubmissionIds,
+      refreshUpvotedIds,
+      markItemUpvotedLocal,
+    ],
+  );
+
+  return (
+    <AuthBridgeContext.Provider value={value}>
+      {privyEnabled && privyAppId ? (
+        <Suspense fallback={null}>
+          <PrivyAuthMount
+            appId={privyAppId}
+            onSync={handlePrivySync}
+            onLoginComplete={handleLoginComplete}
+          />
+        </Suspense>
+      ) : null}
+      {children}
+    </AuthBridgeContext.Provider>
+  );
+};
+
+function useAuthBridge(): AuthBridgeContextValue {
+  const ctx = useContext(AuthBridgeContext);
+  if (!ctx) {
+    throw new Error("useAuthBridge must be used within AuthBridgeProvider");
+  }
+  return ctx;
+}
+
+/** Drop-in deferred replacement for `@privy-io/react-auth` `usePrivy()`. */
+export function usePrivy() {
+  const { ready, authenticated, user, login, logout, getAccessToken } = useAuthBridge();
+  return { ready, authenticated, user, login, logout, getAccessToken };
+}
+
+/** Drop-in deferred replacement for `@privy-io/react-auth` `useWallets()`. */
+export function useWallets() {
+  const { wallets } = useAuthBridge();
+  return { wallets };
+}
+
+/** Drop-in deferred replacement for `@privy-io/react-auth` `useSignMessage()`. */
+export function useSignMessage() {
+  const { signMessage } = useAuthBridge();
+  return { signMessage };
+}
+
+/** Drop-in deferred replacement for `@privy-io/react-auth` `useLogin()`. */
+export function useLogin(callbacks?: { onComplete?: () => void }) {
+  const { login, registerLoginComplete } = useAuthBridge();
+  const cbRef = useRef(callbacks?.onComplete);
+  cbRef.current = callbacks?.onComplete;
+
+  useEffect(() => {
+    if (!cbRef.current) return;
+    return registerLoginComplete(() => {
+      cbRef.current?.();
+    });
+  }, [registerLoginComplete]);
+
+  return { login };
+}
+
+/** Shared viewer profile & upvoted items state (replaces duplicate per-component API calls). */
+export function useViewerSession() {
+  const {
+    username,
+    usernameLoading,
+    usernameMissing,
+    setCachedUsername,
+    resolveUsername,
+    upvotedSubmissionIds,
+    refreshUpvotedIds,
+    markItemUpvotedLocal,
+  } = useAuthBridge();
+  return {
+    username,
+    usernameLoading,
+    usernameMissing,
+    setCachedUsername,
+    resolveUsername,
+    upvotedSubmissionIds,
+    refreshUpvotedIds,
+    markItemUpvotedLocal,
+  };
+}

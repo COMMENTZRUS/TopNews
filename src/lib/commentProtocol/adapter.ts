@@ -46,11 +46,7 @@ export async function fetchItemThreadComments(
     sort: opts?.sort ?? "reputation",
     filter: opts?.filter ?? "all",
   });
-  return flattenProtocolRoots(tree, category ?? getCategoryKey()).map((c) => ({
-    ...c,
-    item: id,
-    category: category ?? getCategoryKey(),
-  }));
+  return flattenProtocolRoots(tree, category ?? getCategoryKey(), id);
 }
 
 export async function fetchReplyComments(parentId: string): Promise<LegacyComment[]> {

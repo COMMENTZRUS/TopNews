@@ -1,28 +1,10 @@
-// import "./App.css";
-// import { usePrivy } from "@privy-io/react-auth";
-import { useEffect } from "react";
-
+import { Link } from "react-router-dom";
 import HeaderMain from "./header";
 import IndexSelectedUser from "../components/crypto/userContent";
 
 function CryptoUser() {
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  useEffect(() => {
-    // Dynamically load the script
-    const script = document.createElement("script");
-    script.src = "/public/cryptoScripts/indexIndividual.js"; // Ensure this path is correct
-    script.async = true;
-    document.body.appendChild(script);
-
-    return () => {
-      // Cleanup the script when the component is unmounted
-      document.body.removeChild(script);
-    };
-  }, []);
-
   return (
     <div id="root">
-      <script src="indexIndividual.js"></script>
       <center>
         <table
           id="hnmain"
@@ -45,49 +27,16 @@ function CryptoUser() {
                       <td style={{ lineHeight: "12pt", height: "18px" }}>
                       <span className="pagetop" style={{ color: "white" }}>
                           <b className="hnname" style={{ color: "white" }}>
-                            <a
-                              style={{ color: "white", marginLeft: "3px" }}
-                              href="/"
-                            >
-                              TopNews Network
-                            </a>{" "}
+                            <Link style={{ color: "white", marginLeft: "3px" }} to="/">TopNews Network</Link>{" "}
                           </b>
-                          <a href="/crypto" style={{ color: "white" }}>
-                            Crypto
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/ai">
-                            AI
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/memecoins">
-                            Memecoins
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/depin">
-                            DePIN
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/nft">
-                            NFT
-                          </a>{" "}
-                          |{" "}
-                          <a
-                            style={{ color: "white" }}
-                            // onClick={clickSubmit}
-                            href="/desci"
-                            rel="nofollow"
-                          >
-                            DeSCI
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/film">
-                            Film
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/gaming">
-                            Gaming
-                          </a>
+                          <Link to="/crypto" style={{ color: "white" }}>Crypto</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/ai">AI</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/memecoins">Memecoins</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/depin">DePIN</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/nft">NFT</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/desci">DeSCI</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/film">Film</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/gaming">Gaming</Link>
                         </span>
                       </td>
                       <td style={{ textAlign: "right", paddingRight: "4px" }}>
@@ -127,7 +76,7 @@ function CryptoUser() {
             </tr>
             <tr>
               <td>
-                <img src="./Hacker News_files/s.gif" height="10" width="0" />
+                <div style={{ height: 10 }} />
                 <table width="100%" cellSpacing="0" cellPadding="1">
                   <tbody>
                     <tr>

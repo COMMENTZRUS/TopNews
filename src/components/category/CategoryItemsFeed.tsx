@@ -1,11 +1,12 @@
-import { usePrivy } from "@privy-io/react-auth";
-import React, { lazy, Suspense, useCallback, useEffect, useState, startTransition } from "react";
+import React, { lazy, Suspense, useEffect, useState, startTransition } from "react";
 import { Link } from "react-router-dom";
+import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { getApiBase } from "../../lib/apiBase";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
+import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { displayItemEmoji } from "../../lib/submitEmojis";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
@@ -17,7 +18,7 @@ const PANORAMA_CREATOR_VIDEO_ID = String(import.meta.env.VITE_PANORAMA_CREATOR_V
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
-const ENDPOINTS: Record<CategoryItemsListMode, string> = {
+const LEGACY_PUT_ENDPOINTS: Record<CategoryItemsListMode, string> = {
   main: "items/main/pages/cat",
   newest: "items/newest/pages/cat",
   ask: "items/ask/pages/cat",
@@ -38,413 +39,370 @@ type FeedItem = {
   comments?: unknown;
 };
 
-const stripToDomain = (url: string) => {
-  if (!url) return "";
-  try {
-    const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
-    const hostname = new URL(normalized).hostname;
-    const domain = hostname.replace(/^www\./, "");
-    const parts = domain.split(".");
-    return parts.length >= 2 ? parts.slice(-2).join(".") : domain;
-  } catch {
-    return "";
-  }
-};
+/** Short-lived in-memory client cache so back/forward SPA navigation is instant. */
+const feedCache = new Map<string, { items: FeedItem[]; at: number }>();
+const CLIENT_FEED_TTL_MS = 25_000;
 
-const timeSince = (date: Date) => {
-  const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
-  let interval = seconds / 31536000;
-  if (interval > 1) return `${Math.floor(interval)} years ago`;
-  interval = seconds / 2592000;
-  if (interval > 1) return `${Math.floor(interval)} months ago`;
-  interval = seconds / 86400;
-  if (interval > 1) return `${Math.floor(interval)} days ago`;
-  interval = seconds / 3600;
-  if (interval > 1) return `${Math.floor(interval)} hours ago`;
-  interval = seconds / 60;
-  if (interval > 1) return `${Math.floor(interval)} minutes ago`;
-  return `${Math.floor(seconds)} seconds ago`;
-};
-
-interface UserProtectedData {
-  username: string;
-  upvotedSubmissions: string[];
-}
-
-async function fetchPage(
+async function fetchFeedPage(
   pageNum: number,
   categoryKey: string,
-  mode: CategoryItemsListMode
-): Promise<FeedItem[] | undefined> {
+  mode: CategoryItemsListMode,
+  signal?: AbortSignal,
+): Promise<FeedItem[]> {
   const base = getApiBase();
+  const params = new URLSearchParams({
+    mode,
+    cat: categoryKey,
+    page: String(Math.max(0, pageNum || 0)),
+  });
+
+  // Prefer cacheable GET endpoint (enables Vercel Edge CDN & browser caching).
   try {
-    const response = await fetch(`${base}/${ENDPOINTS[mode]}`, {
+    const getRes = await fetch(`${base}/items/feed?${params.toString()}`, {
+      method: "GET",
+      signal,
+    });
+    if (getRes.ok) {
+      const data = (await getRes.json()) as FeedItem[];
+      return Array.isArray(data) ? data : [];
+    }
+  } catch (err) {
+    if ((err as { name?: string })?.name === "AbortError") throw err;
+  }
+
+  // Graceful fallback for older API deployments without GET /items/feed.
+  try {
+    const response = await fetch(`${base}/${LEGACY_PUT_ENDPOINTS[mode]}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pageNumber: pageNum || 0, cat: categoryKey }),
+      signal,
     });
     if (!response.ok) throw new Error(`Error: ${response.status}`);
-    return (await response.json()) as FeedItem[];
+    const data = (await response.json()) as FeedItem[];
+    return Array.isArray(data) ? data : [];
   } catch (error) {
+    if ((error as { name?: string })?.name === "AbortError") throw error;
     console.error("Fetch error:", error);
+    return [];
   }
-}
-
-async function fetchMainTop(
-  categoryKey: string,
-  limit = 100,
-): Promise<FeedItem[] | undefined> {
-  const base = getApiBase();
-  try {
-    const response = await fetch(`${base}/items/main/top/cat`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cat: categoryKey, limit }),
-    });
-    if (!response.ok) throw new Error(`Error: ${response.status}`);
-    return (await response.json()) as FeedItem[];
-  } catch (error) {
-    console.error("Fetch error:", error);
-  }
-}
-
-/** Legacy fallback when the bulk endpoint is unavailable. */
-async function fetchTopHundredMerged(categoryKey: string) {
-  const pageRequests = [0, 1, 2, 3].map((pageNum) => fetchPage(pageNum, categoryKey, "main"));
-  const pages = await Promise.all(pageRequests);
-  return pages.flatMap((page) => page || []).slice(0, 100);
 }
 
 const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pathPrefixProp }) => {
-  /** API `cat` + `tnCommentCategory`: pathname override for hub URLs, else parent `categoryKey` (see `CategoryInstancePage`). */
   const feedKey = resolveCategoryFeedKey(categoryKey);
-  /** Authoritative thread URL base — prefer route `pathPrefix` so `/degen/gangsta-rap/item/:id` matches the instance shell. */
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
-  const [users, setUsers] = useState<FeedItem[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
-  const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
-  const { login, authenticated } = usePrivy();
 
-  const refreshUpvotedIds = useCallback(async (): Promise<void> => {
-    const username = localStorage.getItem("username");
-    if (!username || !authenticated) {
-      setUpvotedSubmissionIds(new Set());
-      return;
-    }
-    const USER_URL = `${getApiBase()}/users/findProtected/${username}`;
-    try {
-      const response = await fetch(USER_URL, {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!response.ok) throw new Error(`Error: ${response.status}`);
-      const data: UserProtectedData = await response.json();
-      const ids = Array.isArray(data.upvotedSubmissions)
-        ? data.upvotedSubmissions.map((id) => String(id))
-        : [];
-      setUpvotedSubmissionIds(new Set(ids));
-    } catch (error) {
-      console.error("Fetch error:", error);
-    }
-  }, [authenticated]);
+  const cacheKey = `${mode}:${feedKey}:${currentPage}`;
+  const [items, setItems] = useState<FeedItem[]>(() => {
+    const hit = feedCache.get(cacheKey);
+    return hit && Date.now() - hit.at < CLIENT_FEED_TTL_MS ? hit.items : [];
+  });
+  const [loading, setLoading] = useState<boolean>(() => items.length === 0);
+
+  const { login, authenticated } = usePrivy();
+  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
 
   useEffect(() => {
     setCurrentPage(0);
   }, [feedKey, mode]);
 
-  const pageForFetch = mode === "main" ? 0 : currentPage;
-
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const key = `${mode}:${feedKey}:${currentPage}`;
+    const cached = feedCache.get(key);
+    const hasFreshCache = cached && Date.now() - cached.at < CLIENT_FEED_TTL_MS;
+
+    if (cached) {
+      startTransition(() => setItems(cached.items));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    if (hasFreshCache) {
+      return () => controller.abort();
+    }
+
     void (async () => {
-      if (mode === "main") {
-        let data = await fetchMainTop(feedKey);
-        if (data === undefined) {
-          data = await fetchTopHundredMerged(feedKey);
-        }
-        if (!cancelled) startTransition(() => setUsers(data || []));
-      } else {
-        const data = await fetchPage(pageForFetch, feedKey, mode);
-        if (!cancelled) startTransition(() => setUsers(Array.isArray(data) ? data : []));
+      try {
+        const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal);
+        if (controller.signal.aborted) return;
+        feedCache.set(key, { items: data, at: Date.now() });
+        startTransition(() => setItems(data));
+      } catch {
+        /* aborted */
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     })();
-    void refreshUpvotedIds();
-    return () => {
-      cancelled = true;
-    };
-  }, [feedKey, mode, pageForFetch, refreshUpvotedIds]);
 
-  const deleteItem = async (id: string) => {
-    try {
-      const response = await fetch(`${getApiBase()}/items/${id}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!response.ok) throw new Error("Network response was not ok");
-      return await response.json();
-    } catch (error) {
-      console.error("Fetch error:", error);
-    }
-  };
-
-  const UpVote = async (id: string) => {
-    const username = localStorage.getItem("username");
-    try {
-      const response = await fetch(`${getApiBase()}/items/upVote/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentUserName: username }),
-      });
-      if (!response.ok) throw new Error("Network response was not ok");
-      return await response.json();
-    } catch (error) {
-      console.error("Fetch error:", error);
-    }
-  };
-
-  const DownVote = async (id: string) => {
-    const username = localStorage.getItem("username");
-    try {
-      const response = await fetch(`${getApiBase()}/items/downVote/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentUserName: username }),
-      });
-      if (!response.ok) throw new Error("Network response was not ok");
-      return await response.json();
-    } catch (error) {
-      console.error("Fetch error:", error);
-    }
-  };
+    return () => controller.abort();
+  }, [feedKey, mode, currentPage]);
 
   const handleVote = async (id: string, isUpvote: boolean) => {
     if (!authenticated) {
       login();
-    } else {
-      if (isUpvote) await UpVote(id);
-      else await DownVote(id);
+      return;
     }
-    if (mode === "main") {
-      let updated = await fetchMainTop(feedKey);
-      if (updated === undefined) {
-        updated = await fetchTopHundredMerged(feedKey);
+    const voter = username ?? localStorage.getItem("username");
+    if (!voter) {
+      login();
+      return;
+    }
+
+    // Optimistic update for instant feel
+    const delta = isUpvote ? 1 : -1;
+    markItemUpvotedLocal(id, isUpvote);
+    setItems((prev) =>
+      prev.map((it) => {
+        const rowId = String(it._id ?? it.id ?? "");
+        if (rowId !== id) return it;
+        return { ...it, points: Math.max(0, (it.points ?? 0) + delta) };
+      }),
+    );
+
+    const endpoint = isUpvote ? "upVote" : "downVote";
+    try {
+      const response = await fetch(`${getApiBase()}/items/${endpoint}/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentUserName: voter }),
+      });
+      if (!response.ok) throw new Error("Vote request failed");
+      const updated = (await response.json()) as FeedItem | null;
+      if (updated && typeof updated.points === "number") {
+        setItems((prev) =>
+          prev.map((it) => {
+            const rowId = String(it._id ?? it.id ?? "");
+            return rowId === id ? { ...it, points: updated.points } : it;
+          }),
+        );
       }
-      startTransition(() => setUsers(updated || []));
-    } else {
-      const updated = await fetchPage(currentPage, feedKey, mode);
-      startTransition(() => setUsers(Array.isArray(updated) ? updated : []));
+      feedCache.delete(`${mode}:${feedKey}:${currentPage}`);
+    } catch (error) {
+      // Revert on failure
+      console.error("Vote error:", error);
+      markItemUpvotedLocal(id, !isUpvote);
+      setItems((prev) =>
+        prev.map((it) => {
+          const rowId = String(it._id ?? it.id ?? "");
+          if (rowId !== id) return it;
+          return { ...it, points: Math.max(0, (it.points ?? 0) - delta) };
+        }),
+      );
     }
-    await refreshUpvotedIds();
   };
 
   const handleDelete = async (id: string) => {
-    await deleteItem(id);
-    if (mode === "main") {
-      let updated = await fetchMainTop(feedKey);
-      if (updated === undefined) {
-        updated = await fetchTopHundredMerged(feedKey);
-      }
-      startTransition(() => setUsers(updated || []));
-    } else {
-      const updated = await fetchPage(currentPage, feedKey, mode);
-      startTransition(() => setUsers(Array.isArray(updated) ? updated : []));
+    const prevSnapshot = items;
+    setItems((prev) => prev.filter((it) => String(it._id ?? it.id ?? "") !== id));
+    feedCache.delete(`${mode}:${feedKey}:${currentPage}`);
+    try {
+      const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!response.ok) throw new Error("Delete failed");
+    } catch (error) {
+      console.error("Delete error:", error);
+      setItems(prevSnapshot);
     }
-    await refreshUpvotedIds();
   };
 
-  const rankOffset = mode === "main" ? 0 : currentPage * 30;
+  const rankOffset = currentPage * 30;
 
   return (
     <div>
-      {mode === "main" && PANORAMA_CREATOR_VIDEO_ID && feedKey === "crypto" ? (
+      {mode === "main" && PANORAMA_CREATOR_VIDEO_ID && feedKey.toLowerCase() === "crypto" ? (
         <Suspense fallback={null}>
           <PanoramaCreatorVideo videoId={PANORAMA_CREATOR_VIDEO_ID} />
         </Suspense>
       ) : null}
+      {loading && items.length === 0 ? (
+        <div style={{ padding: "12px 16px", fontSize: "12px", color: "#666" }}>Loading stories...</div>
+      ) : null}
       <table id="container">
         <tbody>
-          {users.map((user, index) => {
-            const rowId = String(user._id ?? user.id ?? index);
-            const rawUrl = typeof user.url === "string" ? user.url.trim() : "";
+          {items.map((item, index) => {
+            const rowId = String(item._id ?? item.id ?? index);
+            const safeUrl = safeExternalHref(item.url);
+            const domain = safeUrl ? stripToDomain(safeUrl) : "";
+            const isUpvoted = upvotedSubmissionIds.has(rowId);
             return (
-            <React.Fragment key={rowId}>
-              <tr className="athing">
-                <td className="title">
-                  <span
-                    style={{
-                      color: "black",
-                      display: "flex",
-                      gap: "5px",
-                      marginTop: "5px",
-                    }}
-                    className="titleline"
-                  >
-                    <span style={{ color: "black", minWidth: "23px" }} className="rank">
-                      {index + 1 + rankOffset}.
-                    </span>
-                    <span style={{ fontSize: "11px", color: "black" }}>
-                      <img
-                        onClick={() => handleVote(rowId, true)}
-                        style={{
-                          cursor: "pointer",
-                          marginRight: "8px",
-                          visibility: upvotedSubmissionIds.has(rowId) ? "hidden" : "visible",
-                        }}
-                        src="/tpp.png"
-                        height="18"
-                        width="18"
-                        alt="Upvote"
-                        className="cnUpVote"
-                        id={rowId}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </span>
+              <React.Fragment key={rowId}>
+                <tr className="athing">
+                  <td className="title">
                     <span
                       style={{
-                        display: "inline-flex",
-                        alignItems: "baseline",
-                        gap: 6,
-                        minWidth: 0,
-                        flex: "1 1 auto",
+                        color: "black",
+                        display: "flex",
+                        gap: "5px",
+                        marginTop: "5px",
                       }}
+                      className="titleline"
                     >
-                      {rawUrl ? (
-                        <a style={{ color: "black", minWidth: 0 }} href={rawUrl}>
-                          {user.title}
-                        </a>
-                      ) : (
-                        <Link
-                          style={{ color: "black", minWidth: 0 }}
-                          to={itemThreadHref(itemPathPrefix, rowId)}
-                          onClick={() => {
-                            localStorage.setItem("tnCommentCategory", feedKey);
-                            localStorage.setItem("tnItemPathPrefix", itemPathPrefix);
+                      <span style={{ color: "black", minWidth: "23px" }} className="rank">
+                        {index + 1 + rankOffset}.
+                      </span>
+                      <span style={{ fontSize: "11px", color: "black" }}>
+                        <img
+                          onClick={() => void handleVote(rowId, true)}
+                          style={{
+                            cursor: "pointer",
+                            marginRight: "8px",
+                            visibility: isUpvoted ? "hidden" : "visible",
                           }}
-                        >
-                          {user.title}
-                        </Link>
-                      )}
-                      {mode === "main" ? (
-                        <span
-                          style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
-                          aria-hidden
-                          title="Headline emoji"
-                        >
-                          {displayItemEmoji(user.emoji)}
-                        </span>
-                      ) : null}
+                          src="/tpp.png"
+                          height="18"
+                          width="18"
+                          alt="Upvote"
+                          className="cnUpVote"
+                          id={rowId}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </span>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "baseline",
+                          gap: 6,
+                          minWidth: 0,
+                          flex: "1 1 auto",
+                        }}
+                      >
+                        {safeUrl ? (
+                          <a
+                            style={{ color: "black", minWidth: 0 }}
+                            href={safeUrl}
+                            rel="noopener noreferrer nofollow ugc"
+                          >
+                            {item.title}
+                          </a>
+                        ) : (
+                          <Link
+                            style={{ color: "black", minWidth: 0 }}
+                            to={itemThreadHref(itemPathPrefix, rowId)}
+                            onClick={() => {
+                              primeItemThreadNavigation(itemPathPrefix, feedKey, rowId);
+                            }}
+                          >
+                            {item.title}
+                          </Link>
+                        )}
+                        {mode === "main" ? (
+                          <span
+                            style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
+                            aria-hidden
+                            title="Headline emoji"
+                          >
+                            {displayItemEmoji(item.emoji)}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="sitebit comhead">{domain ? `(${domain})` : ""}</span>
                     </span>
-                    <span className="sitebit comhead">
-                      {rawUrl && stripToDomain(rawUrl) && `(${stripToDomain(rawUrl)})`}
-                    </span>
-                  </span>
-                </td>
-              </tr>
-              <tr>
-                <td colSpan={2}>
-                  <span
-                    className="subline"
-                    style={{
-                      marginLeft: "59px",
-                      fontSize: "10px",
-                      marginBottom: "50px",
-                    }}
-                  >
-                    <span className="score">{user.points} points</span> | by{" "}
-                    <a
-                      className="cnUser"
-                      style={{ cursor: "pointer" }}
-                      href={`/user/${encodeURIComponent(String(user.author ?? ""))}`}
-                      onClick={() => {
-                        localStorage.setItem("SelectedUser", String(user.author ?? ""));
-                      }}
-                    >
-                      {user.author}
-                    </a>{" "}
-                    <span className="age" title={user.createdAt}>
-                      | {user.createdAt ? timeSince(new Date(user.createdAt)) : ""}
-                    </span>{" "}
-                    <a
-                      className="cnComment"
-                      style={{ cursor: "pointer" }}
-                      href={itemThreadHref(itemPathPrefix, rowId)}
-                      id={`${rowId}*`}
-                      onClick={() => primeItemThreadNavigation(itemPathPrefix, feedKey, rowId)}
-                    >
-                      | {threadCommentCount(user)}&nbsp;comments
-                    </a>{" "}
-                    <SublineModerationLink
-                      author={user.author}
-                      onClick={() => handleDelete(rowId)}
-                    />{" "}
-                    <a
-                      id={`${rowId}$`}
-                      className="cnDownVote"
-                      onClick={() => handleVote(rowId, false)}
-                      style={{
-                        cursor: "pointer",
-                        visibility: upvotedSubmissionIds.has(rowId) ? "visible" : "hidden",
-                        pointerEvents: upvotedSubmissionIds.has(rowId) ? "auto" : "none",
-                      }}
-                    >
-                      | unvote
-                    </a>
-                  </span>
-                </td>
-              </tr>
-              {(index + 1) % PANORAMA_FILM_REEL_EVERY_N_ROWS === 0 ? (
-                <tr style={{ width: "100%" }}>
-                  <td
-                    colSpan={2}
-                    style={{
-                      width: "100%",
-                      padding: 0,
-                      overflow: "visible",
-                    }}
-                  >
-                    <Suspense fallback={null}>
-                      <PanoramaFilmReelAd />
-                    </Suspense>
                   </td>
                 </tr>
-              ) : null}
-            </React.Fragment>
+                <tr>
+                  <td colSpan={2}>
+                    <span
+                      className="subline"
+                      style={{
+                        marginLeft: "59px",
+                        fontSize: "10px",
+                        marginBottom: "50px",
+                      }}
+                    >
+                      <span className="score">{item.points} points</span> | by{" "}
+                      <Link
+                        className="cnUser"
+                        style={{ cursor: "pointer" }}
+                        to={`/user/${encodeURIComponent(String(item.author ?? ""))}`}
+                        onClick={() => {
+                          localStorage.setItem("SelectedUser", String(item.author ?? ""));
+                        }}
+                      >
+                        {item.author}
+                      </Link>{" "}
+                      <span className="age" title={item.createdAt}>
+                        | {timeSince(item.createdAt)}
+                      </span>{" "}
+                      <Link
+                        className="cnComment"
+                        style={{ cursor: "pointer" }}
+                        to={itemThreadHref(itemPathPrefix, rowId)}
+                        id={`${rowId}*`}
+                        onClick={() => primeItemThreadNavigation(itemPathPrefix, feedKey, rowId)}
+                      >
+                        | {threadCommentCount(item)}&nbsp;comments
+                      </Link>{" "}
+                      <SublineModerationLink
+                        author={item.author}
+                        onClick={() => void handleDelete(rowId)}
+                      />{" "}
+                      <a
+                        id={`${rowId}$`}
+                        className="cnDownVote"
+                        onClick={() => void handleVote(rowId, false)}
+                        style={{
+                          cursor: "pointer",
+                          visibility: isUpvoted ? "visible" : "hidden",
+                          pointerEvents: isUpvoted ? "auto" : "none",
+                        }}
+                      >
+                        | unvote
+                      </a>
+                    </span>
+                  </td>
+                </tr>
+                {(index + 1) % PANORAMA_FILM_REEL_EVERY_N_ROWS === 0 ? (
+                  <tr style={{ width: "100%" }}>
+                    <td
+                      colSpan={2}
+                      style={{
+                        width: "100%",
+                        padding: 0,
+                        overflow: "visible",
+                      }}
+                    >
+                      <Suspense fallback={null}>
+                        <PanoramaFilmReelAd />
+                      </Suspense>
+                    </td>
+                  </tr>
+                ) : null}
+              </React.Fragment>
             );
           })}
         </tbody>
       </table>
-      {mode !== "main" ? (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            marginTop: "20px",
-            marginLeft: "30px",
-          }}
-        >
-          {currentPage === 0 ? (
-            <></>
-          ) : (
-            <div
-              style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
-              onClick={() => setCurrentPage((p) => p - 1)}
-            >
-              Back
-            </div>
-          )}
-          {users.length < 30 ? (
-            <></>
-          ) : (
-            <div
-              style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
-              onClick={() => setCurrentPage((p) => p + 1)}
-            >
-              Next
-            </div>
-          )}
-        </div>
-      ) : null}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          marginTop: "20px",
+          marginLeft: "30px",
+        }}
+      >
+        {currentPage > 0 ? (
+          <div
+            style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
+            onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+          >
+            Back
+          </div>
+        ) : null}
+        {items.length >= 30 ? (
+          <div
+            style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
+            onClick={() => setCurrentPage((p) => p + 1)}
+          >
+            Next
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 };

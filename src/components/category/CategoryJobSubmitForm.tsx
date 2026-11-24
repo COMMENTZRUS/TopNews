@@ -1,6 +1,6 @@
-import type { FormEvent } from "react";
-import { usePrivy } from "@privy-io/react-auth";
-import { Link } from "react-router-dom";
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 
 type Props = {
@@ -10,33 +10,14 @@ type Props = {
 };
 
 export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanceTitle }: Props) {
-  const { login, authenticated, user } = usePrivy();
-
-  const resolveUsername = async (): Promise<string | null> => {
-    if (authenticated && user?.id) {
-      try {
-        const res = await fetch(
-          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
-        );
-        if (res.ok) {
-          const userDoc = await res.json();
-          const name = String(userDoc?.username || "").trim();
-          if (name) {
-            localStorage.setItem("username", name);
-            return name;
-          }
-        }
-      } catch {
-        // fall through
-      }
-    }
-    const cached = localStorage.getItem("username");
-    if (cached && cached !== "null") return cached;
-    return null;
-  };
+  const { login } = usePrivy();
+  const { resolveUsername } = useViewerSession();
+  const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
     const form = event.currentTarget;
     const username = await resolveUsername();
     if (!username) {
@@ -51,30 +32,35 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
       alert("Title is required.");
       return;
     }
-    const res = await fetch(`${getApiBase()}/jobs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title,
-        url,
-        text: text || undefined,
-        author: username,
-        category: categoryKey,
-        isFlagged: 0,
-      }),
-    });
-    if (!res.ok) {
-      let details = "";
-      try {
-        const err = await res.json();
-        details = String(err?.message || "");
-      } catch {
-        details = "";
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${getApiBase()}/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          url,
+          text: text || undefined,
+          author: username,
+          category: categoryKey,
+          isFlagged: 0,
+        }),
+      });
+      if (!res.ok) {
+        let details = "";
+        try {
+          const err = await res.json();
+          details = String(err?.message || "");
+        } catch {
+          details = "";
+        }
+        alert(details ? `Submit failed: ${details}` : "Submit failed. Please try again.");
+        return;
       }
-      alert(details ? `Submit failed: ${details}` : "Submit failed. Please try again.");
-      return;
+      navigate(`${pathPrefix}/jobs`);
+    } finally {
+      setSubmitting(false);
     }
-    window.location.href = `${pathPrefix}/jobs`;
   };
 
   return (
@@ -114,7 +100,9 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
                   <tr>
                     <td />
                     <td>
-                      <button type="submit">submit job</button>
+                      <button type="submit" disabled={submitting}>
+                        {submitting ? "submitting..." : "submit job"}
+                      </button>
                     </td>
                   </tr>
                 </tbody>

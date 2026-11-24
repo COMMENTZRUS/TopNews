@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { usePrivy, useWallets } from "@privy-io/react-auth";
+import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { sendCommentTip, type TipMint } from "../../lib/commentProtocol/tip";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 

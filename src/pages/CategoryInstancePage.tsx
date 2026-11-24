@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import HeaderMain from "./header";
-import { usePrivy } from "@privy-io/react-auth";
+import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
 import CategoryJobSubmitForm from "../components/category/CategoryJobSubmitForm";
 import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
@@ -9,19 +9,31 @@ import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
 import { getApiBase } from "../lib/apiBase";
 import { hubBarBackground, matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
+
 const SubmitEmojiRow = lazy(() =>
   import("../components/SubmitEmojiRow").then((m) => ({ default: m.SubmitEmojiRow })),
 );
-import { DenizenCategoryBanner } from "../components/DenizenCategoryBanner";
-import { DegenCategoryBanner } from "../components/DegenCategoryBanner";
+const DenizenCategoryBanner = lazy(() =>
+  import("../components/DenizenCategoryBanner").then((m) => ({
+    default: m.DenizenCategoryBanner,
+  })),
+);
+const DegenCategoryBanner = lazy(() =>
+  import("../components/DegenCategoryBanner").then((m) => ({
+    default: m.DegenCategoryBanner,
+  })),
+);
 
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
 export default function CategoryInstancePage() {
-  const { login, authenticated, user } = usePrivy();
+  const { login } = usePrivy();
+  const { resolveUsername } = useViewerSession();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
   const [submitTitleDraft, setSubmitTitleDraft] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
 
@@ -36,35 +48,11 @@ export default function CategoryInstancePage() {
   const { def, view } = parsed;
   const { title, accent, pathPrefix, categoryKey } = def;
 
-  const resolveUsername = async (): Promise<string | null> => {
-    if (authenticated && user?.id) {
-      try {
-        const res = await fetch(
-          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
-        );
-        if (res.ok) {
-          const userDoc = await res.json();
-          const fetchedUsername = String(userDoc?.username || "").trim();
-          if (fetchedUsername) {
-            localStorage.setItem("username", fetchedUsername);
-            return fetchedUsername;
-          }
-        }
-      } catch {
-        // fall through to cached username
-      }
-    }
-    const localUsername = localStorage.getItem("username");
-    if (localUsername && localUsername !== "null") {
-      return localUsername;
-    }
-    return null;
-  };
-
   const handleCategorySubmit = async (
     event: React.FormEvent<HTMLFormElement> | React.MouseEvent<HTMLButtonElement>,
   ) => {
     event.preventDefault();
+    if (submitting) return;
     const current = event.currentTarget as HTMLFormElement | HTMLButtonElement;
     const form =
       current instanceof HTMLFormElement
@@ -91,38 +79,43 @@ export default function CategoryInstancePage() {
       return;
     }
 
-    const response = await fetch(`${getApiBase()}/items`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: submitTitle,
-        emoji: submitEmoji,
-        url: submitUrl,
-        points: 0,
-        text: submitText,
-        author: username,
-        isFlagged: 0,
-        category: categoryKey,
-      }),
-    });
+    setSubmitting(true);
+    try {
+      const response = await fetch(`${getApiBase()}/items`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: submitTitle,
+          emoji: submitEmoji,
+          url: submitUrl,
+          points: 0,
+          text: submitText,
+          author: username,
+          isFlagged: 0,
+          category: categoryKey,
+        }),
+      });
 
-    if (!response.ok) {
-      let details = "";
-      try {
-        const err = await response.json();
-        details = String(err?.message || "");
-      } catch {
-        details = "";
+      if (!response.ok) {
+        let details = "";
+        try {
+          const err = await response.json();
+          details = String(err?.message || "");
+        } catch {
+          details = "";
+        }
+        alert(
+          details
+            ? `Submit failed: ${details}`
+            : "Submit failed. Please try again.",
+        );
+        return;
       }
-      alert(
-        details
-          ? `Submit failed: ${details}`
-          : "Submit failed. Please try again.",
-      );
-      return;
-    }
 
-    window.location.href = pathPrefix;
+      navigate(pathPrefix);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const body =
@@ -192,7 +185,9 @@ export default function CategoryInstancePage() {
                     <tr>
                       <td />
                       <td>
-                        <button type="submit">Submit</button>
+                        <button type="submit" disabled={submitting}>
+                          {submitting ? "Submitting..." : "Submit"}
+                        </button>
                       </td>
                     </tr>
                   </tbody>
@@ -284,8 +279,16 @@ export default function CategoryInstancePage() {
   return (
     <div className="category-instance-page">
       <center>
-        {showDenizenCategoryBanner ? <DenizenCategoryBanner /> : null}
-        {showDegenCategoryBanner ? <DegenCategoryBanner /> : null}
+        {showDenizenCategoryBanner ? (
+          <Suspense fallback={null}>
+            <DenizenCategoryBanner />
+          </Suspense>
+        ) : null}
+        {showDegenCategoryBanner ? (
+          <Suspense fallback={null}>
+            <DegenCategoryBanner />
+          </Suspense>
+        ) : null}
         <table id="hnmain" cellPadding="0" cellSpacing="0" width="85%" style={{ backgroundColor: "#f5f8f8" }}>
           <tbody>
             <tr>
@@ -331,7 +334,7 @@ export default function CategoryInstancePage() {
             </tr>
             <tr>
               <td>
-                <img src="./Hacker News_files/s.gif" height="10" width="0" alt="" />
+                <div style={{ height: 10 }} />
                 <table width="100%" cellSpacing="0" cellPadding="1">
                   <tbody>
                     <tr>

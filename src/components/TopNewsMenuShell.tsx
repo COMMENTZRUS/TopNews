@@ -110,10 +110,10 @@ export function HubBrandedLogoImage({
         <img
           src={src}
           alt={alt}
-          width={1536}
-          height={600}
-          loading="lazy"
-          fetchPriority="low"
+          width={1000}
+          height={390}
+          loading="eager"
+          fetchPriority="high"
           decoding="async"
           style={{
             width: "100%",
@@ -150,10 +150,10 @@ export function HubBrandedLogoImage({
       <img
         src={src}
         alt={alt}
-        width={1536}
-        height={600}
-        loading="lazy"
-        fetchPriority="low"
+        width={1000}
+        height={390}
+        loading="eager"
+        fetchPriority="high"
         decoding="async"
         style={{
           width: `${100 * zoom}%`,
@@ -174,35 +174,14 @@ export function HubBrandedLogoImage({
 export type HubRoute = "main" | "denizen" | "degen";
 
 const CLASSIC_HOME_ARIA = "Back to Top News home menu";
-const CLASSIC_HALO_EMOJI =
-  "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/smiling-face-with-halo.png";
-const CLASSIC_DEVIL_EMOJI =
-  "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/smiling-face-with-horns.png";
-const CLASSIC_SMILE_EMOJI =
-  "https://s3.amazonaws.com/pix.iemoji.com/images/emoji/apple/ios-12/256/slightly-smiling-face.png";
 
-function ClassicEmoji({ src, fallback, alt }: { src: string; fallback: string; alt: string }) {
+function ClassicEmoji({ fallback }: { src?: string; fallback: string; alt: string }) {
   return (
     <span
       aria-hidden
       style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "1em", height: "1em" }}
     >
-      <img
-        src={src}
-        alt={alt}
-        width={32}
-        height={32}
-        loading="lazy"
-        fetchPriority="low"
-        decoding="async"
-        style={{ width: "1em", height: "1em", display: "block" }}
-        onError={(e) => {
-          e.currentTarget.style.display = "none";
-          const fallbackEl = e.currentTarget.nextElementSibling as HTMLElement | null;
-          if (fallbackEl) fallbackEl.style.display = "inline";
-        }}
-      />
-      <span style={{ display: "none" }}>{fallback}</span>
+      {fallback}
     </span>
   );
 }
@@ -247,7 +226,7 @@ export function HubCategoryNavigation({
           aria-label={CLASSIC_HOME_ARIA}
         >
           <span aria-hidden>{"<"}</span>
-          <ClassicEmoji src={CLASSIC_SMILE_EMOJI} fallback="🙂" alt="smile emoji" />
+          <ClassicEmoji fallback="🙂" alt="smile emoji" />
         </Link>
       ) : (
         <Link
@@ -256,7 +235,7 @@ export function HubCategoryNavigation({
           aria-label="Open Denizen hub"
         >
           <span aria-hidden>{"<"}</span>
-          <ClassicEmoji src={CLASSIC_HALO_EMOJI} fallback="😇" alt="angel emoji" />
+          <ClassicEmoji fallback="😇" alt="angel emoji" />
         </Link>
       )}
 
@@ -439,7 +418,7 @@ export function HubCategoryNavigation({
           style={hubFlankLinkStyle(hub)}
           aria-label="Open Degen hub"
         >
-          <ClassicEmoji src={CLASSIC_DEVIL_EMOJI} fallback="😈" alt="devil emoji" />
+          <ClassicEmoji fallback="😈" alt="devil emoji" />
           <span aria-hidden>{">"}</span>
         </Link>
       )}

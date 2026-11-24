@@ -7,8 +7,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-/** Side-effect: registers `<emoji-picker>` — must run when this module loads (not inside a late dynamic import). */
-import "emoji-picker-element/picker.js";
 import {
   DEFAULT_ITEM_EMOJI,
   isAllowedHeadlineEmoji,
@@ -55,15 +53,8 @@ function EmojiLibraryWebPicker({
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-
-    mount.replaceChildren();
-    const picker = document.createElement("emoji-picker");
-    picker.classList.add("light");
-    /** Show full catalog even when the OS/font would otherwise hide “unsupported” glyphs. */
-    picker.setAttribute("emoji-version", "15.0");
-    picker.style.width = `${width}px`;
-    picker.style.height = `${height}px`;
-    picker.style.maxWidth = "100%";
+    let cancelled = false;
+    let picker: HTMLElement | null = null;
 
     const onEmojiClick = (ev: Event) => {
       const detail = (ev as CustomEvent<EmojiClickDetail>).detail;
@@ -73,11 +64,25 @@ function EmojiLibraryWebPicker({
       }
     };
 
-    picker.addEventListener("emoji-click", onEmojiClick as EventListener);
-    mount.appendChild(picker);
+    void import("emoji-picker-element/picker.js").then(() => {
+      if (cancelled || !mountRef.current) return;
+      mount.replaceChildren();
+      picker = document.createElement("emoji-picker");
+      picker.classList.add("light");
+      /** Show full catalog even when the OS/font would otherwise hide “unsupported” glyphs. */
+      picker.setAttribute("emoji-version", "15.0");
+      picker.style.width = `${width}px`;
+      picker.style.height = `${height}px`;
+      picker.style.maxWidth = "100%";
+      picker.addEventListener("emoji-click", onEmojiClick as EventListener);
+      mount.appendChild(picker);
+    });
 
     return () => {
-      picker.removeEventListener("emoji-click", onEmojiClick as EventListener);
+      cancelled = true;
+      if (picker) {
+        picker.removeEventListener("emoji-click", onEmojiClick as EventListener);
+      }
       mount.replaceChildren();
     };
   }, [width, height]);

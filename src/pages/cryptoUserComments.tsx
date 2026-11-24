@@ -1,11 +1,9 @@
-// import "./App.css";
-// import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useState } from "react";
-
+import { Link } from "react-router-dom";
 import HeaderMain from "./header";
-import { usePrivy } from "@privy-io/react-auth";
+import { usePrivy } from "../assets/providers/authBridge";
 import { getApiBase } from "../lib/apiBase";
-// import { Helmet } from "react-helmet-async";
+import { safeExternalHref } from "../lib/safeUrl";
 
 function CryptoUserComments() {
   const { user, authenticated, getAccessToken } = usePrivy();
@@ -93,41 +91,14 @@ function CryptoUserComments() {
                       <td style={{ lineHeight: "12pt", height: "18px" }}>
                       <span className="pagetop" style={{ color: "white" }}>
                           <b className="hnname" style={{ color: "white" }}>
-                            <a
-                              style={{ color: "white", marginLeft: "3px" }}
-                              href="/crypto"
-                            >
-                              Crypto
-                            </a>{" "}
+                            <Link style={{ color: "white", marginLeft: "3px" }} to="/crypto">Crypto</Link>{" "}
                           </b>
-                          <a href="/crypto-new" style={{ color: "white" }}>
-                            new
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto-comments">
-                            comments
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto-ask">
-                            ask
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto-show">
-                            show
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto/jobs">
-                            jobs
-                          </a>{" "}
-                          |{" "}
-                          <a
-                            style={{ color: "white" }}
-                            // onClick={clickSubmit}
-                            href="/crypto-submit"
-                            rel="nofollow"
-                          >
-                            submit
-                          </a>
+                          <Link to="/crypto/new" style={{ color: "white" }}>new</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/comments">comments</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/ask">ask</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/show">show</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/jobs">jobs</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/submit" rel="nofollow">submit</Link>
                         </span>
                       </td>
                       <td style={{ textAlign: "right", paddingRight: "4px" }}>
@@ -171,19 +142,22 @@ function CryptoUserComments() {
                             </div>
                             <div style={{ marginTop: "2px" }}>{comment.body}</div>
                             {comment.threadUrl ? (
-                              <div style={{ fontSize: "12px", marginTop: "2px" }}>
-                                <a
-                                  href={
-                                    comment.threadUrl.startsWith("/")
-                                      ? `https://commentprotocol.com${comment.threadUrl}`
-                                      : comment.threadUrl
-                                  }
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {comment.threadTitle || "context"}
-                                </a>
-                              </div>
+                              (() => {
+                                const safeThreadHref = comment.threadUrl.startsWith("/")
+                                  ? `https://commentprotocol.com${comment.threadUrl}`
+                                  : safeExternalHref(comment.threadUrl);
+                                return safeThreadHref ? (
+                                  <div style={{ fontSize: "12px", marginTop: "2px" }}>
+                                    <a
+                                      href={safeThreadHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      {comment.threadTitle || "context"}
+                                    </a>
+                                  </div>
+                                ) : null;
+                              })()
                             ) : null}
                           </div>
                         ))
@@ -228,7 +202,7 @@ function CryptoUserComments() {
             </tr>
             <tr>
               <td>
-                <img src="./Hacker News_files/s.gif" height="10" width="0" />
+                <div style={{ height: 10 }} />
                 <table width="100%" cellSpacing="0" cellPadding="1">
                   <tbody>
                     <tr>

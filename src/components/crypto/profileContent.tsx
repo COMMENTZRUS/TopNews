@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from "react";
-
-const SelectedUser = localStorage.getItem("username");
-const API_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${SelectedUser}`;
-const JOB_API_URL = "https://topnews-api-production.up.railway.app/jobs";
+import { useNavigate } from "react-router-dom";
+import { useViewerSession } from "../../assets/providers/authBridge";
+import { getApiBase } from "../../lib/apiBase";
+import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 
 interface User {
-  _id: string;
+  id?: string;
+  _id?: string;
   username: string;
   email?: string;
   about?: string;
@@ -17,6 +18,9 @@ interface User {
 }
 
 const IndexCurrentUser: React.FC = () => {
+  const navigate = useNavigate();
+  const { username } = useViewerSession();
+  const activeUser = username ?? localStorage.getItem("username");
   const [user, setUser] = useState<User | null>(null);
   const [changeEmail, setChangeEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
@@ -29,35 +33,41 @@ const IndexCurrentUser: React.FC = () => {
   });
 
   useEffect(() => {
-    const fetchData = async () => {
+    if (!activeUser) return;
+    const controller = new AbortController();
+    void (async () => {
       try {
-        const response = await fetch(API_URL, { method: "GET" });
+        const response = await fetch(
+          `${getApiBase()}/users/findProtected/${encodeURIComponent(activeUser)}`,
+          { method: "GET", signal: controller.signal },
+        );
         if (!response.ok) throw new Error(`Error: ${response.status}`);
-        const data = await response.json();
-        setUser(data);
+        const data = (await response.json()) as User;
+        if (!controller.signal.aborted) setUser(data);
       } catch (error) {
+        if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
       }
-    };
-
-    fetchData();
-  }, []);
+    })();
+    return () => controller.abort();
+  }, [activeUser]);
 
   const toggleEmailChange = () => {
     setChangeEmail((prev) => !prev);
   };
 
   const updateUserField = async (field: string, value: string) => {
-    if (!user) return;
+    const userId = user?.id ?? user?._id;
+    if (!userId) return;
     try {
-      const response = await fetch(`https://topnews-api-production.up.railway.app/users/${user._id}`, {
+      const response = await fetch(`${getApiBase()}/users/${encodeURIComponent(userId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [field]: value }),
       });
       if (!response.ok) throw new Error(`Error: ${response.status}`);
-      const updatedUser = await response.json();
-      setUser(updatedUser);
+      const updatedUser = (await response.json()) as User;
+      setUser((prev) => (prev ? { ...prev, ...updatedUser } : updatedUser));
       if (field === "email") toggleEmailChange();
     } catch (error) {
       console.error("Update error:", error);
@@ -65,29 +75,26 @@ const IndexCurrentUser: React.FC = () => {
   };
 
   const createJob = async () => {
+    if (!activeUser || !jobDetails.category) return;
     try {
-      const response = await fetch(JOB_API_URL, {
+      const response = await fetch(`${getApiBase()}/jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...jobDetails,
-          author: SelectedUser,
-          points: 0,
+          title: jobDetails.title,
+          url: jobDetails.url,
+          text: jobDetails.body || undefined,
+          category: jobDetails.category,
+          author: activeUser,
           isFlagged: 0,
         }),
       });
       if (!response.ok) throw new Error("Error posting job");
-      window.location.href = `/${jobDetails.category}/jobs`;
+      navigate(`${pathPrefixForCategoryKey(jobDetails.category)}/jobs`);
     } catch (error) {
       console.error("Job posting error:", error);
     }
   };
-
-  // const navigateTo = (path: string, data: unknown) => {
-  //   localStorage.setItem("SelectedItems", JSON.stringify(data));
-  //   localStorage.setItem("SelectedUser", SelectedUser || "");
-  //   window.location.href = path;
-  // };
 
   if (!user) return <div>Loading...</div>;
 
@@ -108,7 +115,7 @@ const IndexCurrentUser: React.FC = () => {
         />
         <br />
         <br />
-        <button onClick={() => updateUserField("about", aboutInput)}>
+        <button onClick={() => void updateUserField("about", aboutInput)}>
           {user.about ? "Update About" : "Add About"}
         </button>
       </div>
@@ -123,7 +130,7 @@ const IndexCurrentUser: React.FC = () => {
               onChange={(e) => setEmailInput(e.target.value)}
               placeholder={user.email || "Enter your email"}
             />
-            <button onClick={() => updateUserField("email", emailInput)}>
+            <button onClick={() => void updateUserField("email", emailInput)}>
               Save Email
             </button>
           </div>
@@ -203,36 +210,8 @@ const IndexCurrentUser: React.FC = () => {
           />
         </div>
         <br />
-        <button onClick={createJob}>Submit Job Post</button>
+        <button onClick={() => void createJob()}>Submit Job Post</button>
       </div>
-      <br />
-      <br />
-      {/* <div style={{ display: "flex", flexDirection: "column" }}>
-        <div
-          style={{ marginBottom: "4px" }}
-          onClick={() => navigateTo("/user-submissions", user.submissions)}
-        >
-          <u>Submissions</u>
-        </div>
-
-        <div
-          style={{ marginBottom: "4px" }}
-          onClick={() => navigateTo("/user-comments", user.comments)}
-        >
-          <u>Comments</u>
-        </div>
-
-        <div
-          style={{ marginBottom: "4px" }}
-          onClick={() => navigateTo("/user-votes", user.upvotedSubmissions)}
-        >
-          <u>Votes</u>
-        </div>
-        <br />
-        <div onClick={() => navigateTo("/crypto-profile-jobs", user.jobs)}>
-          <u>Job Listings</u>
-        </div>
-      </div> */}
     </div>
   );
 };

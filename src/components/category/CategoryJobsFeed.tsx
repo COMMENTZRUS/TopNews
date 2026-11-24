@@ -2,40 +2,21 @@ import React, { useEffect, useState } from "react";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { Link } from "react-router-dom";
 import { getApiBase } from "../../lib/apiBase";
+import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 
 type Props = { categoryKey: string; pathPrefix: string };
 
-const timeSince = (date: Date) => {
-  const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
-  let interval = seconds / 31536000;
-  if (interval > 1) return `${Math.floor(interval)} years ago`;
-  interval = seconds / 2592000;
-  if (interval > 1) return `${Math.floor(interval)} months ago`;
-  interval = seconds / 86400;
-  if (interval > 1) return `${Math.floor(interval)} days ago`;
-  interval = seconds / 3600;
-  if (interval > 1) return `${Math.floor(interval)} hours ago`;
-  interval = seconds / 60;
-  if (interval > 1) return `${Math.floor(interval)} minutes ago`;
-  return `${Math.floor(seconds)} seconds ago`;
-};
-
-const stripToDomain = (url: string) => {
-  if (!url) return "";
-  try {
-    const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
-    const hostname = new URL(normalized).hostname;
-    const domain = hostname.replace(/^www\./, "");
-    const parts = domain.split(".");
-    return parts.length >= 2 ? parts.slice(-2).join(".") : domain;
-  } catch {
-    return "";
-  }
-};
+interface JobItem {
+  _id: string;
+  id?: string;
+  title: string;
+  url?: string;
+  author?: string;
+  createdAt: string;
+}
 
 const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<JobItem[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
 
   useEffect(() => {
@@ -43,38 +24,50 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
   }, [categoryKey]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
+      const base = getApiBase();
+      const params = new URLSearchParams({
+        cat: categoryKey,
+        page: String(currentPage),
+      });
       try {
-        const response = await fetch(`${getApiBase()}/jobs/jobs/newest/pages/cat`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pageNumber: currentPage, cat: categoryKey }),
+        let res = await fetch(`${base}/jobs/feed?${params.toString()}`, {
+          method: "GET",
+          signal: controller.signal,
         });
-        if (!response.ok) throw new Error(String(response.status));
-        const data = await response.json();
-        if (!cancelled) setJobs(data || []);
+        if (!res.ok) {
+          res = await fetch(`${base}/jobs/jobs/newest/pages/cat`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pageNumber: currentPage, cat: categoryKey }),
+            signal: controller.signal,
+          });
+        }
+        if (!res.ok) throw new Error(String(res.status));
+        const data = (await res.json()) as JobItem[];
+        if (!controller.signal.aborted) setJobs(Array.isArray(data) ? data : []);
       } catch (e) {
+        if ((e as { name?: string })?.name === "AbortError") return;
         console.error(e);
-        if (!cancelled) setJobs([]);
+        if (!controller.signal.aborted) setJobs([]);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [categoryKey, currentPage]);
 
   const deleteJob = async (id: string) => {
+    const prev = jobs;
+    setJobs((list) => list.filter((j) => j._id !== id));
     try {
-      const response = await fetch(`${getApiBase()}/jobs/${id}`, {
+      const response = await fetch(`${getApiBase()}/jobs/${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
       });
-      if (response.ok) {
-        setJobs((prev) => prev.filter((j) => j._id !== id));
-      }
+      if (!response.ok) setJobs(prev);
     } catch (e) {
       console.error(e);
+      setJobs(prev);
     }
   };
 
@@ -87,46 +80,56 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
       </div>
       <table id="container-new">
         <tbody style={{ display: "grid" }}>
-          {jobs.map((job, index) => (
-            <React.Fragment key={job._id}>
-              <tr className="athing">
-                <td className="title">
-                  <span
-                    style={{
-                      color: "black",
-                      display: "flex",
-                      gap: "5px",
-                      marginTop: "5px",
-                    }}
-                    className="titleline"
-                  >
-                    <span style={{ color: "black", minWidth: "23px" }} className="rank">
-                      {index + 1 + currentPage * 30}.
+          {jobs.map((job, index) => {
+            const safeUrl = safeExternalHref(job.url);
+            const domain = safeUrl ? stripToDomain(safeUrl) : "";
+            return (
+              <React.Fragment key={job._id ?? job.id ?? index}>
+                <tr className="athing">
+                  <td className="title">
+                    <span
+                      style={{
+                        color: "black",
+                        display: "flex",
+                        gap: "5px",
+                        marginTop: "5px",
+                      }}
+                      className="titleline"
+                    >
+                      <span style={{ color: "black", minWidth: "23px" }} className="rank">
+                        {index + 1 + currentPage * 30}.
+                      </span>
+                      {safeUrl ? (
+                        <a
+                          style={{ color: "black" }}
+                          href={safeUrl}
+                          rel="noopener noreferrer nofollow ugc"
+                        >
+                          {job.title}
+                        </a>
+                      ) : (
+                        <span style={{ color: "black" }}>{job.title}</span>
+                      )}
+                      <span className="sitebit comhead">{domain ? `(${domain})` : ""}</span>
                     </span>
-                    <a style={{ color: "black" }} href={job.url}>
-                      {job.title}
-                    </a>
-                    <span className="sitebit comhead">
-                      {job.url && stripToDomain(job.url) && `(${stripToDomain(job.url)})`}
+                  </td>
+                </tr>
+                <tr>
+                  <td colSpan={2}>
+                    <span className="subline" style={{ marginLeft: "36px", fontSize: "10px" }}>
+                      <span className="age" title={job.createdAt}>
+                        {timeSince(job.createdAt)}
+                      </span>{" "}
+                      <SublineModerationLink
+                        author={job.author}
+                        onClick={() => void deleteJob(job._id)}
+                      />
                     </span>
-                  </span>
-                </td>
-              </tr>
-              <tr>
-                <td colSpan={2}>
-                  <span className="subline" style={{ marginLeft: "36px", fontSize: "10px" }}>
-                    <span className="age" title={job.createdAt}>
-                      {timeSince(new Date(job.createdAt))}
-                    </span>{" "}
-                    <SublineModerationLink
-                      author={job.author}
-                      onClick={() => deleteJob(job._id)}
-                    />
-                  </span>
-                </td>
-              </tr>
-            </React.Fragment>
-          ))}
+                  </td>
+                </tr>
+              </React.Fragment>
+            );
+          })}
         </tbody>
       </table>
       <div style={{ display: "flex", marginTop: "20px", marginLeft: "30px" }}>

@@ -1,4 +1,4 @@
-import { Connection, Transaction } from "@solana/web3.js";
+import type { Transaction } from "@solana/web3.js";
 import { getCommentProtocolApiBase } from "./constants";
 
 const RPC =
@@ -43,7 +43,8 @@ export async function ensureOnChainProfile(input: {
     profileCidHash: string;
   };
 
-  const tx = Transaction.from(Buffer.from(prepared.transaction, "base64"));
+  const { Connection, Transaction: SolanaTransaction } = await import("@solana/web3.js");
+  const tx = SolanaTransaction.from(Buffer.from(prepared.transaction, "base64"));
   const signed = await input.signTransaction(tx);
   const connection = new Connection(RPC, "confirmed");
   const sig = await connection.sendRawTransaction(signed.serialize());

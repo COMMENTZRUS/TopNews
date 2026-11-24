@@ -1,110 +1,44 @@
-// import "./App.css";
-import { usePrivy, useLogin } from "@privy-io/react-auth";
-
 import { useEffect } from "react";
+import { Link } from "react-router-dom";
+import { useLogin, usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
 import Popup from "./usernamePopup";
-import { getApiBase } from "../lib/apiBase";
-// import Popup from "./usernamePopup";
 
 function HeaderMain() {
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  // const [hasReloaded, setHasReloaded] = useState(false);
   const { logout, authenticated, user } = usePrivy();
+  const { username, usernameMissing, resolveUsername } = useViewerSession();
+  const { isPopupOpen, setPopupOpen } = usePopup();
+
   const { login } = useLogin({
     onComplete: () => {
-      // Check if the reload has already been triggered
-      if (!sessionStorage.getItem("hasReloaded")) {
-        console.log("Login successful! Reloading...");
-        sessionStorage.setItem("hasReloaded", "true"); // Mark reload as triggered
-        window.location.reload(); // Trigger the reload
-      }
+      void resolveUsername();
     },
   });
-  const { isPopupOpen, setPopupOpen } = usePopup();
 
   const handleLogout = async () => {
     try {
-      await logout(); // Wait for logout to complete
-      console.log("User successfully logged out");
-      localStorage.setItem("username", "");
-      // setHasReloaded(false);
-      sessionStorage.removeItem("hasReloaded");
-      window.location.reload();
-      // Add your code here to run after logout
+      await logout();
     } catch (error) {
       console.error("Error during logout:", error);
     }
   };
-  // const handleLogin = async () => {
-  //   try {
-  //     await login(); // Wait for logout to complete
-  //     console.log("User successfully logged out");
-
-  //     window.location.reload();
-  //     // Add your code here to run after logout
-  //   } catch (error) {
-  //     console.error("Error during logout:", error);
-  //   }
-  // };
-  // const handleLogin = () => {
-  //   console.log("Submitted login:");
-  //   login();
-  //   localStorage.setItem("username", "");
-  //   window.location.reload();
-  //   // window.location.href = "/crypto";
-  // };
-
-  // const [isOpen, setIsOpen] = useState(false);
-  // const [data, setData] = useState<unknown>(null);
-  // const [error, setError] = useState<string | null>(null);
-  // const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    const fetchData = async () => {
-      // setLoading(true); // Start loading
-      if (user) {
-        try {
-          const response = await fetch(
-            `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user?.id ?? ""))}`,
-          );
-          if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-          }
-          const result = await response.json();
+    if (authenticated && usernameMissing && !username) {
+      setPopupOpen(true);
+    }
+  }, [authenticated, usernameMissing, username, setPopupOpen]);
 
-          localStorage.setItem("username", result.username);
-
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } catch (err: any) {
-          const cachedUsername = localStorage.getItem("username");
-          const hasCachedUsername =
-            Boolean(cachedUsername) && cachedUsername !== "null";
-          // Avoid forcing username re-creation when the API is temporarily down.
-          if (authenticated && !hasCachedUsername) {
-            setPopupOpen(true);
-          }
-          console.log("api error:", err?.message || "Something went wrong!");
-        } finally {
-          // window.location.reload();
-          // setLoading(false); // End loading
-        }
-      }
-    };
-
-    fetchData();
-  }, [authenticated, setPopupOpen, user?.id]); // Empty dependency array to run once on mount
-  const username = localStorage.getItem("username");
   return (
     <>
       {isPopupOpen && <Popup />}{" "}
-      <a style={{ color: "white" }} href="/">
+      <Link style={{ color: "white" }} to="/">
         TopNews |
-      </a>{" "}
+      </Link>{" "}
       {authenticated && user ? (
-        <a style={{ color: "white" }} href="/profile">
+        <Link style={{ color: "white" }} to="/profile">
           {username || user?.wallet?.address} |
-        </a>
+        </Link>
       ) : (
         ""
       )}{" "}

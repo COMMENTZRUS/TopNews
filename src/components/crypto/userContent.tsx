@@ -1,47 +1,38 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-
-// const SelectedUser = localStorage.getItem("SelectedUser");
+import { getApiBase } from "../../lib/apiBase";
 
 interface User {
-  _id: string;
+  id?: string;
+  _id?: string;
   username: string;
-  email?: string;
   about?: string;
   createdAt: string;
-  submissions: string[];
-  comments: string[];
-  upvotedSubmissions: string[];
-  jobs: string[];
 }
 
 const IndexSelectedUser: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const { id } = useParams<{ id: string }>();
-  
-  const API_URL = `https://topnews-api-production.up.railway.app/users/findProtected/${id}`;
-  // const [aboutInput, setAboutInput] = useState("");
 
   useEffect(() => {
-    const fetchData = async () => {
+    if (!id) return;
+    const controller = new AbortController();
+    void (async () => {
       try {
-        const response = await fetch(API_URL, { method: "GET" });
+        const response = await fetch(
+          `${getApiBase()}/users/findProtected/${encodeURIComponent(id)}`,
+          { method: "GET", signal: controller.signal },
+        );
         if (!response.ok) throw new Error(`Error: ${response.status}`);
-        const data = await response.json();
-        setUser(data);
+        const data = (await response.json()) as User;
+        if (!controller.signal.aborted) setUser(data);
       } catch (error) {
+        if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
       }
-    };
-
-    fetchData();
-  }, []);
-
-  // const navigateTo = (path: string, data: unknown) => {
-  //   localStorage.setItem("SelectedItems", JSON.stringify(data));
-  //   localStorage.setItem("SelectedUser", SelectedUser || "");
-  //   window.location.href = path;
-  // };
+    })();
+    return () => controller.abort();
+  }, [id]);
 
   if (!user) return <div>Loading...</div>;
 
@@ -55,32 +46,6 @@ const IndexSelectedUser: React.FC = () => {
         <p>About:</p>
         <p>{user.about}</p>
       </div>
-      <br />
-
-      <br />
-      {/* <div style={{ display: "flex", flexDirection: "column" }}>
-        <div
-          style={{ marginBottom: "4px" }}
-          onClick={() => navigateTo("/user-submissions", user.submissions)}
-        >
-          <u>Submissions</u>
-        </div>
-
-        <div
-          style={{ marginBottom: "4px" }}
-          onClick={() => navigateTo("/user-comments", user.comments)}
-        >
-          <u>Comments</u>
-        </div>
-
-        <div
-          style={{ marginBottom: "4px" }}
-          onClick={() => navigateTo("/user-votes", user.upvotedSubmissions)}
-        >
-          <u>Votes</u>
-        </div>
-        <br />
-      </div> */}
     </div>
   );
 };

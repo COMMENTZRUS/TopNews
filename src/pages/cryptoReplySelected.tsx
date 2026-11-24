@@ -1,64 +1,29 @@
-// import "./App.css";
-// import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useState } from "react";
-
 import HeaderMain from "./header";
 import CryptoSelectedReply1 from "../components/crypto/cryptoSelectedReply1";
-import { usePrivy, useSignMessage, useWallets } from "@privy-io/react-auth";
-import { useParams } from "react-router-dom";
-import { getApiBase } from "../lib/apiBase";
+import { usePrivy, useSignMessage, useViewerSession, useWallets } from "../assets/providers/authBridge";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { postItemComment } from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 
 function CryptoReplySelected() {
-  const { login, user, getAccessToken } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
+  const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
   const { wallets } = useWallets();
+  const navigate = useNavigate();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   const { id } = useParams<{ id: string }>();
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
-    // Dynamically load the script
-    const script = document.createElement("script");
-    script.src = "/public/cryptoScripts/indexReplyIndividual.js"; // Ensure this path is correct
-    script.async = true;
-    document.body.appendChild(script);
-    setIdInput(`${id}`);
+    setIdInput(`${id ?? ""}`);
+  }, [id]);
 
-    return () => {
-      // Cleanup the script when the component is unmounted
-      document.body.removeChild(script);
-    };
-  }, []);
-
-  const resolveUsername = async (): Promise<string | null> => {
-    if (user?.id) {
-      try {
-        const r = await fetch(
-          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
-        );
-        if (r.ok) {
-          const doc = await r.json();
-          const fromPrivy = String(doc?.username || "");
-          if (fromPrivy) {
-            localStorage.setItem("username", fromPrivy);
-            return fromPrivy;
-          }
-        }
-      } catch {
-        // fall through to cached username
-      }
-    }
-    const cached = localStorage.getItem("username");
-    if (!cached || cached === "null") return null;
-    return cached;
-  };
-
-  const solanaWallet = wallets.find(
-    (w) => (w as { chainType?: string }).chainType === "solana",
-  ) ?? wallets[0] ?? null;
+  const solanaWallet =
+    wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
+    wallets[0] ??
+    null;
 
   const handleSubmitReply = async () => {
     const username = await resolveUsername();
@@ -85,12 +50,11 @@ function CryptoReplySelected() {
       },
       signTransaction: solanaSignTransactionFromWallet(solanaWallet),
     });
-    window.location.href = `${pathPrefix}/comments`;
+    navigate(`${pathPrefix}/comments`);
   };
 
   return (
     <div id="root">
-      <script src="indexReplyIndividual.js"></script>
       <center>
         <table
           id="hnmain"
@@ -113,41 +77,14 @@ function CryptoReplySelected() {
                       <td style={{ lineHeight: "12pt", height: "18px" }}>
                         <span className="pagetop" style={{ color: "white" }}>
                           <b className="hnname" style={{ color: "white" }}>
-                            <a
-                              style={{ color: "white", marginLeft: "3px" }}
-                              href="/crypto"
-                            >
-                              Crypto
-                            </a>{" "}
+                            <Link style={{ color: "white", marginLeft: "3px" }} to="/crypto">Crypto</Link>{" "}
                           </b>
-                          <a href="/crypto-new" style={{ color: "white" }}>
-                            new
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto-comments">
-                            comments
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto-ask">
-                            ask
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto-show">
-                            show
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/crypto/jobs">
-                            jobs
-                          </a>{" "}
-                          |{" "}
-                          <a
-                            style={{ color: "white" }}
-                            // onClick={clickSubmit}
-                            href="/crypto-submit"
-                            rel="nofollow"
-                          >
-                            submit
-                          </a>
+                          <Link to="/crypto/new" style={{ color: "white" }}>new</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/comments">comments</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/ask">ask</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/show">show</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/jobs">jobs</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/crypto/submit" rel="nofollow">submit</Link>
                         </span>
                       </td>
                       <td style={{ textAlign: "right", paddingRight: "4px" }}>
@@ -223,12 +160,7 @@ function CryptoReplySelected() {
             </tr>
             <tr>
               <td>
-                <img
-                  src="./Hacker News_files/s.gif"
-                  height={10}
-                  width={0}
-                  alt=""
-                />
+                <div style={{ height: 10 }} />
                 <table width="100%" cellSpacing={0} cellPadding={1}>
                   <tbody>
                     <tr>

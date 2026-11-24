@@ -1,167 +1,73 @@
 import { useEffect, useState } from "react";
-
 import { Link, useParams } from "react-router-dom";
-
-import { usePrivy, useSignMessage, useWallets } from "@privy-io/react-auth";
-
-
-
+import { usePrivy, useSignMessage, useViewerSession, useWallets } from "../assets/providers/authBridge";
 import HeaderMain from "./header";
-
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
-
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
-
 import { postItemComment } from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
-
 import { hubBarBackground, type CategoryInstanceDef } from "../lib/categoryInstances";
-
-import { getApiBase } from "../lib/apiBase";
-
-
 
 const SUBNAV = ["new", "comments", "ask", "show", "jobs", "submit"] as const;
 
-
-
 type CryptoNewsItemProps = { categoryInstance: CategoryInstanceDef };
 
-
-
 const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
-
   const { id } = useParams<{ id: string }>();
-
   const { pathPrefix, title, accent, categoryKey } = categoryInstance;
-
   const barBg = hubBarBackground(accent);
-
   const [idInput, setIdInput] = useState("");
-
   const [bodyInput, setBodyInput] = useState("");
-
-  const { login, user, getAccessToken } = usePrivy();
-
+  const [refreshSignal, setRefreshSignal] = useState(0);
+  const [posting, setPosting] = useState(false);
+  const { login, getAccessToken } = usePrivy();
+  const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
-
   const { wallets } = useWallets();
 
-
-
   useEffect(() => {
-
     localStorage.setItem("tnCommentCategory", categoryKey);
-
     localStorage.setItem("tnItemPathPrefix", pathPrefix);
-
     if (id) localStorage.setItem("selectedItem", id);
-
     setIdInput(`${id ?? ""}`);
-
   }, [id, pathPrefix, categoryKey]);
 
-
-
-  const solanaWallet = wallets.find(
-
-    (w) => (w as { chainType?: string }).chainType === "solana",
-
-  ) ?? wallets[0] ?? null;
-
-
-
-  const resolveUsername = async (): Promise<string | null> => {
-
-    if (user?.id) {
-
-      try {
-
-        const r = await fetch(
-
-          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
-
-        );
-
-        if (r.ok) {
-
-          const doc = await r.json();
-
-          const fromPrivy = String(doc?.username || "");
-
-          if (fromPrivy) {
-
-            localStorage.setItem("username", fromPrivy);
-
-            return fromPrivy;
-
-          }
-
-        }
-
-      } catch {
-
-        // fall through
-
-      }
-
-    }
-
-    const cached = localStorage.getItem("username");
-
-    if (!cached || cached === "null") return null;
-
-    return cached;
-
-  };
-
-
+  const solanaWallet =
+    wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
+    wallets[0] ??
+    null;
 
   const handleSubmitComment = async () => {
-
+    if (posting || !bodyInput.trim()) return;
     const username = await resolveUsername();
-
     if (!username || !solanaWallet?.address) {
-
       login();
-
       return;
-
     }
 
-    const token = await getAccessToken();
-
-    await postItemComment({
-
-      body: bodyInput,
-
-      pathPrefix,
-
-      itemId: idInput,
-
-      walletAddress: solanaWallet.address,
-
-      accessToken: token,
-
-      signMessage: async (message, address) => {
-
-        const { signature } = await signMessage(
-
-          { message },
-
-          { address, uiOptions: { showWalletUIs: false } },
-
-        );
-
-        return signature;
-
-      },
-
-      signTransaction: solanaSignTransactionFromWallet(solanaWallet),
-    });
-
-    window.location.href = `${pathPrefix}/item/${idInput}`;
-
+    setPosting(true);
+    try {
+      const token = await getAccessToken();
+      await postItemComment({
+        body: bodyInput,
+        pathPrefix,
+        itemId: idInput,
+        walletAddress: solanaWallet.address,
+        accessToken: token,
+        signMessage: async (message, address) => {
+          const { signature } = await signMessage(
+            { message },
+            { address, uiOptions: { showWalletUIs: false } },
+          );
+          return signature;
+        },
+        signTransaction: solanaSignTransactionFromWallet(solanaWallet),
+      });
+      setBodyInput("");
+      setRefreshSignal((n) => n + 1);
+    } finally {
+      setPosting(false);
+    }
   };
 
 
@@ -328,7 +234,9 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
                                 <br />
 
-                                <button onClick={handleSubmitComment}>Add Comment</button>
+                                <button onClick={() => void handleSubmitComment()} disabled={posting}>
+                                  {posting ? "Posting..." : "Add Comment"}
+                                </button>
 
                               </td>
 
@@ -350,7 +258,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
                               <td style={{ paddingLeft: "40px" }}>
 
-                                <SelectedItemComments />
+                                <SelectedItemComments refreshSignal={refreshSignal} />
 
                               </td>
 
@@ -380,7 +288,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
               <td>
 
-                <img src="./Hacker News_files/s.gif" height={10} width={0} alt="" />
+                <div style={{ height: 10 }} />
 
                 <table width="100%" cellSpacing={0} cellPadding={1}>
 

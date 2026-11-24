@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   emitPanoramaImpression,
@@ -7,28 +7,22 @@ import {
   type PanoramaDisplayDecision,
 } from "../lib/panoramaMarket";
 
-/** Static imports: slot order is fixed at build time (no `glob` key / path matching issues). */
-import adReelSword from "../assets/commentmemes/ad-reel/HHFN2HaasAEOlSA.jpg";
-import adReelBoat from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-30-19 PsyopAnime on X World War 11 shit i'm so behind https __t.co_g0tLOjKgXO _ X.png";
-import adReelArmy from "../assets/commentmemes/ad-reel/Screenshot 2026-04-25 at 23-44-15 PsyopAnime on X WHCA UPDATE https __t.co_wMc2VjPc6L _ X.png";
-import adReelReporter from "../assets/commentmemes/ad-reel/Screenshot 2026-05-01 at 02-27-44 PsyopAnime on X JPMorgan leading the way in employee benefits https __t.co_1LzG3LTTJr _ X.png";
+/** Optimized WebP ad-reel slots (~19–40 KB each vs 640–945 KB PNGs). */
+import adReelSword from "../assets/commentmemes/ad-reel/ad-sword.webp";
+import adReelBoat from "../assets/commentmemes/ad-reel/ad-boat.webp";
+import adReelArmy from "../assets/commentmemes/ad-reel/ad-army.webp";
+import adReelReporter from "../assets/commentmemes/ad-reel/ad-reporter.webp";
 
-/** Ad slot block height; prior base was 125px, +10% = ~138. */
 const SLOT_HEIGHT_PX = 138;
-/** 30% darker: brightness(0.7). */
 const FILM_BRIGHTNESS = 0.7;
-/** Sprocket band is drawn inside the top/bottom “padding” zone. Keep V-pad just below this so there is no large purple bar between the holes and the ads. */
 const SPROCKET_INSET_PX = 2;
 const SPROCKET_H_PX = 7;
-/** Inset + band height ≈ 9; use 10px V-padding so a 1px gap from sprocket to ad row, not ~26px of empty purple. */
 const FILM_V_PAD_PX = 10;
 const FILM_H_PAD_PX = 56;
 const FILM_STRIP_HEIGHT_PX = FILM_V_PAD_PX * 2 + SLOT_HEIGHT_PX;
-/** Sprocket hole pattern: white square + gap, 50% smaller than 10px / 16px period (→ 5px + 8px, period 13). */
 const SPROCKET_SQUARE_PX = 5;
 const SPROCKET_PATTERN_PERIOD_PX = 13;
 const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
-/** Above feed chrome / table paint so the portaled strip stays visible. */
 const FILM_Z = 200;
 
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
@@ -36,9 +30,6 @@ const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 /** Insert this ad after every N feed headlines (1-based index in the list). */
 export const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 
-/**
- * Left → right: sword (HHFN2), WW11, reporter (JPMorgan), WHCA update last.
- */
 const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelSword,
   adReelBoat,
@@ -46,6 +37,24 @@ const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelArmy,
 ];
 
+/** Deduplicate ad decision requests across multiple strips on the same page. */
+const decisionPromiseCache = new Map<string, Promise<PanoramaDisplayDecision | null>>();
+
+function getCachedDisplayAd(placementId: string, publisherId: string) {
+  const key = `${placementId}:${publisherId}`;
+  let pending = decisionPromiseCache.get(key);
+  if (!pending) {
+    pending = fetchPanoramaDisplayAd({ placementId, publisherId, adType: "static" });
+    decisionPromiseCache.set(key, pending);
+    window.setTimeout(() => decisionPromiseCache.delete(key), 60_000);
+  }
+  return pending;
+}
+
+function safeAdHref(raw: string | undefined): string {
+  if (!raw) return PSYOP_ANIME_HREF;
+  return /^https?:\/\//i.test(raw.trim()) ? raw.trim() : PSYOP_ANIME_HREF;
+}
 
 type PanoramaFilmReelAdProps = {
   placementId?: string;
@@ -56,12 +65,10 @@ function SideImageAd({
   href,
   src,
   alt,
-  imgLoading = "lazy",
 }: {
   href: string;
   src: string;
   alt: string;
-  imgLoading?: "lazy" | "eager";
 }) {
   return (
     <a
@@ -81,7 +88,7 @@ function SideImageAd({
       <img
         src={src}
         alt={alt}
-        loading={imgLoading}
+        loading="lazy"
         decoding="async"
         style={{ width: "100%", height: "100%", objectFit: "cover" }}
       />
@@ -96,8 +103,7 @@ const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px
 
 type FilmSlot = { href: string; src: string; alt: string };
 
-/** Film art (gradient + sprocket holes + 4 ad slots) — also portaled to `document.body`. */
-function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
+const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
   return (
     <div
       style={{
@@ -111,7 +117,6 @@ function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
         pointerEvents: "none",
       }}
     >
-      {/* Dark tint applies only to the “film” shell (gradient + sprockets), not the ad cards / image. */}
       <div
         aria-hidden
         style={{
@@ -172,32 +177,31 @@ function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
             href={slot.href}
             src={slot.src}
             alt={slot.alt}
-            imgLoading="eager"
           />
         ))}
       </div>
     </div>
   );
-}
+});
 
 /**
- * Table layouts often clip 100vw “bleed” margins. We reserve height in the feed, then port the
- * film strip to `body` and paint it with `position: fixed` and `left:0; width:100vw` so it
- * is truly edge-to-edge, syncing `top` to the sizer on scroll/resize.
+ * Reserves height in the feed table and portals the full-bleed film strip to `document.body`.
+ * Scroll positioning mutates `transform: translate3d(...)` directly on the portal DOM node
+ * inside rAF so scrolling causes zero React re-renders.
  */
 export default function PanoramaFilmReelAd({
   placementId = "catalog-topnews-network-display-300x250",
   publisherId = "pub_topnews_network",
 }: PanoramaFilmReelAdProps) {
   const sizerRef = useRef<HTMLDivElement | null>(null);
+  const portalRef = useRef<HTMLDivElement | null>(null);
   const rafId = useRef(0);
   const impressionSentRef = useRef(false);
-  const [yTop, setYTop] = useState<number | null>(null);
   const [liveDecision, setLiveDecision] = useState<PanoramaDisplayDecision | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchPanoramaDisplayAd({ placementId, publisherId, adType: "static" }).then((data) => {
+    void getCachedDisplayAd(placementId, publisherId).then((data) => {
       if (!cancelled) setLiveDecision(data);
     });
     return () => {
@@ -237,36 +241,48 @@ export default function PanoramaFilmReelAd({
     return () => observer.disconnect();
   }, [liveDecision, placementId, publisherId]);
 
-  const fallbackSlots: FilmSlot[] = FILM_STRIP_IMAGE_URLS.map((src) => ({
-    href: PSYOP_ANIME_HREF,
-    src,
-    alt: "PsyopAnime sponsored creative",
-  }));
-
-  const slots: FilmSlot[] = (() => {
+  const slots = useMemo<FilmSlot[]>(() => {
+    const fallbackSlots: FilmSlot[] = FILM_STRIP_IMAGE_URLS.map((src) => ({
+      href: PSYOP_ANIME_HREF,
+      src,
+      alt: "PsyopAnime sponsored creative",
+    }));
     const liveUrl = liveDecision?.creative?.assetUrl
       ? resolvePanoramaAssetUrl(liveDecision.creative.assetUrl)
       : null;
     if (!liveUrl) return fallbackSlots;
-    const liveHref = liveDecision?.creative?.clickUrl || PSYOP_ANIME_HREF;
+    const liveHref = safeAdHref(liveDecision?.creative?.clickUrl);
     const liveAlt = liveDecision?.creative?.title || "Sponsored Panorama display ad";
     const liveSlot: FilmSlot = { href: liveHref, src: liveUrl, alt: liveAlt };
     return [fallbackSlots[0], liveSlot, liveSlot, fallbackSlots[3]];
-  })();
+  }, [liveDecision]);
+
+  const syncPosition = useCallback(() => {
+    const sizer = sizerRef.current;
+    const portal = portalRef.current;
+    if (!sizer || !portal) return;
+    const rect = sizer.getBoundingClientRect();
+    const isOffscreen = rect.bottom < -40 || rect.top > window.innerHeight + 40;
+    if (isOffscreen) {
+      portal.style.visibility = "hidden";
+      return;
+    }
+    portal.style.visibility = "visible";
+    portal.style.transform = `translate3d(0, ${Math.round(rect.top)}px, 0)`;
+  }, []);
 
   const onScrollOrResize = useCallback(() => {
-    cancelAnimationFrame(rafId.current);
+    if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
-      const el = sizerRef.current;
-      if (!el) return;
-      setYTop(el.getBoundingClientRect().top);
+      rafId.current = 0;
+      syncPosition();
     });
-  }, []);
+  }, [syncPosition]);
 
   useLayoutEffect(() => {
     const el = sizerRef.current;
     if (!el) return;
-    setYTop(el.getBoundingClientRect().top);
+    syncPosition();
     const ro = new ResizeObserver(() => onScrollOrResize());
     ro.observe(el);
     window.addEventListener("scroll", onScrollOrResize, { capture: true, passive: true });
@@ -275,9 +291,10 @@ export default function PanoramaFilmReelAd({
       ro.disconnect();
       window.removeEventListener("scroll", onScrollOrResize, { capture: true } as const);
       window.removeEventListener("resize", onScrollOrResize);
-      cancelAnimationFrame(rafId.current);
+      if (rafId.current) cancelAnimationFrame(rafId.current);
+      rafId.current = 0;
     };
-  }, [onScrollOrResize]);
+  }, [onScrollOrResize, syncPosition]);
 
   return (
     <>
@@ -297,20 +314,22 @@ export default function PanoramaFilmReelAd({
           boxSizing: "border-box",
         }}
       />
-      {yTop !== null &&
-        typeof document !== "undefined" &&
+      {typeof document !== "undefined" &&
         createPortal(
           <div
+            ref={portalRef}
             className="panorama-film-reel-fixed"
             style={{
               position: "fixed",
-              top: yTop,
+              top: 0,
               left: 0,
               width: "100vw",
               zIndex: FILM_Z,
               boxSizing: "border-box",
               margin: 0,
               pointerEvents: "none",
+              willChange: "transform",
+              visibility: "hidden",
             }}
             role="region"
             aria-label="Sponsored Panorama film strip"

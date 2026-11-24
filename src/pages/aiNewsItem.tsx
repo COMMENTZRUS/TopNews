@@ -1,106 +1,65 @@
-// import "./App.css";
-// import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useState } from "react";
-
 import HeaderMain from "./header";
-import { usePrivy, useSignMessage, useWallets } from "@privy-io/react-auth";
+import { usePrivy, useSignMessage, useViewerSession, useWallets } from "../assets/providers/authBridge";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
-import { useParams } from "react-router-dom";
-import { getApiBase } from "../lib/apiBase";
+import { Link, useParams } from "react-router-dom";
 import { postItemComment } from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
-// Extend the global Window interface
-declare global {
-  interface Window {
-    submitComment: () => void;
-  }
-}
 
-const fetchData = async (
-  body: string,
-  id: string,
-  signMessage: (message: string, address: string) => Promise<string>,
-  walletAddress: string,
-  accessToken: string | null,
-  pathPrefix: string,
-  signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>,
-) => {
-  await postItemComment({
-    body,
-    pathPrefix,
-    itemId: id,
-    walletAddress,
-    accessToken,
-    signMessage,
-    signTransaction,
-  });
-};
 const AINewsItem = () => {
   const { id } = useParams<{ id: string }>();
 
-  const { login, user, getAccessToken } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
+  const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
   const { wallets } = useWallets();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
+  const [refreshSignal, setRefreshSignal] = useState(0);
+  const [posting, setPosting] = useState(false);
 
   useEffect(() => {
     localStorage.setItem("tnCommentCategory", "AI");
     localStorage.setItem("tnItemPathPrefix", "/ai");
+    if (id) localStorage.setItem("selectedItem", id);
     setIdInput(`${id ?? ""}`);
   }, [id]);
 
-  const resolveUsername = async (): Promise<string | null> => {
-    if (user?.id) {
-      try {
-        const r = await fetch(
-          `${getApiBase()}/users/find/privy/${encodeURIComponent(String(user.id))}`,
-        );
-        if (r.ok) {
-          const doc = await r.json();
-          const fromPrivy = String(doc?.username || "");
-          if (fromPrivy) {
-            localStorage.setItem("username", fromPrivy);
-            return fromPrivy;
-          }
-        }
-      } catch {
-        // fall through to cached username
-      }
-    }
-    const cached = localStorage.getItem("username");
-    if (!cached || cached === "null") return null;
-    return cached;
-  };
-
-  const solanaWallet = wallets.find(
-    (w) => (w as { chainType?: string }).chainType === "solana",
-  ) ?? wallets[0] ?? null;
+  const solanaWallet =
+    wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
+    wallets[0] ??
+    null;
 
   const handleSubmitComment = async () => {
+    if (posting || !bodyInput.trim()) return;
     const username = await resolveUsername();
     if (!username || !solanaWallet?.address) {
       login();
-    } else {
+      return;
+    }
+    setPosting(true);
+    try {
       const token = await getAccessToken();
-      await fetchData(
-        bodyInput,
-        idInput,
-        async (message, address) => {
+      await postItemComment({
+        body: bodyInput,
+        pathPrefix: "/ai",
+        itemId: idInput,
+        walletAddress: solanaWallet.address,
+        accessToken: token,
+        signMessage: async (message, address) => {
           const { signature } = await signMessage(
             { message },
             { address, uiOptions: { showWalletUIs: false } },
           );
           return signature;
         },
-        solanaWallet.address,
-        token,
-        "/ai",
-        solanaSignTransactionFromWallet(solanaWallet),
-      );
-      const pp = localStorage.getItem("tnItemPathPrefix") || "/ai";
-      window.location.href = `${pp}/item/${id}`;
+        signTransaction: solanaSignTransactionFromWallet(solanaWallet),
+      });
+      setBodyInput("");
+      setRefreshSignal((n) => n + 1);
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -128,41 +87,16 @@ const AINewsItem = () => {
                       <td style={{ lineHeight: "12pt", height: "18px" }}>
                         <span className="pagetop" style={{ color: "white" }}>
                           <b className="hnname" style={{ color: "white" }}>
-                            <a
-                              style={{ color: "white", marginLeft: "3px" }}
-                              href="/ai"
-                            >
+                            <Link style={{ color: "white", marginLeft: "3px" }} to="/ai">
                               AI
-                            </a>{" "}
+                            </Link>{" "}
                           </b>
-                          <a href="/ai/new" style={{ color: "white" }}>
-                            new
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/ai/comments">
-                            comments
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/ai/ask">
-                            ask
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/ai/show">
-                            show
-                          </a>{" "}
-                          |{" "}
-                          <a style={{ color: "white" }} href="/ai/jobs">
-                            jobs
-                          </a>{" "}
-                          |{" "}
-                          <a
-                            style={{ color: "white" }}
-                            // onClick={clickSubmit}
-                            href="/ai/submit"
-                            rel="nofollow"
-                          >
-                            submit
-                          </a>
+                          <Link to="/ai/new" style={{ color: "white" }}>new</Link>{" | "}
+                          <Link to="/ai/comments" style={{ color: "white" }}>comments</Link>{" | "}
+                          <Link to="/ai/ask" style={{ color: "white" }}>ask</Link>{" | "}
+                          <Link to="/ai/show" style={{ color: "white" }}>show</Link>{" | "}
+                          <Link to="/ai/jobs" style={{ color: "white" }}>jobs</Link>{" | "}
+                          <Link to="/ai/submit" style={{ color: "white" }} rel="nofollow">submit</Link>
                         </span>
                       </td>
                       <td style={{ textAlign: "right", paddingRight: "4px" }}>
@@ -217,8 +151,8 @@ const AINewsItem = () => {
                                 ></textarea>
                                 <br />
                                 <br />
-                                <button onClick={handleSubmitComment}>
-                                  Add Comment
+                                <button onClick={() => void handleSubmitComment()} disabled={posting}>
+                                  {posting ? "Posting..." : "Add Comment"}
                                 </button>
                               </td>
                             </tr>
@@ -230,7 +164,7 @@ const AINewsItem = () => {
                           <tbody>
                             <tr>
                               <td style={{ paddingLeft: "40px" }}>
-                                <SelectedItemComments />
+                                <SelectedItemComments refreshSignal={refreshSignal} />
                               </td>
                             </tr>
                           </tbody>
@@ -245,12 +179,7 @@ const AINewsItem = () => {
             </tr>
             <tr>
               <td>
-                <img
-                  src="./Hacker News_files/s.gif"
-                  height={10}
-                  width={0}
-                  alt=""
-                />
+                <div style={{ height: 10 }} />
                 <table width="100%" cellSpacing={0} cellPadding={1}>
                   <tbody>
                     <tr>

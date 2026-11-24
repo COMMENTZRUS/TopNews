@@ -28,12 +28,10 @@ const apiTopNewsProxy = {
   },
 };
 
-// https://vite.dev/config/
 export default defineConfig(({ command }) => ({
   // Allow NEXT_PUBLIC_* so Vercel can use the same Privy var name as Next.js projects.
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   define: {
-    /** Bust cache for `public/denizen-hub-logo.png` when the deployed commit changes (set by Vercel/GitHub Actions). */
     __GIT_COMMIT__: JSON.stringify(
       process.env.VERCEL_GIT_COMMIT_SHA ??
         process.env.CF_PAGES_COMMIT_SHA ??
@@ -45,32 +43,18 @@ export default defineConfig(({ command }) => ({
   base: "/",
   server: {
     proxy: apiTopNewsProxy,
-    /** Avoid the full-screen HMR error overlay (dismiss / Esc); use the terminal / console instead. */
     hmr: { overlay: false },
   },
   preview: {
     proxy: apiTopNewsProxy,
   },
   esbuild: {
-    /** Smaller prod bundles; dev keeps `console` for debugging. */
     drop: command === "build" ? ["console", "debugger"] : [],
     legalComments: "none",
   },
   build: {
     outDir: "dist",
-    /** Let the entry chunk start sooner; Privy still loads as a normal module dependency. */
-    modulePreload: {
-      polyfill: true,
-      resolveDependencies(_filename, deps) {
-        return deps.filter((dep) => !String(dep).includes("privy"));
-      },
-    },
-    /**
-     * Co-locate Privy + styled-components in one chunk. Vite’s default split often emits a
-     * standalone `styled-*.js`; under Firefox + MetaMask SES lockdown that chunk can throw
-     * TDZ (`zt` / `Qe`) before the app mounts. Other `node_modules` use Rollup’s default chunking.
-     */
-    chunkSizeWarningLimit: 3200,
+    chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -78,10 +62,15 @@ export default defineConfig(({ command }) => ({
           if (id.includes("@privy-io") || id.includes("styled-components")) {
             return "privy";
           }
+          if (id.includes("@solana")) {
+            return "solana";
+          }
+          if (id.includes("react-router") || id.includes("react-dom") || id.includes("/react/")) {
+            return "react-vendor";
+          }
           return undefined;
         },
       },
     },
   },
 }));
-// vite.config.js

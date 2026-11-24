@@ -66,6 +66,8 @@ export type LegacyComment = {
   createdAt: string;
   points: number;
   replies: string[];
+  /** Pre-fetched nested replies from `fetchThread()` so UI avoids N+1 per-reply HTTP fetches. */
+  replyNodes?: LegacyComment[];
   item: string;
   category: string;
   commitmentStatus?: string;
@@ -183,24 +185,32 @@ export class CommentProtocolClient {
 export function flattenProtocolRoots(
   nodes: ProtocolCommentNode[],
   category?: string,
+  itemId = "",
 ): LegacyComment[] {
-  return nodes.map((n) => ({
-    _id: n.id,
-    author: n.authorUsername ?? n.authorWallet.slice(0, 8),
-    comment: n.body,
-    createdAt: n.createdAt,
-    points: n.score,
-    replies: n.replies.map((r) => r.id),
-    item: "",
-    category: category ?? n.categoryTag ?? "Crypto",
-    commitmentStatus: n.commitmentStatus,
-    verifiedOnChain: n.verifiedOnChain,
-    humanityTier: n.authorHumanityTier,
-    onChainBatchId: n.onChainBatchId,
-    authorReputation: n.authorReputation,
-    authorWallet: n.authorWallet,
-    categoryTag: n.categoryTag,
-    hasActiveStake: n.hasActiveStake,
-    commentKind: n.commentKind,
-  }));
+  return nodes.map((n) => {
+    const cat = category ?? n.categoryTag ?? "Crypto";
+    const childNodes = Array.isArray(n.replies)
+      ? flattenProtocolRoots(n.replies, cat, itemId)
+      : [];
+    return {
+      _id: n.id,
+      author: n.authorUsername ?? n.authorWallet.slice(0, 8),
+      comment: n.body,
+      createdAt: n.createdAt,
+      points: n.score,
+      replies: childNodes.map((r) => r._id),
+      replyNodes: childNodes,
+      item: itemId,
+      category: cat,
+      commitmentStatus: n.commitmentStatus,
+      verifiedOnChain: n.verifiedOnChain,
+      humanityTier: n.authorHumanityTier,
+      onChainBatchId: n.onChainBatchId,
+      authorReputation: n.authorReputation,
+      authorWallet: n.authorWallet,
+      categoryTag: n.categoryTag,
+      hasActiveStake: n.hasActiveStake,
+      commentKind: n.commentKind,
+    };
+  });
 }
