@@ -239,6 +239,7 @@ and (max-width : 750px) {
 .tn-hub-nav--main {
   width: min(94vw, 900px);
   grid-template-rows: auto auto;
+  margin-top: 24px !important;
 }
 
 .tn-hub-nav--main .tn-hub-flank--left {
@@ -266,7 +267,7 @@ and (max-width : 750px) {
   align-items: center;
   justify-content: center;
   column-gap: clamp(22px, 3vw, 34px);
-  margin-top: 26px;
+  margin-top: 16px;
   font-size: clamp(28px, 3.2vw, 38px);
 }
 
@@ -380,18 +381,23 @@ and (max-width : 750px) {
   }
 
   /* Main homepage mobile layout:
+     More space under Top News logo; text menu nestles gently into the emoji pocket
      Row 2: <😇 ... 😈>  |  Row 3: 🤩 🤑 😬 centered below */
   .tn-hub-nav--main {
     max-width: 340px;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto auto auto;
-    row-gap: 14px;
+    row-gap: 8px;
     column-gap: 0;
+    margin-top: 28px !important;
   }
 
   .tn-hub-nav--main .tn-hub-rows {
     grid-column: 1 / -1;
     grid-row: 1;
+    margin-bottom: -12px;
+    position: relative;
+    z-index: 2;
   }
 
   .tn-hub-nav--main .tn-hub-flank--left {
@@ -415,7 +421,7 @@ and (max-width : 750px) {
     justify-content: center;
     align-items: center;
     column-gap: 24px;
-    margin-top: 2px;
+    margin-top: 6px;
     font-size: clamp(28px, 8vw, 34px);
   }
 
