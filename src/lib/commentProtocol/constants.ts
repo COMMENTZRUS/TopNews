@@ -117,6 +117,7 @@ export class CommentProtocolClient {
     if (opts?.filter) params.set("filter", opts.filter);
     const res = await fetch(
       this.url(`/api/v1/thread/${encodeURIComponent(targetHash)}?${params}`),
+      { cache: "no-store" },
     );
     if (!res.ok) throw new Error(`Thread fetch failed (${res.status})`);
     const data = (await res.json()) as { comments?: ProtocolCommentNode[] };

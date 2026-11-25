@@ -129,6 +129,23 @@ function PrivyStateSync({
       });
     }
 
+    // Fallback: include any linked Solana wallet from Privy user.linkedAccounts
+    const linkedAccounts = (
+      user as { linkedAccounts?: Array<{ type?: string; chainType?: string; address?: string }> } | null
+    )?.linkedAccounts;
+    if (Array.isArray(linkedAccounts)) {
+      for (const acc of linkedAccounts) {
+        if (acc?.type === "wallet" && acc.chainType === "solana" && acc.address && !seenAddresses.has(acc.address)) {
+          seenAddresses.add(acc.address);
+          mergedWallets.push({
+            address: acc.address,
+            walletAddress: acc.address,
+            chainType: "solana",
+          });
+        }
+      }
+    }
+
     for (const ew of evmWallets) {
       if (!ew?.address || seenAddresses.has(ew.address)) continue;
       seenAddresses.add(ew.address);
@@ -139,6 +156,9 @@ function PrivyStateSync({
       });
     }
 
+    const firstSolanaAddress =
+      mergedWallets.find((w) => w.chainType === "solana")?.address ?? null;
+
     onSync({
       ready,
       authenticated,
@@ -148,11 +168,7 @@ function PrivyStateSync({
       logout,
       getAccessToken,
       ensureSolanaWallet: async () => {
-        const existing =
-          standardSolanaWallets[0]?.address ??
-          legacySolanaWallets[0]?.address ??
-          null;
-        if (existing) return existing;
+        if (firstSolanaAddress) return firstSolanaAddress;
         if (!authenticated) return null;
         try {
           const created = await createSolanaWallet();
@@ -164,31 +180,30 @@ function PrivyStateSync({
       signMessage: async (input, options) => {
         const msgBytes = new TextEncoder().encode(input.message);
         const requestedAddr = options?.address;
+        const isEvmRequest = Boolean(requestedAddr && requestedAddr.startsWith("0x"));
 
-        const matchingStandard =
-          (requestedAddr
-            ? standardSolanaWallets.find((w) => w.address === requestedAddr)
-            : undefined) ?? standardSolanaWallets[0];
+        if (!isEvmRequest) {
+          const matchingStandard =
+            (requestedAddr
+              ? standardSolanaWallets.find((w) => w.address === requestedAddr)
+              : undefined) ?? standardSolanaWallets[0];
 
-        if (matchingStandard && (!requestedAddr || !requestedAddr.startsWith("0x"))) {
-          const { signature } = await signStandardSolanaMessage({
-            message: msgBytes,
-            wallet: matchingStandard,
-            options: options?.uiOptions ? { uiOptions: options.uiOptions } : undefined,
-          });
-          return { signature: encodeBase58(signature) };
-        }
+          if (matchingStandard) {
+            const { signature } = await signStandardSolanaMessage({
+              message: msgBytes,
+              wallet: matchingStandard,
+              options: options?.uiOptions ? { uiOptions: options.uiOptions } : undefined,
+            });
+            return { signature: encodeBase58(signature) };
+          }
 
-        const matchingLegacySolana =
-          (requestedAddr
-            ? legacySolanaWallets.find((w) => w.address === requestedAddr)
-            : undefined) ?? legacySolanaWallets[0];
-
-        if (matchingLegacySolana && (!requestedAddr || !requestedAddr.startsWith("0x"))) {
+          // Privy embedded Solana wallet (also handles wallets just created via ensureSolanaWallet)
+          const embeddedAddr =
+            requestedAddr ?? legacySolanaWallets[0]?.address ?? firstSolanaAddress ?? undefined;
           const sigBytes = await signPrivySolanaMessage({
             message: msgBytes,
             options: {
-              address: matchingLegacySolana.address,
+              ...(embeddedAddr ? { address: embeddedAddr } : {}),
               ...(options?.uiOptions ? { uiOptions: options.uiOptions } : {}),
             },
           });

@@ -215,9 +215,10 @@ export async function postItemComment(input: {
   parentId?: string | null;
   signMessage: (message: string, address: string) => Promise<string>;
   walletAddress: string;
+  authorLabel?: string;
   accessToken?: string | null;
   signTransaction?: (tx: Transaction) => Promise<Transaction>;
-}): Promise<void> {
+}): Promise<LegacyComment> {
   const prefix = input.pathPrefix ?? getPathPrefix();
   const id = input.itemId ?? getItemId();
   const target = itemThreadTargetUrl(prefix, id);
@@ -233,7 +234,7 @@ export async function postItemComment(input: {
   const signature = await input.signMessage(message, input.walletAddress);
   const signed = attachSignature(unsigned, signature);
 
-  await client.postComment({
+  const posted = await client.postComment({
     comment: signed,
     parentId: input.parentId ?? null,
     accessToken: input.accessToken,
@@ -248,6 +249,19 @@ export async function postItemComment(input: {
       /* profile creation is best-effort */
     });
   }
+
+  return {
+    _id: posted.id,
+    author: input.authorLabel || input.walletAddress.slice(0, 8),
+    comment: signed.body,
+    createdAt: signed.created_at,
+    points: 0,
+    replies: [],
+    replyNodes: [],
+    item: id,
+    category: getCategoryKey(),
+    authorWallet: input.walletAddress,
+  };
 }
 
 export async function voteComment(

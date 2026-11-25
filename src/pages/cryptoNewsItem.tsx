@@ -4,7 +4,7 @@ import { usePrivy, useSignMessage, useViewerSession, useWallets } from "../asset
 import HeaderMain from "./header";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
-import { postItemComment } from "../lib/commentProtocol/adapter";
+import { postItemComment, type LegacyComment } from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 import { hubBarBackground, type CategoryInstanceDef } from "../lib/categoryInstances";
 
@@ -19,9 +19,10 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
   const [idInput, setIdInput] = useState("");
   const [bodyInput, setBodyInput] = useState("");
   const [refreshSignal, setRefreshSignal] = useState(0);
+  const [optimisticComments, setOptimisticComments] = useState<LegacyComment[]>([]);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
-  const { authenticated, login, getAccessToken } = usePrivy();
+  const { ready, authenticated, login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
   const { wallets, ensureSolanaWallet } = useWallets();
@@ -31,6 +32,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
     localStorage.setItem("tnItemPathPrefix", pathPrefix);
     if (id) localStorage.setItem("selectedItem", id);
     setIdInput(`${id ?? ""}`);
+    setOptimisticComments([]);
   }, [id, pathPrefix, categoryKey]);
 
   const solanaWallet =
@@ -41,6 +43,10 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
   const handleSubmitComment = async () => {
     if (posting || !bodyInput.trim()) return;
     setPostError(null);
+    if (!ready) {
+      setPostError("Connecting wallet, try again in a second...");
+      return;
+    }
     if (!authenticated) {
       login();
       return;
@@ -60,11 +66,12 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
     setPosting(true);
     try {
       const token = await getAccessToken();
-      await postItemComment({
+      const created = await postItemComment({
         body: bodyInput,
         pathPrefix,
         itemId: id || idInput,
         walletAddress,
+        authorLabel: username,
         accessToken: token,
         signMessage: async (message, address) => {
           const { signature } = await signMessage(
@@ -76,6 +83,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
         signTransaction: solanaSignTransactionFromWallet(solanaWallet),
       });
       setBodyInput("");
+      setOptimisticComments((prev) => [created, ...prev]);
       setRefreshSignal((n) => n + 1);
     } catch (err) {
       setPostError(err instanceof Error ? err.message : "Failed to post comment.");
@@ -278,7 +286,10 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
                               <td style={{ paddingLeft: "40px" }}>
 
-                                <SelectedItemComments refreshSignal={refreshSignal} />
+                                <SelectedItemComments
+                                  refreshSignal={refreshSignal}
+                                  optimisticComments={optimisticComments}
+                                />
 
                               </td>
 

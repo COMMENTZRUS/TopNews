@@ -31,7 +31,10 @@ function countCommentTree(comment: LegacyComment): number {
   return comment.replies?.length ?? 0;
 }
 
-const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSignal = 0 }) => {
+const SelectedItemComments: React.FC<{
+  refreshSignal?: number;
+  optimisticComments?: LegacyComment[];
+}> = ({ refreshSignal = 0, optimisticComments = [] }) => {
   const { id: routeItemId } = useParams<{ id: string }>();
   const [comments, setComments] = useState<LegacyComment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
@@ -66,12 +69,20 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
   useEffect(() => {
     let cancelled = false;
     void loadComments().then((list) => {
-      if (!cancelled) setComments(list || []);
+      if (cancelled) return;
+      const fetched = list || [];
+      if (optimisticComments.length === 0) {
+        setComments(fetched);
+        return;
+      }
+      const fetchedIds = new Set(fetched.map((c) => c._id));
+      const pending = optimisticComments.filter((c) => c._id && !fetchedIds.has(c._id));
+      setComments([...pending, ...fetched]);
     });
     return () => {
       cancelled = true;
     };
-  }, [pageNumber, itemComments, refreshSignal, localRefresh, loadComments]);
+  }, [pageNumber, itemComments, refreshSignal, localRefresh, loadComments, optimisticComments]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds((prev) => {
