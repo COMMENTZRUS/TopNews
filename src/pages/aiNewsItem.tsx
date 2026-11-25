@@ -10,14 +10,15 @@ import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 const AINewsItem = () => {
   const { id } = useParams<{ id: string }>();
 
-  const { login, getAccessToken } = usePrivy();
+  const { authenticated, login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
-  const { wallets } = useWallets();
+  const { wallets, ensureSolanaWallet } = useWallets();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem("tnCommentCategory", "AI");
@@ -33,9 +34,19 @@ const AINewsItem = () => {
 
   const handleSubmitComment = async () => {
     if (posting || !bodyInput.trim()) return;
-    const username = await resolveUsername();
-    if (!username || !solanaWallet?.address) {
+    setPostError(null);
+    if (!authenticated) {
       login();
+      return;
+    }
+    const username = await resolveUsername();
+    if (!username) {
+      login();
+      return;
+    }
+    const walletAddress = solanaWallet?.address ?? (await ensureSolanaWallet());
+    if (!walletAddress) {
+      setPostError("Connect a Solana wallet to post comments.");
       return;
     }
     setPosting(true);
@@ -44,8 +55,8 @@ const AINewsItem = () => {
       await postItemComment({
         body: bodyInput,
         pathPrefix: "/ai",
-        itemId: idInput,
-        walletAddress: solanaWallet.address,
+        itemId: id || idInput,
+        walletAddress,
         accessToken: token,
         signMessage: async (message, address) => {
           const { signature } = await signMessage(
@@ -58,6 +69,8 @@ const AINewsItem = () => {
       });
       setBodyInput("");
       setRefreshSignal((n) => n + 1);
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : "Failed to post comment.");
     } finally {
       setPosting(false);
     }
@@ -158,6 +171,11 @@ const AINewsItem = () => {
                                 <button onClick={() => void handleSubmitComment()} disabled={posting}>
                                   {posting ? "Posting..." : "Add Comment"}
                                 </button>
+                                {postError ? (
+                                  <span style={{ marginLeft: 8, color: "#c00", fontSize: "11px" }}>
+                                    {postError}
+                                  </span>
+                                ) : null}
                               </td>
                             </tr>
                           </tbody>

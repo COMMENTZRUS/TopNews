@@ -40,6 +40,7 @@ export interface PrivyBridgeSnapshot {
   logout: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
+  ensureSolanaWallet: () => Promise<string | null>;
 }
 
 interface AuthBridgeContextValue {
@@ -51,6 +52,7 @@ interface AuthBridgeContextValue {
   logout: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
+  ensureSolanaWallet: () => Promise<string | null>;
   registerLoginComplete: (cb: () => void) => () => void;
   /** Shared cached TopNews username (deduplicates `/users/find/privy/:id` calls). */
   username: string | null;
@@ -119,6 +121,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     logout: () => Promise<void>;
     getAccessToken: () => Promise<string | null>;
     signMessage: SignMessageFn;
+    ensureSolanaWallet: () => Promise<string | null>;
   }>({
     login: () => {},
     logout: async () => {},
@@ -126,6 +129,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     signMessage: async () => {
       throw new Error("Wallet not connected");
     },
+    ensureSolanaWallet: async () => null,
   });
 
   const upvotedFetchPromiseRef = useRef<Promise<Set<string>> | null>(null);
@@ -139,6 +143,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       logout: snapshot.logout,
       getAccessToken: snapshot.getAccessToken,
       signMessage: snapshot.signMessage,
+      ensureSolanaWallet: snapshot.ensureSolanaWallet,
     };
     setReady(snapshot.ready);
     setAuthenticated(snapshot.authenticated);
@@ -211,6 +216,11 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const signMessage: SignMessageFn = useCallback(async (input, options) => {
     return actionsRef.current.signMessage(input, options);
   }, []);
+
+  const ensureSolanaWallet = useCallback(async (): Promise<string | null> => {
+    if (!privyEnabled || !ready) return null;
+    return actionsRef.current.ensureSolanaWallet();
+  }, [privyEnabled, ready]);
 
   const registerLoginComplete = useCallback((cb: () => void) => {
     loginCompleteCallbacksRef.current.add(cb);
@@ -346,6 +356,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       logout,
       getAccessToken,
       signMessage,
+      ensureSolanaWallet,
       registerLoginComplete,
       username,
       usernameLoading,
@@ -365,6 +376,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       logout,
       getAccessToken,
       signMessage,
+      ensureSolanaWallet,
       registerLoginComplete,
       username,
       usernameLoading,
@@ -409,8 +421,8 @@ export function usePrivy() {
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `useWallets()`. */
 export function useWallets() {
-  const { wallets } = useAuthBridge();
-  return { wallets };
+  const { wallets, ensureSolanaWallet } = useAuthBridge();
+  return { wallets, ensureSolanaWallet };
 }
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `useSignMessage()`. */

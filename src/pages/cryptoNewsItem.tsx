@@ -20,10 +20,11 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
   const [bodyInput, setBodyInput] = useState("");
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [posting, setPosting] = useState(false);
-  const { login, getAccessToken } = usePrivy();
+  const [postError, setPostError] = useState<string | null>(null);
+  const { authenticated, login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
-  const { wallets } = useWallets();
+  const { wallets, ensureSolanaWallet } = useWallets();
 
   useEffect(() => {
     localStorage.setItem("tnCommentCategory", categoryKey);
@@ -39,9 +40,20 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
 
   const handleSubmitComment = async () => {
     if (posting || !bodyInput.trim()) return;
-    const username = await resolveUsername();
-    if (!username || !solanaWallet?.address) {
+    setPostError(null);
+    if (!authenticated) {
       login();
+      return;
+    }
+    const username = await resolveUsername();
+    if (!username) {
+      login();
+      return;
+    }
+
+    const walletAddress = solanaWallet?.address ?? (await ensureSolanaWallet());
+    if (!walletAddress) {
+      setPostError("Connect a Solana wallet to post comments.");
       return;
     }
 
@@ -51,8 +63,8 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
       await postItemComment({
         body: bodyInput,
         pathPrefix,
-        itemId: idInput,
-        walletAddress: solanaWallet.address,
+        itemId: id || idInput,
+        walletAddress,
         accessToken: token,
         signMessage: async (message, address) => {
           const { signature } = await signMessage(
@@ -65,6 +77,8 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
       });
       setBodyInput("");
       setRefreshSignal((n) => n + 1);
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : "Failed to post comment.");
     } finally {
       setPosting(false);
     }
@@ -238,6 +252,11 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
                                 <button onClick={() => void handleSubmitComment()} disabled={posting}>
                                   {posting ? "Posting..." : "Add Comment"}
                                 </button>
+                                {postError ? (
+                                  <span style={{ marginLeft: 8, color: "#c00", fontSize: "11px" }}>
+                                    {postError}
+                                  </span>
+                                ) : null}
 
                               </td>
 

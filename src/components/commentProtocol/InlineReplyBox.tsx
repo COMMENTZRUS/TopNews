@@ -26,10 +26,10 @@ export function InlineReplyBox({
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { login, getAccessToken } = usePrivy();
+  const { authenticated, login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
-  const { wallets } = useWallets();
+  const { wallets, ensureSolanaWallet } = useWallets();
 
   const solanaWallet =
     wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
@@ -41,9 +41,18 @@ export function InlineReplyBox({
     if (!trimmed || submitting) return;
     setError(null);
 
-    const username = await resolveUsername();
-    if (!username || !solanaWallet?.address) {
+    if (!authenticated) {
       login();
+      return;
+    }
+    const username = await resolveUsername();
+    if (!username) {
+      login();
+      return;
+    }
+    const walletAddress = solanaWallet?.address ?? (await ensureSolanaWallet());
+    if (!walletAddress) {
+      setError("Connect a Solana wallet to post replies.");
       return;
     }
 
@@ -55,7 +64,7 @@ export function InlineReplyBox({
         pathPrefix,
         itemId,
         parentId,
-        walletAddress: solanaWallet.address,
+        walletAddress,
         accessToken: token,
         signMessage: async (message, address) => {
           const { signature } = await signMessage(
