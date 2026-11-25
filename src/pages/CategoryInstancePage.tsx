@@ -50,6 +50,9 @@ export default function CategoryInstancePage() {
   const [fetchingTitle, setFetchingTitle] = useState(false);
   const [urlMetaNotice, setUrlMetaNotice] = useState<string | null>(null);
   const [duplicateItem, setDuplicateItem] = useState<DuplicateItemHit | null>(null);
+  const [showBountyForm, setShowBountyForm] = useState(false);
+  const [bountyAmountDraft, setBountyAmountDraft] = useState("");
+  const [bountyMintDraft, setBountyMintDraft] = useState<"SOL" | "USDC">("SOL");
   const [submitting, setSubmitting] = useState(false);
 
   const inspectSubmitUrl = async (rawUrl: string, shouldFetchTitle: boolean) => {
@@ -147,6 +150,17 @@ export default function CategoryInstancePage() {
       return;
     }
 
+    const parsedBounty =
+      showBountyForm && bountyAmountDraft.trim() ? Number(bountyAmountDraft.trim()) : 0;
+    if (
+      showBountyForm &&
+      bountyAmountDraft.trim() &&
+      (!Number.isFinite(parsedBounty) || parsedBounty <= 0)
+    ) {
+      alert("Bounty amount must be a positive number.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const token = await getAccessToken();
@@ -154,19 +168,24 @@ export default function CategoryInstancePage() {
         login();
         return;
       }
+      const payload: Record<string, unknown> = {
+        title: submitTitle,
+        emoji: submitEmoji,
+        url: submitUrl,
+        text: submitText,
+        category: categoryKey,
+      };
+      if (parsedBounty > 0) {
+        payload.bountyAmount = parsedBounty;
+        payload.bountyMint = bountyMintDraft;
+      }
       const response = await fetch(`${getApiBase()}/items`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          title: submitTitle,
-          emoji: submitEmoji,
-          url: submitUrl,
-          text: submitText,
-          category: categoryKey,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
@@ -189,6 +208,8 @@ export default function CategoryInstancePage() {
       setSubmitUrlDraft("");
       setDuplicateItem(null);
       setUrlMetaNotice(null);
+      setShowBountyForm(false);
+      setBountyAmountDraft("");
       navigate(pathPrefix);
     } finally {
       setSubmitting(false);
@@ -309,12 +330,69 @@ export default function CategoryInstancePage() {
                         <textarea name="text" rows={4} cols={49} id="body" />
                       </td>
                     </tr>
+                    {showBountyForm ? (
+                      <tr>
+                        <td>bounty</td>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={bountyAmountDraft}
+                              onChange={(e) => setBountyAmountDraft(e.currentTarget.value)}
+                              placeholder="amount"
+                              style={{ width: "96px" }}
+                              aria-label="Optional bounty amount"
+                            />
+                            <select
+                              value={bountyMintDraft}
+                              onChange={(e) =>
+                                setBountyMintDraft(e.currentTarget.value === "USDC" ? "USDC" : "SOL")
+                              }
+                              aria-label="Bounty token"
+                            >
+                              <option value="SOL">SOL</option>
+                              <option value="USDC">USDC</option>
+                            </select>
+                            <span style={{ fontSize: "10px", color: "#828282" }}>
+                              optional Solana reward
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
                     <tr>
                       <td />
                       <td>
-                        <button type="submit" disabled={submitting}>
-                          {submitting ? "Submitting..." : "Submit"}
-                        </button>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                          <button type="submit" disabled={submitting}>
+                            {submitting ? "Submitting..." : "Submit"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowBountyForm((open) => {
+                                if (open) setBountyAmountDraft("");
+                                return !open;
+                              });
+                            }}
+                            title={showBountyForm ? "Hide bounty option" : "Add optional Solana bounty"}
+                            aria-label="Toggle optional Solana bounty"
+                            aria-expanded={showBountyForm}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: "0 2px",
+                              fontSize: "15px",
+                              lineHeight: 1,
+                              cursor: "pointer",
+                              opacity: showBountyForm ? 1 : 0.75,
+                            }}
+                          >
+                            💰
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   </tbody>
