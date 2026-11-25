@@ -460,14 +460,10 @@ export function TopNewsMenuShell({
   hub = "main",
 }: ShellProps) {
   const logoSlotStyle =
-    variant === "image"
-      ? hub === "denizen"
-        ? hubLogoSlotDenizenStyle
-        : hubLogoSlotImageStyle
-      : hubLogoSlotMainStyle;
+    variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
   /** Denizen / Degen hub menus: slightly smaller than main `36px` classic scale. */
   const hubBodyFontSize = hub === "main" ? "36px" : "33px";
-  const navMarginTop = variant === "image" && hub === "denizen" ? "0px" : "4px";
+  const navMarginTop = "4px";
 
   return (
     <div

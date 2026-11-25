@@ -16,7 +16,6 @@ export function DenizenCategoryBanner() {
           zoom={1.48}
           yOffset={0}
           growToFillSlot={false}
-          cropBottomPercent={9}
         />
       </div>
     </div>
