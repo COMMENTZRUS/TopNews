@@ -77,6 +77,8 @@ export type LegacyComment = {
   authorReputation?: number;
   /** TopNews Reputation Wallet balance in USDC ($1 = +1 vote in comment ranking). */
   reputationUsdc?: number;
+  /** True when the author has verified Original Sixty Nine NFT ownership. */
+  og69Verified?: boolean;
   authorWallet?: string;
   categoryTag?: string | null;
   hasActiveStake?: boolean;

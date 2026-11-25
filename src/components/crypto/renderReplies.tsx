@@ -13,6 +13,7 @@ import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
+import { Og69Badge } from "../Og69Badge";
 import {
   AwardBountyButton,
   WinningAnswerBadge,
@@ -35,6 +36,7 @@ interface Reply {
   humanityTier?: number;
   onChainBatchId?: string | null;
   authorWallet?: string;
+  og69Verified?: boolean;
   isLegacy?: boolean;
 }
 
@@ -55,6 +57,7 @@ function toReply(c: LegacyComment): Reply {
     humanityTier: c.humanityTier,
     onChainBatchId: c.onChainBatchId,
     authorWallet: c.authorWallet,
+    og69Verified: c.og69Verified,
     isLegacy: c.isLegacy,
   };
 }
@@ -253,6 +256,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                     >
                       {reply.author || ""}
                     </Link>
+                    <Og69Badge verified={reply.og69Verified} />
                   </span>{" "}
                   <span
                     className="age"

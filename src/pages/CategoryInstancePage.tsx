@@ -539,6 +539,41 @@ export default function CategoryInstancePage() {
                   </tbody>
                 </table>
                 <br />
+                <center style={{ fontSize: "11px", color: "#828282", marginBottom: "10px" }}>
+                  <Link to="/top" style={{ color: "#828282" }}>
+                    Top Today
+                  </Link>
+                  {" | "}
+                  <Link to="/leaders" style={{ color: "#828282" }}>
+                    Leaders
+                  </Link>
+                  {" | "}
+                  <Link to="/messages" style={{ color: "#828282" }}>
+                    Messages
+                  </Link>
+                  {" | "}
+                  <Link to="/search" style={{ color: "#828282" }}>
+                    Search
+                  </Link>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const input = e.currentTarget.elements.namedItem("q") as HTMLInputElement | null;
+                      const q = input?.value.trim() || "";
+                      if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
+                    }}
+                    style={{ marginTop: "6px" }}
+                  >
+                    <span style={{ marginRight: "6px" }}>Search:</span>
+                    <input
+                      type="search"
+                      name="q"
+                      size={18}
+                      style={{ fontSize: "11px", padding: "2px 4px" }}
+                      aria-label="Search TopNews"
+                    />
+                  </form>
+                </center>
                 <center
                   style={{
                     fontSize: "8px",

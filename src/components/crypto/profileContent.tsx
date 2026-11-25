@@ -12,6 +12,11 @@ interface User {
   email?: string;
   about?: string;
   createdAt: string;
+  og69Verified?: boolean;
+  dmMode?: string;
+  dmMinReputationUsdc?: number;
+  dmPriceUsdc?: number;
+  emailNotifications?: boolean;
   submissions: string[];
   comments: string[];
   upvotedSubmissions: string[];
@@ -26,6 +31,11 @@ const IndexCurrentUser: React.FC = () => {
   const [emailInput, setEmailInput] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [aboutInput, setAboutInput] = useState("");
+  const [dmMode, setDmMode] = useState<"open" | "reputation" | "paid">("open");
+  const [dmMinRep, setDmMinRep] = useState("10");
+  const [dmPrice, setDmPrice] = useState("5");
+  const [emailNotifications, setEmailNotifications] = useState(true);
+  const [dmSavedMsg, setDmSavedMsg] = useState<string | null>(null);
   const [jobDetails, setJobDetails] = useState({
     title: "",
     url: "",
@@ -47,7 +57,21 @@ const IndexCurrentUser: React.FC = () => {
         });
         if (!response.ok) throw new Error(`Error: ${response.status}`);
         const data = (await response.json()) as User;
-        if (!controller.signal.aborted) setUser(data);
+        if (!controller.signal.aborted) {
+          setUser(data);
+          if (data.dmMode === "reputation" || data.dmMode === "paid" || data.dmMode === "open") {
+            setDmMode(data.dmMode);
+          }
+          if (typeof data.dmMinReputationUsdc === "number") {
+            setDmMinRep(String(data.dmMinReputationUsdc));
+          }
+          if (typeof data.dmPriceUsdc === "number") {
+            setDmPrice(String(data.dmPriceUsdc));
+          }
+          if (typeof data.emailNotifications === "boolean") {
+            setEmailNotifications(data.emailNotifications);
+          }
+        }
       } catch (error) {
         if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
@@ -132,6 +156,32 @@ const IndexCurrentUser: React.FC = () => {
     }
   };
 
+  const saveDmSettings = async () => {
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
+    setDmSavedMsg(null);
+    const res = await fetch(`${getApiBase()}/messages/settings`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        dmMode,
+        dmMinReputationUsdc: Number(dmMinRep) || 0,
+        dmPriceUsdc: Number(dmPrice) || 0,
+        emailNotifications,
+      }),
+    });
+    if (res.ok) {
+      setDmSavedMsg("Saved");
+      setTimeout(() => setDmSavedMsg(null), 2000);
+    }
+  };
+
   if (!user) return <div>Loading...</div>;
 
   return (
@@ -141,6 +191,90 @@ const IndexCurrentUser: React.FC = () => {
         <p>Created: {new Date(user.createdAt).toLocaleDateString()}</p>
       </div>
       <UsdcWalletsPanel />
+      <div
+        style={{
+          margin: "12px 0 16px",
+          padding: "12px",
+          backgroundColor: "#fff",
+          border: "1px solid #d9d9d9",
+          borderRadius: "6px",
+          fontSize: "12px",
+          fontFamily: "Verdana, Geneva, sans-serif",
+        }}
+      >
+        <div style={{ fontWeight: 700, marginBottom: "8px" }}>
+          DM Inbox &amp; Email Alerts
+          {dmSavedMsg ? (
+            <span style={{ marginLeft: "8px", color: "#0d7a4f", fontWeight: 400, fontSize: "11px" }}>
+              ({dmSavedMsg})
+            </span>
+          ) : null}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "11px" }}>
+          <label style={{ cursor: "pointer" }}>
+            <input
+              type="radio"
+              name="dmMode"
+              checked={dmMode === "open"}
+              onChange={() => setDmMode("open")}
+            />{" "}
+            Open inbox (anyone can DM me for free)
+          </label>
+          <label style={{ cursor: "pointer" }}>
+            <input
+              type="radio"
+              name="dmMode"
+              checked={dmMode === "reputation"}
+              onChange={() => setDmMode("reputation")}
+            />{" "}
+            Reputation-gated: require at least ${" "}
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={dmMinRep}
+              onChange={(e) => setDmMinRep(e.target.value)}
+              style={{ width: "64px", fontSize: "11px" }}
+            />{" "}
+            USDC in sender&apos;s Reputation Wallet
+          </label>
+          <label style={{ cursor: "pointer" }}>
+            <input
+              type="radio"
+              name="dmMode"
+              checked={dmMode === "paid"}
+              onChange={() => setDmMode("paid")}
+            />{" "}
+            Paid DM: charge ${" "}
+            <input
+              type="number"
+              min="0"
+              step="0.5"
+              value={dmPrice}
+              onChange={(e) => setDmPrice(e.target.value)}
+              style={{ width: "64px", fontSize: "11px" }}
+            />{" "}
+            USDC from sender&apos;s Tip Jar (sent to your chosen tip wallet)
+          </label>
+          <label style={{ cursor: "pointer", marginTop: "6px" }}>
+            <input
+              type="checkbox"
+              checked={emailNotifications}
+              onChange={(e) => setEmailNotifications(e.target.checked)}
+            />{" "}
+            Email me for new DMs, USDC tips, and bounty awards
+          </label>
+          <div style={{ marginTop: "6px" }}>
+            <button
+              type="button"
+              onClick={() => void saveDmSettings()}
+              style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+            >
+              Save DM &amp; Alert Settings
+            </button>
+          </div>
+        </div>
+      </div>
       <div>
         <p>About:</p>
         <p>{user.about ? user.about : ""}</p>

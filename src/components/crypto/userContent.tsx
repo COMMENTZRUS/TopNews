@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { getApiBase } from "../../lib/apiBase";
 import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
+import { Og69Badge } from "../Og69Badge";
 
 interface User {
   id?: string;
@@ -12,6 +13,10 @@ interface User {
   createdAt: string;
   points?: number;
   reputationUsdc?: number;
+  og69Verified?: boolean;
+  dmMode?: string;
+  dmMinReputationUsdc?: number;
+  dmPriceUsdc?: number;
   submissions?: string[];
   comments?: string[];
 }
@@ -102,7 +107,10 @@ const IndexSelectedUser: React.FC = () => {
         <tbody>
           <tr>
             <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>user:</td>
-            <td>{user.username}</td>
+            <td>
+              {user.username}
+              <Og69Badge verified={user.og69Verified} />
+            </td>
           </tr>
           <tr>
             <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>created:</td>
@@ -143,6 +151,23 @@ const IndexSelectedUser: React.FC = () => {
                 >
                   comments ({commentCount})
                 </a>
+              </div>
+              <div style={{ marginTop: "4px" }}>
+                <Link
+                  to={`/messages/${encodeURIComponent(user.username)}`}
+                  style={{ textDecoration: "underline", color: "#000" }}
+                >
+                  send message
+                </Link>
+                {user.dmMode === "paid" && (user.dmPriceUsdc ?? 0) > 0 ? (
+                  <span style={{ fontSize: "10px", color: "#828282", marginLeft: "6px" }}>
+                    (${(user.dmPriceUsdc ?? 0).toFixed(2)} USDC)
+                  </span>
+                ) : user.dmMode === "reputation" && (user.dmMinReputationUsdc ?? 0) > 0 ? (
+                  <span style={{ fontSize: "10px", color: "#828282", marginLeft: "6px" }}>
+                    (min ${(user.dmMinReputationUsdc ?? 0).toFixed(2)} rep)
+                  </span>
+                ) : null}
               </div>
             </td>
           </tr>

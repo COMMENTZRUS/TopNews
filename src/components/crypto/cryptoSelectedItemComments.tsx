@@ -18,6 +18,7 @@ import {
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
 import { ThreadIntelligenceBar } from "../commentProtocol/ThreadIntelligenceBar";
 import { WorldIdVerifyLink } from "../commentProtocol/WorldIdVerifyLink";
+import { Og69Badge } from "../Og69Badge";
 import { timeSince } from "../../lib/safeUrl";
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 
@@ -209,7 +210,8 @@ const SelectedItemComments: React.FC<{
                     }}
                   >
                     {comment.author}
-                  </Link>{" "}
+                  </Link>
+                  <Og69Badge verified={comment.og69Verified} />{" "}
                   <span
                     className="age"
                     title={comment.createdAt}

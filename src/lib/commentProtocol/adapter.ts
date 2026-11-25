@@ -136,15 +136,17 @@ function collectAuthors(nodes: LegacyComment[], out: Set<string>): void {
   }
 }
 
-async function fetchReputationMap(usernames: string[]): Promise<Record<string, number>> {
+type AuthorBadgeInfo = { reputationUsdc: number; og69Verified: boolean };
+
+async function fetchAuthorBadges(usernames: string[]): Promise<Record<string, AuthorBadgeInfo>> {
   const clean = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean))).slice(0, 100);
   if (clean.length === 0) return {};
   try {
     const res = await fetch(
-      `${getApiBase()}/wallets/reputation-map?usernames=${encodeURIComponent(clean.join(","))}`,
+      `${getApiBase()}/wallets/author-badges?usernames=${encodeURIComponent(clean.join(","))}`,
     );
     if (!res.ok) return {};
-    const data = (await res.json()) as Record<string, number> | null;
+    const data = (await res.json()) as Record<string, AuthorBadgeInfo> | null;
     return data && typeof data === "object" ? data : {};
   } catch {
     return {};
@@ -153,17 +155,20 @@ async function fetchReputationMap(usernames: string[]): Promise<Record<string, n
 
 function applyReputationAndSort(
   nodes: LegacyComment[],
-  repMap: Record<string, number>,
+  badgeMap: Record<string, AuthorBadgeInfo>,
   sortByReputation: boolean,
 ): LegacyComment[] {
   const mapped = nodes.map((c) => {
-    const rep = Number(repMap[c.author] ?? 0);
+    const info = badgeMap[c.author];
+    const rep = Number(info?.reputationUsdc ?? 0);
+    const og69Verified = Boolean(info?.og69Verified);
     const nextReplies = Array.isArray(c.replyNodes)
-      ? applyReputationAndSort(c.replyNodes, repMap, sortByReputation)
+      ? applyReputationAndSort(c.replyNodes, badgeMap, sortByReputation)
       : c.replyNodes;
     return {
       ...c,
       reputationUsdc: rep,
+      og69Verified,
       ...(nextReplies ? { replyNodes: nextReplies } : {}),
     };
   });
@@ -236,8 +241,8 @@ export async function fetchItemThreadComments(
 
   const authors = new Set<string>();
   collectAuthors(merged, authors);
-  const repMap = await fetchReputationMap(Array.from(authors));
-  return applyReputationAndSort(merged, repMap, threadOpts.sort === "reputation");
+  const badgeMap = await fetchAuthorBadges(Array.from(authors));
+  return applyReputationAndSort(merged, badgeMap, threadOpts.sort === "reputation");
 }
 
 export async function fetchReplyComments(parentId: string): Promise<LegacyComment[]> {

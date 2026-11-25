@@ -63,6 +63,12 @@ const CryptoUserComments = lazy(() => import("./pages/cryptoUserComments"));
 const CryptoUserVotes = lazy(() => import("./pages/cryptoUserVotes"));
 const CryptoProfileJobs = lazy(() => import("./pages/cryptoProfileJobs"));
 const AINewsItem = lazy(() => import("./pages/aiNewsItem"));
+const MessagesPage = lazy(() => import("./pages/MessagesPage"));
+const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
+const LeaderboardPage = lazy(() => import("./pages/LeaderboardPage"));
+const TopAcrossHubsPage = lazy(() => import("./pages/TopAcrossHubsPage"));
+const SearchPage = lazy(() => import("./pages/SearchPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
 
 function App() {
   return (
@@ -121,6 +127,13 @@ function App() {
 
         <Route path="/profile" element={<CryptoProfile />} />
         <Route path="/crypto-profile-jobs" element={<CryptoProfileJobs />} />
+        <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/messages/:username" element={<MessagesPage />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/leaders" element={<LeaderboardPage />} />
+        <Route path="/top" element={<TopAcrossHubsPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/admin" element={<AdminPage />} />
 
         {CATEGORY_INSTANCES.map((inst) => (
           <Route
