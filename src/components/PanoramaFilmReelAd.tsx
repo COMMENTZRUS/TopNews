@@ -88,7 +88,7 @@ function SideImageAd({
       <img
         src={src}
         alt={alt}
-        loading="lazy"
+        loading="eager"
         decoding="async"
         style={{ width: "100%", height: "100%", objectFit: "cover" }}
       />
@@ -104,23 +104,40 @@ const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px
 type FilmSlot = { href: string; src: string; alt: string };
 
 const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
-  const trackRef = useRef<HTMLDivElement | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
 
-  const scrollToSlide = useCallback((index: number) => {
-    const track = trackRef.current;
-    if (!track) return;
-    const clamped = ((index % slots.length) + slots.length) % slots.length;
-    setActiveSlide(clamped);
-    track.scrollTo({ left: clamped * track.clientWidth, behavior: "smooth" });
-  }, [slots.length]);
+  const goToSlide = useCallback(
+    (index: number) => {
+      const clamped = ((index % slots.length) + slots.length) % slots.length;
+      setActiveSlide(clamped);
+    },
+    [slots.length],
+  );
 
-  const handleTrackScroll = useCallback(() => {
-    const track = trackRef.current;
-    if (!track || track.clientWidth <= 0) return;
-    const idx = Math.round(track.scrollLeft / track.clientWidth);
-    setActiveSlide((prev) => (prev === idx ? prev : Math.max(0, Math.min(slots.length - 1, idx))));
-  }, [slots.length]);
+  const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    if (!t) return;
+    touchStartX.current = t.clientX;
+    touchStartY.current = t.clientY;
+  }, []);
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (touchStartX.current === null || touchStartY.current === null) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - touchStartX.current;
+      const dy = t.clientY - touchStartY.current;
+      touchStartX.current = null;
+      touchStartY.current = null;
+      if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy)) {
+        goToSlide(activeSlide + (dx < 0 ? 1 : -1));
+      }
+    },
+    [activeSlide, goToSlide],
+  );
 
   return (
     <div
@@ -180,37 +197,42 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
         />
       </div>
 
-      {/* Desktop: 4-across film strip. Mobile (<=640px): single-image-per-slide 4-slide swipeable carousel. */}
+      {/* Desktop: 4-across film strip. Mobile (<=640px): GPU translate3d 4-slide swipeable carousel. */}
       <div
-        ref={trackRef}
-        className="panorama-film-track"
-        onScroll={handleTrackScroll}
-        style={{
-          position: "relative",
-          zIndex: 1,
-          display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gap: "18px",
-          minWidth: 0,
-          pointerEvents: "none",
-        }}
+        className="panorama-film-viewport"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
       >
-        {slots.map((slot, i) => (
-          <div key={`${i}-${slot.src}`} className="panorama-film-slide">
-            <SideImageAd
-              href={slot.href}
-              src={slot.src}
-              alt={slot.alt}
-            />
-          </div>
-        ))}
+        <div
+          className="panorama-film-track"
+          style={{
+            position: "relative",
+            zIndex: 1,
+            display: "grid",
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            gap: "18px",
+            minWidth: 0,
+            pointerEvents: "none",
+            transform: `translate3d(-${activeSlide * 100}%, 0, 0)`,
+          }}
+        >
+          {slots.map((slot, i) => (
+            <div key={`${i}-${slot.src}`} className="panorama-film-slide">
+              <SideImageAd
+                href={slot.href}
+                src={slot.src}
+                alt={slot.alt}
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       <button
         type="button"
         className="panorama-carousel-btn panorama-carousel-btn--prev"
         aria-label="Previous ad slide"
-        onClick={() => scrollToSlide(activeSlide - 1)}
+        onClick={() => goToSlide(activeSlide - 1)}
       >
         ‹
       </button>
@@ -218,7 +240,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
         type="button"
         className="panorama-carousel-btn panorama-carousel-btn--next"
         aria-label="Next ad slide"
-        onClick={() => scrollToSlide(activeSlide + 1)}
+        onClick={() => goToSlide(activeSlide + 1)}
       >
         ›
       </button>
@@ -234,7 +256,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
             }
             aria-label={`Slide ${i + 1} of ${slots.length}`}
             aria-pressed={i === activeSlide}
-            onClick={() => scrollToSlide(i)}
+            onClick={() => goToSlide(i)}
           />
         ))}
       </div>

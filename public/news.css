@@ -307,6 +307,19 @@ and (max-width : 750px) {
   display: none;
 }
 
+.panorama-film-viewport {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+@media only screen and (min-width: 641px) {
+  .panorama-film-track {
+    transform: none !important;
+  }
+}
+
 .panorama-film-slide {
   min-width: 0;
 }
@@ -519,7 +532,7 @@ and (max-width : 750px) {
     box-sizing: border-box;
   }
 
-  /* Panorama mobile 4-slide single-image carousel */
+  /* Panorama mobile 4-slide single-image GPU carousel */
   .panorama-film-sizer {
     height: 184px !important;
     min-height: 184px !important;
@@ -532,28 +545,28 @@ and (max-width : 750px) {
     pointer-events: auto !important;
   }
 
+  .panorama-film-viewport {
+    overflow: hidden;
+    width: 100%;
+    height: 148px;
+    touch-action: pan-y;
+    pointer-events: auto !important;
+  }
+
   .panorama-film-track {
     display: flex !important;
     flex-direction: row !important;
     gap: 0 !important;
-    overflow-x: auto !important;
-    scroll-snap-type: x mandatory !important;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    pointer-events: auto !important;
     width: 100%;
     height: 148px;
-  }
-
-  .panorama-film-track::-webkit-scrollbar {
-    display: none;
+    pointer-events: auto !important;
+    will-change: transform;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .panorama-film-slide {
     flex: 0 0 100% !important;
     width: 100% !important;
-    scroll-snap-align: center !important;
-    scroll-snap-stop: always;
     box-sizing: border-box;
     padding: 0 2px;
   }
