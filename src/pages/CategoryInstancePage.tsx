@@ -398,7 +398,7 @@ export default function CategoryInstancePage() {
         </tbody>
       </table>
     ) : view === "new" ? (
-      <table cellPadding="0" cellSpacing="0">
+      <table cellPadding="0" cellSpacing="0" width="100%">
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
@@ -408,7 +408,7 @@ export default function CategoryInstancePage() {
         </tbody>
       </table>
     ) : view === "ask" ? (
-      <table cellPadding="0" cellSpacing="0">
+      <table cellPadding="0" cellSpacing="0" width="100%">
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
@@ -418,7 +418,7 @@ export default function CategoryInstancePage() {
         </tbody>
       </table>
     ) : view === "show" ? (
-      <table cellPadding="0" cellSpacing="0">
+      <table cellPadding="0" cellSpacing="0" width="100%">
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
@@ -428,7 +428,7 @@ export default function CategoryInstancePage() {
         </tbody>
       </table>
     ) : (
-      <table cellPadding="0" cellSpacing="0">
+      <table cellPadding="0" cellSpacing="0" width="100%">
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>

@@ -247,7 +247,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       {loading && items.length === 0 ? (
         <div style={{ padding: "12px 16px", fontSize: "12px", color: "#666" }}>Loading stories...</div>
       ) : null}
-      <table id="container">
+      <table id="container" style={{ width: "100%" }}>
         <tbody>
           {items.map((item, index) => {
             const rowId = String(item._id ?? item.id ?? index);
