@@ -8,26 +8,24 @@ const hubLogoSlotBase: CSSProperties = {
   justifyContent: "center",
   gap: "8px",
   margin: "0 auto 8px",
-  width: "30vw",
-  minWidth: "350px",
-  maxWidth: "1000px",
+  width: "min(90vw, 460px)",
+  minWidth: 0,
+  maxWidth: "100%",
   boxSizing: "border-box",
 };
 
 /** Main hub: serif + arrows — do not clip. */
 export const hubLogoSlotMainStyle: CSSProperties = {
   ...hubLogoSlotBase,
-  minHeight: "248px",
+  minHeight: "clamp(150px, 28vw, 248px)",
 };
 
-/** Denizen / Degen: fixed band + clip so tall PNGs don’t show painted fake menus. */
+/** Denizen / Degen: fixed band + clip so logos align identically across hubs. */
 export const hubLogoSlotImageStyle: CSSProperties = {
   ...hubLogoSlotBase,
-  /** Avoid `justifyContent: center` from base — it leaves a tall empty band under the art before the nav. */
-  justifyContent: "flex-start",
-  alignItems: "stretch",
-  minHeight: "248px",
-  maxHeight: "248px",
+  justifyContent: "center",
+  alignItems: "center",
+  height: "clamp(150px, 34vw, 248px)",
   overflow: "hidden",
   position: "relative",
   zIndex: 1,
@@ -144,22 +142,23 @@ export function HubBrandedLogoImage({
         overflow: "hidden",
         display: "flex",
         justifyContent: "center",
-        alignItems: "flex-start",
+        alignItems: "center",
       }}
     >
       <img
         src={src}
         alt={alt}
         width={1000}
-        height={390}
+        height={667}
         loading="eager"
         fetchPriority="high"
         decoding="async"
         style={{
           width: `${100 * zoom}%`,
+          maxWidth: "100%",
           height: "100%",
-          objectFit: "cover",
-          objectPosition: "top center",
+          objectFit: "contain",
+          objectPosition: "center center",
           clipPath,
           display: "block",
           transform: `translateY(${yOffset}px)`,
@@ -205,42 +204,71 @@ function ClassicEmoji({ src, fallback, alt }: { src?: string; fallback: string; 
   );
 }
 
+type HubMenuItem = {
+  to: string;
+  label: string;
+  color: string;
+};
+
+const HUB_MENU_ITEMS: Record<HubRoute, HubMenuItem[]> = {
+  main: [
+    { to: "/crypto", label: "Crypto", color: "#053eff" },
+    { to: "/ai", label: "AI", color: "purple" },
+    { to: "/memecoins", label: "Memecoins", color: "green" },
+    { to: "/depin", label: "DePIN", color: "red" },
+    { to: "/nft", label: "NFT", color: "#d1d10a" },
+    { to: "/desci", label: "DeSci", color: "orange" },
+    { to: "/film", label: "Film", color: "#000000" },
+    { to: "/gaming", label: "Gaming", color: "green" },
+  ],
+  denizen: [
+    { to: "/denizen/good-books", label: "Books", color: "#053eff" },
+    { to: "/denizen/open-source-ai", label: "Open Source AI", color: "purple" },
+    { to: "/denizen/cool-hardware", label: "Cool Hardware", color: "green" },
+    { to: "/denizen/nature", label: "Nature", color: "#5d6d2a" },
+    { to: "/denizen/health-and-fitness", label: "Health & Fitness", color: "red" },
+    { to: "/denizen/ai-agriculture", label: "AI Agriculture", color: "orange" },
+    { to: "/denizen/online-courses", label: "Learning Tools", color: "brown" },
+    { to: "/denizen/travel-destinations", label: "Destinations", color: "#122ea8" },
+  ],
+  degen: [
+    { to: "/degen/dark-ai", label: "Dark AI", color: "#053eff" },
+    { to: "/degen/robotics", label: "Robotics", color: "orange" },
+    { to: "/degen/cyberhacks", label: "CyberHacks", color: "green" },
+    { to: "/degen/psychedelia", label: "Psychedelia", color: "#5d6d2a" },
+    { to: "/degen/gangsta-rap", label: "Gangsta Rap", color: "black" },
+    { to: "/degen/politics", label: "Politics", color: "purple" },
+    { to: "/degen/sportsbetting", label: "Sportsbetting", color: "red" },
+    { to: "/degen/degen", label: "DEGEN", color: "#122ea8" },
+  ],
+};
+
 /**
- * Same markup and inline styles as the historical main hub menu; wrapper supplies
- * `fontSize: 36px` so category `<a>` sizes match `/` exactly.
- * On `/denizen` and `/degen`, the matching flank uses 🙂 → `/` so the hub emoji isn’t redundant.
+ * Shared 3-column aligned menu grid across `/`, `/denizen`, and `/degen`.
+ * Desktop shows `[flank] [3-column aligned grid] [flank]`; mobile switches cleanly
+ * to a 2x4 centered grid with flank switchers neatly below so links never collide.
  */
 export function HubCategoryNavigation({
   hub = "main",
   navMarginTop = "4px",
 }: {
   hub?: HubRoute;
-  /** Space between hub logo block and this nav (Denizen uses a tighter stack). */
   navMarginTop?: string;
 }) {
   const leftIsHomeSmiley = hub === "denizen";
   const rightIsHomeSmiley = hub === "degen";
+  const items = HUB_MENU_ITEMS[hub];
 
   return (
     <nav
       aria-label="Categories"
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        width: "min(92vw, 820px)",
-        marginLeft: "auto",
-        marginRight: "auto",
-        marginTop: navMarginTop,
-        gap: "8px",
-        position: "relative",
-        zIndex: 4,
-      }}
+      className={`tn-hub-nav tn-hub-nav--${hub}`}
+      style={{ marginTop: navMarginTop }}
     >
       {leftIsHomeSmiley ? (
         <Link
           to="/"
+          className="tn-hub-flank tn-hub-flank--left"
           style={hubFlankLinkStyle(hub)}
           aria-label={CLASSIC_HOME_ARIA}
         >
@@ -250,6 +278,7 @@ export function HubCategoryNavigation({
       ) : (
         <Link
           to="/denizen"
+          className="tn-hub-flank tn-hub-flank--left"
           style={hubFlankLinkStyle(hub)}
           aria-label="Open Denizen hub"
         >
@@ -258,173 +287,25 @@ export function HubCategoryNavigation({
         </Link>
       )}
 
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          flex: "1 1 auto",
-          minWidth: 0,
-        }}
-      >
-        {hub === "denizen" ? (
-          <>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#053eff", margin: "5px" }} to="/denizen/good-books">
-                  <u>Books</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "purple", margin: "5px" }} to="/denizen/open-source-ai">
-                  <u>Open Source AI</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "green", margin: "5px" }} to="/denizen/cool-hardware">
-                  <u>Cool Hardware</u>
-                </Link>
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#5d6d2a", margin: "5px" }} to="/denizen/nature">
-                  <u>Nature</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "red", margin: "5px" }} to="/denizen/health-and-fitness">
-                  <u>{"Health & Fitness"}</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "orange", margin: "5px" }} to="/denizen/ai-agriculture">
-                  <u>AI Agriculture</u>
-                </Link>
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "brown", margin: "5px" }} to="/denizen/online-courses">
-                  <u>Learning Tools</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#122ea8", margin: "5px" }} to="/denizen/travel-destinations">
-                  <u>Destinations</u>
-                </Link>
-              </div>
-            </div>
-          </>
-        ) : hub === "degen" ? (
-          <>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#053eff", margin: "5px" }} to="/degen/dark-ai">
-                  <u>Dark AI</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "orange", margin: "5px" }} to="/degen/robotics">
-                  <u>Robotics</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "green", margin: "5px" }} to="/degen/cyberhacks">
-                  <u>CyberHacks</u>
-                </Link>
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#5d6d2a", margin: "5px" }} to="/degen/psychedelia">
-                  <u>Psychedelia</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "black", margin: "5px" }} to="/degen/gangsta-rap">
-                  <u>Gangsta Rap</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "purple", margin: "5px" }} to="/degen/politics">
-                  <u>Politics</u>
-                </Link>
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "row", justifyContent: "center" }}>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "red", margin: "5px" }} to="/degen/sportsbetting">
-                  <u>Sportsbetting</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px", marginLeft: "0px" }}>
-                <Link style={{ color: "#122ea8", margin: "5px" }} to="/degen/degen">
-                  <u>DEGEN</u>
-                </Link>
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, minmax(5.5rem, auto))",
-                justifyContent: "center",
-                justifyItems: "center",
-                margin: "0 auto",
-              }}
+      <div className="tn-hub-grid">
+        {items.map((item) => (
+          <div key={item.to} className="tn-hub-grid-cell">
+            <Link
+              className="tn-hub-link"
+              style={{ color: item.color }}
+              to={item.to}
             >
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "#053eff", margin: "5px" }} to="/crypto">
-                  <u>Crypto</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "purple", margin: "5px" }} to="/ai">
-                  <u>AI</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "green", margin: "5px" }} to="/memecoins">
-                  <u>Memecoins</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "red", margin: "5px" }} to="/depin">
-                  <u>DePIN</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "#d1d10a", margin: "5px" }} to="/nft">
-                  <u>NFT</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "orange", margin: "5px" }} to="/desci">
-                  <u>DeSci</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "#000000", margin: "5px" }} to="/film">
-                  <u>Film</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }}>
-                <Link style={{ color: "green", margin: "5px" }} to="/gaming">
-                  <u>Gaming</u>
-                </Link>
-              </div>
-              <div style={{ margin: "5px" }} aria-hidden="true" />
-            </div>
-          </>
-        )}
+              <u>{item.label}</u>
+            </Link>
+          </div>
+        ))}
+        <div className="tn-hub-grid-spacer" aria-hidden="true" />
       </div>
 
       {rightIsHomeSmiley ? (
         <Link
           to="/"
+          className="tn-hub-flank tn-hub-flank--right"
           style={hubFlankLinkStyle(hub)}
           aria-label={CLASSIC_HOME_ARIA}
         >
@@ -434,6 +315,7 @@ export function HubCategoryNavigation({
       ) : (
         <Link
           to="/degen"
+          className="tn-hub-flank tn-hub-flank--right"
           style={hubFlankLinkStyle(hub)}
           aria-label="Open Degen hub"
         >
@@ -461,41 +343,15 @@ export function TopNewsMenuShell({
 }: ShellProps) {
   const logoSlotStyle =
     variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
-  /** Denizen / Degen hub menus: slightly smaller than main `36px` classic scale. */
-  const hubBodyFontSize = hub === "main" ? "36px" : "33px";
   const navMarginTop = "4px";
 
   return (
-    <div
-      style={{
-        display: "table",
-        position: "absolute",
-        top: 0,
-        left: 0,
-        height: "100%",
-        width: "100%",
-      }}
-    >
-      <div
-        style={{
-          display: "table-cell",
-          verticalAlign: "middle",
-        }}
-      >
-        <div
-          style={{
-            fontSize: hubBodyFontSize,
-            marginLeft: "auto",
-            marginRight: "auto",
-            fontFamily: "auto",
-            maxWidth: "100%",
-          }}
-        >
-          <div aria-label="Top News logo" style={logoSlotStyle}>
-            {logo}
-          </div>
-          <HubCategoryNavigation hub={hub} navMarginTop={navMarginTop} />
+    <div className="tn-hub-shell">
+      <div className={`tn-hub-shell-inner tn-hub-shell-inner--${hub}`}>
+        <div aria-label="Top News logo" style={logoSlotStyle}>
+          {logo}
         </div>
+        <HubCategoryNavigation hub={hub} navMarginTop={navMarginTop} />
       </div>
     </div>
   );

@@ -194,6 +194,75 @@ and (max-width : 750px) {
 }
 
 
+/* Hub menu pages (/, /denizen, /degen): consistent 3-column alignment + responsive mobile layout */
+.tn-hub-shell {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 12px;
+  box-sizing: border-box;
+}
+
+.tn-hub-shell-inner {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  font-family: auto;
+  text-align: center;
+}
+
+.tn-hub-shell-inner--main {
+  font-size: clamp(26px, 3vw, 36px);
+}
+
+.tn-hub-shell-inner--denizen,
+.tn-hub-shell-inner--degen {
+  font-size: clamp(21px, 2.5vw, 32px);
+}
+
+.tn-hub-nav {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  width: min(94vw, 940px);
+  margin-left: auto;
+  margin-right: auto;
+  column-gap: clamp(8px, 1.8vw, 24px);
+  position: relative;
+  z-index: 4;
+  box-sizing: border-box;
+}
+
+.tn-hub-nav--main {
+  width: min(92vw, 820px);
+}
+
+.tn-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: center;
+  justify-items: center;
+  align-items: center;
+  column-gap: clamp(16px, 2.8vw, 34px);
+  row-gap: clamp(6px, 1.2vh, 12px);
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.tn-hub-grid-cell {
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.tn-hub-link {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 /* Mobile responsiveness polish */
 @media only screen and (max-width: 640px) {
   body {
@@ -201,9 +270,59 @@ and (max-width : 750px) {
     overflow-x: hidden;
   }
 
+  .tn-hub-shell-inner--main {
+    font-size: clamp(20px, 5.5vw, 26px);
+  }
+
+  .tn-hub-shell-inner--denizen,
+  .tn-hub-shell-inner--degen {
+    font-size: clamp(17px, 4.7vw, 22px);
+  }
+
+  .tn-hub-nav,
+  .tn-hub-nav--main {
+    width: 100%;
+    max-width: 420px;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+    row-gap: 16px;
+    column-gap: 0;
+  }
+
+  .tn-hub-grid {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    grid-template-columns: repeat(2, auto);
+    column-gap: clamp(18px, 6.5vw, 32px);
+    row-gap: 10px;
+    width: 100%;
+  }
+
+  .tn-hub-grid-spacer {
+    display: none;
+  }
+
+  .tn-hub-flank--left {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    padding-left: 16px !important;
+  }
+
+  .tn-hub-flank--right {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    padding-right: 16px !important;
+  }
+
   #hnmain {
     width: 100% !important;
     min-width: 0 !important;
+  }
+
+  .pagetop {
+    line-height: 1.45 !important;
   }
 
   table.fatitem,
