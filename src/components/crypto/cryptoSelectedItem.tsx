@@ -29,13 +29,18 @@ interface Item {
 
 const CryptoSelectedItem: React.FC = () => {
   const [item, setItem] = useState<Item | null>(null);
+  const [loading, setLoading] = useState(true);
   const { login, authenticated, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
   const { setItemComments, activeItemBounty, setActiveItemBounty } = usePopup();
   const { id } = useParams<{ id: string }>();
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     const controller = new AbortController();
     void (async () => {
       try {
@@ -68,6 +73,8 @@ const CryptoSelectedItem: React.FC = () => {
       } catch (error) {
         if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => {
@@ -166,6 +173,14 @@ const CryptoSelectedItem: React.FC = () => {
       ? activeItemBounty.bountyAwardedTx ?? null
       : item?.bountyAwardedTx ?? null;
   const isItemOwner = Boolean(username && item?.author && username === item.author);
+
+  if (loading && !item) {
+    return (
+      <div style={{ padding: "8px 16px", fontSize: "12px", color: "#666" }}>
+        Loading story...
+      </div>
+    );
+  }
 
   return (
     <div>

@@ -203,11 +203,12 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
                       <td>
 
                         <table className="fatitem" border={0}>
-
                           <tbody>
-
-                            <CryptoSelectedItem />
-
+                            <tr>
+                              <td>
+                                <CryptoSelectedItem />
+                              </td>
+                            </tr>
                             <tr>
 
                               <td>

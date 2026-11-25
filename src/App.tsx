@@ -1,7 +1,44 @@
-import { lazy, Suspense } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
 import { CATEGORY_INSTANCES, LEGACY_CATEGORY_REDIRECTS } from "./lib/categoryInstances";
+
+class RouteErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    if (/dynamically imported module|Failed to fetch|Loading chunk/i.test(msg)) {
+      const key = "tn_chunk_reload_at";
+      const last = Number(sessionStorage.getItem(key) || "0");
+      if (Date.now() - last > 15_000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 24, fontFamily: "Verdana, Geneva, sans-serif", fontSize: 13 }}>
+          <p>This page updated in the background.</p>
+          <button type="button" onClick={() => window.location.reload()}>
+            Reload page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const TopNewsNetwork = lazy(() => import("./pages/TopNewsNetwork"));
 const DenizenSection = lazy(() => import("./pages/DenizenSection"));
@@ -21,8 +58,9 @@ const AINewsItem = lazy(() => import("./pages/aiNewsItem"));
 
 function App() {
   return (
-    <Suspense fallback={<div style={{ padding: 16 }}>Loading...</div>}>
-      <Routes>
+    <RouteErrorBoundary>
+      <Suspense fallback={<div style={{ padding: 16 }}>Loading...</div>}>
+        <Routes>
         <Route path="/" element={<TopNewsNetwork />} />
         <Route path="/denizen" element={<DenizenSection />} />
         <Route path="/degen" element={<DegenSection />} />
@@ -106,8 +144,9 @@ function App() {
         ))}
 
         <Route path="*" element={<TopNewsNetwork />} />
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </RouteErrorBoundary>
   );
 }
 
