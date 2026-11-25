@@ -50,8 +50,6 @@ export default function CategoryInstancePage() {
   const [fetchingTitle, setFetchingTitle] = useState(false);
   const [urlMetaNotice, setUrlMetaNotice] = useState<string | null>(null);
   const [duplicateItem, setDuplicateItem] = useState<DuplicateItemHit | null>(null);
-  const [bountyAmountDraft, setBountyAmountDraft] = useState("");
-  const [bountyMintDraft, setBountyMintDraft] = useState<"SOL" | "USDC">("SOL");
   const [submitting, setSubmitting] = useState(false);
 
   const inspectSubmitUrl = async (rawUrl: string, shouldFetchTitle: boolean) => {
@@ -144,12 +142,6 @@ export default function CategoryInstancePage() {
       return;
     }
 
-    const parsedBounty = bountyAmountDraft.trim() ? Number(bountyAmountDraft.trim()) : 0;
-    if (bountyAmountDraft.trim() && (!Number.isFinite(parsedBounty) || parsedBounty <= 0)) {
-      alert("Bounty amount must be a positive number.");
-      return;
-    }
-
     setSubmitting(true);
     try {
       const token = await getAccessToken();
@@ -157,24 +149,19 @@ export default function CategoryInstancePage() {
         login();
         return;
       }
-      const payload: Record<string, unknown> = {
-        title: submitTitle,
-        emoji: submitEmoji,
-        url: submitUrl,
-        text: submitText,
-        category: categoryKey,
-      };
-      if (parsedBounty > 0) {
-        payload.bountyAmount = parsedBounty;
-        payload.bountyMint = bountyMintDraft;
-      }
       const response = await fetch(`${getApiBase()}/items`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          title: submitTitle,
+          emoji: submitEmoji,
+          url: submitUrl,
+          text: submitText,
+          category: categoryKey,
+        }),
       });
 
       if (!response.ok) {
@@ -197,7 +184,6 @@ export default function CategoryInstancePage() {
       setSubmitUrlDraft("");
       setDuplicateItem(null);
       setUrlMetaNotice(null);
-      setBountyAmountDraft("");
       navigate(pathPrefix);
     } finally {
       setSubmitting(false);
@@ -316,36 +302,6 @@ export default function CategoryInstancePage() {
                       <td>text</td>
                       <td>
                         <textarea name="text" rows={4} cols={49} id="body" />
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>bounty</td>
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={bountyAmountDraft}
-                            onChange={(e) => setBountyAmountDraft(e.currentTarget.value)}
-                            placeholder="optional"
-                            style={{ width: "96px" }}
-                            aria-label="Optional bounty amount"
-                          />
-                          <select
-                            value={bountyMintDraft}
-                            onChange={(e) =>
-                              setBountyMintDraft(e.currentTarget.value === "USDC" ? "USDC" : "SOL")
-                            }
-                            aria-label="Bounty token"
-                          >
-                            <option value="SOL">SOL</option>
-                            <option value="USDC">USDC</option>
-                          </select>
-                          <span style={{ fontSize: "10px", color: "#828282" }}>
-                            optional Solana reward for Ask posts
-                          </span>
-                        </div>
                       </td>
                     </tr>
                     <tr>
