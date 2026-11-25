@@ -11,6 +11,12 @@ import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
+import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
+import {
+  AwardBountyButton,
+  WinningAnswerBadge,
+  type ItemBountyInfo,
+} from "../commentProtocol/BountyBadge";
 
 interface Reply {
   _id: string;
@@ -19,6 +25,7 @@ interface Reply {
   points: number;
   reply: string;
   commentId: string;
+  item?: string;
   category?: string;
   replies?: string[];
   replyNodes?: LegacyComment[];
@@ -37,6 +44,7 @@ function toReply(c: LegacyComment): Reply {
     points: c.points,
     reply: c.comment,
     commentId: c._id,
+    item: c.item,
     category: c.category,
     replies: c.replies,
     replyNodes: c.replyNodes,
@@ -46,6 +54,16 @@ function toReply(c: LegacyComment): Reply {
     onChainBatchId: c.onChainBatchId,
     authorWallet: c.authorWallet,
   };
+}
+
+function countSubtreeReplies(reply: Reply): number {
+  if (reply.replyNodes?.length) {
+    return reply.replyNodes.reduce(
+      (sum, child) => sum + 1 + countSubtreeReplies(toReply(child)),
+      0,
+    );
+  }
+  return reply.replies?.length ?? 0;
 }
 
 const fetchReplies = async (replyIds: string[]): Promise<Reply[]> => {
@@ -62,23 +80,32 @@ const fetchReplies = async (replyIds: string[]): Promise<Reply[]> => {
 
 interface RenderRepliesProps {
   replies?: string[];
-  /** Pre-fetched nested replies from `fetchThread` — eliminates N+1 HTTP waterfall. */
   replyNodes?: LegacyComment[];
   pathPrefix?: string;
+  itemId?: string;
   depth?: number;
+  bounty?: ItemBountyInfo | null;
+  onReplyPosted?: () => void;
+  onBountyAwarded?: (winnerCommentId: string, txSignature: string) => void;
 }
 
 const RenderReplies: React.FC<RenderRepliesProps> = ({
   replies,
   replyNodes,
   pathPrefix,
+  itemId,
   depth = 0,
+  bounty,
+  onReplyPosted,
+  onBountyAwarded,
 }) => {
   const hasPreloaded = Array.isArray(replyNodes);
   const [nestedReplies, setNestedReplies] = useState<Reply[]>(() =>
     hasPreloaded ? replyNodes.map(toReply) : [],
   );
   const [loading, setLoading] = useState<boolean>(() => !hasPreloaded && Boolean(replies?.length));
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const { login, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
 
@@ -108,6 +135,15 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     };
   }, [replies, replyNodes]);
 
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const handleDeleteComment = async (id: string) => {
     setNestedReplies((prev) => prev.filter((r) => r._id !== id));
   };
@@ -119,7 +155,6 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
         login();
         return;
       }
-      // Optimistic point update
       setNestedReplies((prev) =>
         prev.map((r) =>
           r._id === id ? { ...r, points: r.points + (isUpvote ? 1 : -1) } : r,
@@ -141,36 +176,67 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     return null;
   }
 
+  const canAwardBounty =
+    Boolean(bounty) &&
+    !bounty?.bountyAwardedTx &&
+    Boolean(username) &&
+    bounty?.itemAuthor === username;
+
   return (
     <>
       {nestedReplies.map((reply) => {
         const replyPrefix =
           pathPrefix ?? pathPrefixForCategoryKey(reply.category ?? "Crypto");
+        const resolvedItemId = itemId || reply.item || localStorage.getItem("selectedItem") || "";
+        const isCollapsed = collapsedIds.has(reply._id);
+        const hiddenCount = 1 + countSubtreeReplies(reply);
+        const isWinner =
+          Boolean(bounty?.bountyAwardedTx) &&
+          bounty?.bountyWinnerCommentId === reply._id;
+
         return (
-          <div key={reply._id} className="athing" id={reply._id} style={{ marginLeft: `${marginLeft}px` }}>
+          <div
+            key={reply._id}
+            className="athing"
+            id={reply._id}
+            style={{
+              marginLeft: `${marginLeft}px`,
+              marginBottom: "8px",
+              ...(isWinner
+                ? {
+                    borderLeft: "3px solid #14b87a",
+                    paddingLeft: "8px",
+                    background: "#f2fdf8",
+                    borderRadius: "4px",
+                  }
+                : {}),
+            }}
+          >
             <div className="default">
-              <div style={{ marginBottom: "-10px" }}>
+              <div style={{ marginBottom: isCollapsed ? "2px" : "-10px" }}>
                 <span className="comhead">
-                  <span
-                    style={{
-                      fontSize: "10px",
-                      marginRight: "4px",
-                      marginLeft: "4px",
-                    }}
-                  >
-                    <img
-                      style={{ cursor: "pointer", marginRight: "8px" }}
-                      id={reply._id}
-                      onClick={() => void handleVoteComment(reply._id, true)}
-                      src="/tpp.png"
-                      height="18"
-                      width="18"
-                      loading="lazy"
-                      decoding="async"
-                      alt="Upvote"
-                      className="cnReplyUpVote"
-                    />
-                  </span>
+                  {!isCollapsed ? (
+                    <span
+                      style={{
+                        fontSize: "10px",
+                        marginRight: "4px",
+                        marginLeft: "4px",
+                      }}
+                    >
+                      <img
+                        style={{ cursor: "pointer", marginRight: "8px" }}
+                        id={reply._id}
+                        onClick={() => void handleVoteComment(reply._id, true)}
+                        src="/tpp.png"
+                        height="18"
+                        width="18"
+                        loading="lazy"
+                        decoding="async"
+                        alt="Upvote"
+                        className="cnReplyUpVote"
+                      />
+                    </span>
+                  ) : null}
                   <span className="cnUser" style={{ cursor: "pointer" }}>
                     <Link
                       to={`/user/${encodeURIComponent(reply.author || "")}`}
@@ -191,51 +257,108 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                   <span style={{ pointerEvents: "none", cursor: "default" }}>
                     | {reply.points} points
                   </span>{" "}
-                  <CommentTrustBadge
-                    commitmentStatus={reply.commitmentStatus}
-                    verifiedOnChain={reply.verifiedOnChain}
-                    humanityTier={reply.humanityTier}
-                    onChainBatchId={reply.onChainBatchId}
-                    authorWallet={reply.authorWallet}
-                    commentId={reply._id}
-                  />{" "}
-                  <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
-                  <ThreadModerationLink
-                    author={reply.author}
-                    viewerName={username}
-                    anchorId={`${reply._id}[`}
-                    onClick={() => void handleDeleteComment(reply._id)}
-                  />{" "}
+                  <button
+                    type="button"
+                    onClick={() => toggleCollapse(reply._id)}
+                    aria-label={isCollapsed ? "Expand reply thread" : "Collapse reply thread"}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#828282",
+                      cursor: "pointer",
+                      fontSize: "10px",
+                      padding: "0 3px",
+                      fontFamily: "monospace",
+                    }}
+                  >
+                    {isCollapsed ? `[+${hiddenCount} more]` : "[-]"}
+                  </button>{" "}
+                  {!isCollapsed ? (
+                    <>
+                      <CommentTrustBadge
+                        commitmentStatus={reply.commitmentStatus}
+                        verifiedOnChain={reply.verifiedOnChain}
+                        humanityTier={reply.humanityTier}
+                        onChainBatchId={reply.onChainBatchId}
+                        authorWallet={reply.authorWallet}
+                        commentId={reply._id}
+                      />{" "}
+                      <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
+                      {isWinner && bounty?.bountyAwardedTx ? (
+                        <WinningAnswerBadge
+                          amount={bounty.bountyAmount}
+                          mint={bounty.bountyMint}
+                          txSignature={bounty.bountyAwardedTx}
+                        />
+                      ) : canAwardBounty && bounty && onBountyAwarded ? (
+                        <AwardBountyButton
+                          bounty={bounty}
+                          commentId={reply._id}
+                          onAwarded={onBountyAwarded}
+                        />
+                      ) : null}
+                      <ThreadModerationLink
+                        author={reply.author}
+                        viewerName={username}
+                        anchorId={`${reply._id}[`}
+                        onClick={() => void handleDeleteComment(reply._id)}
+                      />{" "}
+                    </>
+                  ) : null}
                 </span>
               </div>
-              <br />
-              <div className="comment">
-                <div className="commtext c00" style={{ marginLeft: "40px" }}>
-                  {reply.reply}
-                </div>
-                <div style={{ marginLeft: "40px" }}>
-                  <p>
-                    <u>
-                      <Link
-                        id={`${reply._id}&`}
-                        rel="nofollow"
-                        to={`${replyPrefix}/comments/reply/${reply._id}`}
-                        style={{ cursor: "pointer" }}
-                      >
-                        reply
-                      </Link>
-                    </u>
-                  </p>
-                </div>
-              </div>
+              {!isCollapsed ? (
+                <>
+                  <br />
+                  <div className="comment">
+                    <div className="commtext c00" style={{ marginLeft: "40px" }}>
+                      {reply.reply}
+                    </div>
+                    <div style={{ marginLeft: "40px" }}>
+                      <p>
+                        <u>
+                          <a
+                            id={`${reply._id}&`}
+                            rel="nofollow"
+                            href={`${replyPrefix}/comments/reply/${reply._id}`}
+                            style={{ cursor: "pointer" }}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setReplyingToId((cur) => (cur === reply._id ? null : reply._id));
+                            }}
+                          >
+                            {replyingToId === reply._id ? "close reply" : "reply"}
+                          </a>
+                        </u>
+                      </p>
+                      {replyingToId === reply._id ? (
+                        <InlineReplyBox
+                          parentId={reply._id}
+                          itemId={resolvedItemId}
+                          pathPrefix={replyPrefix}
+                          onCancel={() => setReplyingToId(null)}
+                          onSuccess={() => {
+                            setReplyingToId(null);
+                            onReplyPosted?.();
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </div>
-            {(reply.replyNodes?.length || reply.replies?.length) ? (
+            {!isCollapsed && (reply.replyNodes?.length || reply.replies?.length) ? (
               <div style={{ marginTop: "8px" }}>
                 <RenderReplies
                   replies={reply.replies}
                   replyNodes={reply.replyNodes}
                   pathPrefix={replyPrefix}
+                  itemId={resolvedItemId}
                   depth={depth + 1}
+                  bounty={bounty}
+                  onReplyPosted={onReplyPosted}
+                  onBountyAwarded={onBountyAwarded}
                 />
               </div>
             ) : null}

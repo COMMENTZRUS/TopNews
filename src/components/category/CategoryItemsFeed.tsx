@@ -8,6 +8,7 @@ import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { displayItemEmoji } from "../../lib/submitEmojis";
+import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PanoramaCreatorVideo = lazy(() => import("../PanoramaCreatorVideo"));
@@ -37,6 +38,9 @@ type FeedItem = {
   createdAt?: string;
   emoji?: string;
   comments?: unknown;
+  bountyAmount?: number | null;
+  bountyMint?: string | null;
+  bountyAwardedTx?: string | null;
 };
 
 /** Short-lived in-memory client cache so back/forward SPA navigation is instant. */
@@ -311,6 +315,11 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                             {displayItemEmoji(item.emoji)}
                           </span>
                         ) : null}
+                        <ItemBountyPill
+                          amount={item.bountyAmount}
+                          mint={item.bountyMint}
+                          awardedTx={item.bountyAwardedTx}
+                        />
                       </span>
                       <span className="sitebit comhead">{domain ? `(${domain})` : ""}</span>
                     </span>

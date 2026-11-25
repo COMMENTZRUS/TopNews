@@ -7,6 +7,7 @@ import { getApiBase } from "../../lib/apiBase";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
+import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 
 interface Item {
   _id: string;
@@ -20,13 +21,17 @@ interface Item {
   replies?: string[];
   item?: string;
   text?: string;
+  bountyAmount?: number | null;
+  bountyMint?: string | null;
+  bountyWinnerCommentId?: string | null;
+  bountyAwardedTx?: string | null;
 }
 
 const CryptoSelectedItem: React.FC = () => {
   const [item, setItem] = useState<Item | null>(null);
   const { login, authenticated, getAccessToken } = usePrivy();
-  const { upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
-  const { setItemComments } = usePopup();
+  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { setItemComments, activeItemBounty, setActiveItemBounty } = usePopup();
   const { id } = useParams<{ id: string }>();
 
   useEffect(() => {
@@ -43,13 +48,33 @@ const CryptoSelectedItem: React.FC = () => {
         if (controller.signal.aborted) return;
         setItem(data);
         setItemComments(Array.isArray(data?.comments) ? data.comments : undefined);
+        if (
+          data &&
+          typeof data.bountyAmount === "number" &&
+          data.bountyAmount > 0 &&
+          (data.bountyMint === "SOL" || data.bountyMint === "USDC")
+        ) {
+          setActiveItemBounty({
+            itemId: String(data._id ?? data.id ?? id),
+            itemAuthor: data.author,
+            bountyAmount: data.bountyAmount,
+            bountyMint: data.bountyMint,
+            bountyWinnerCommentId: data.bountyWinnerCommentId ?? null,
+            bountyAwardedTx: data.bountyAwardedTx ?? null,
+          });
+        } else {
+          setActiveItemBounty(null);
+        }
       } catch (error) {
         if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
       }
     })();
-    return () => controller.abort();
-  }, [id, setItemComments]);
+    return () => {
+      controller.abort();
+      setActiveItemBounty(null);
+    };
+  }, [id, setItemComments, setActiveItemBounty]);
 
   const handleVote = async (itemId: string, isUpvote: boolean) => {
     if (!itemId) return;
@@ -128,6 +153,19 @@ const CryptoSelectedItem: React.FC = () => {
   const domain = safeUrl ? stripToDomain(safeUrl) : "";
   const commentDisplayCount = threadCommentCount(item ?? ({} as Item));
   const commentLabel = commentDisplayCount === 1 ? "1 comment" : `${commentDisplayCount} comments`;
+  const effectiveBountyAmount =
+    activeItemBounty && activeItemBounty.itemId === rowId
+      ? activeItemBounty.bountyAmount
+      : item?.bountyAmount ?? null;
+  const effectiveBountyMint =
+    activeItemBounty && activeItemBounty.itemId === rowId
+      ? activeItemBounty.bountyMint
+      : item?.bountyMint ?? null;
+  const effectiveAwardedTx =
+    activeItemBounty && activeItemBounty.itemId === rowId
+      ? activeItemBounty.bountyAwardedTx ?? null
+      : item?.bountyAwardedTx ?? null;
+  const isItemOwner = Boolean(username && item?.author && username === item.author);
 
   return (
     <div>
@@ -176,6 +214,11 @@ const CryptoSelectedItem: React.FC = () => {
                   ) : (
                     <span style={{ color: "black" }}>{item?.title}</span>
                   )}
+                  <ItemBountyPill
+                    amount={effectiveBountyAmount}
+                    mint={effectiveBountyMint}
+                    awardedTx={effectiveAwardedTx}
+                  />
                   <span className="sitebit comhead">{domain ? `(${domain})` : ""}</span>
                 </span>
               </td>
@@ -236,6 +279,54 @@ const CryptoSelectedItem: React.FC = () => {
               <tr>
                 <td style={{ paddingTop: "12px", paddingLeft: "59px" }}>
                   <span>{item.text}</span>
+                </td>
+              </tr>
+            ) : null}
+            {effectiveBountyAmount && effectiveBountyAmount > 0 && effectiveBountyMint ? (
+              <tr>
+                <td style={{ paddingTop: "10px", paddingLeft: "59px" }}>
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      padding: "6px 10px",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                      background: effectiveAwardedTx ? "#e6f9f0" : "#fff8e1",
+                      color: effectiveAwardedTx ? "#0d7a4f" : "#7a4900",
+                      border: effectiveAwardedTx ? "1px solid #9ce4c4" : "1px solid #f0c96d",
+                    }}
+                  >
+                    {effectiveAwardedTx ? (
+                      <>
+                        <strong>
+                          ✓ Bounty Awarded: {effectiveBountyAmount} {effectiveBountyMint}
+                        </strong>
+                        <span>paid on Solana ·</span>
+                        <a
+                          href={`https://solscan.io/tx/${encodeURIComponent(effectiveAwardedTx)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#0d7a4f", textDecoration: "underline", fontWeight: 600 }}
+                        >
+                          View on Solscan
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <strong>
+                          🏆 Open Bounty: {effectiveBountyAmount} {effectiveBountyMint}
+                        </strong>
+                        <span>
+                          {isItemOwner
+                            ? 'Click "Award" on the best answer below to pay directly from your Solana wallet.'
+                            : `Post the best answer below — ${item?.author} can award it directly on Solana.`}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : null}

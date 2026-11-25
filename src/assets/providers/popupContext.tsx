@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, ReactNode } from "react";
+import type { ItemBountyInfo } from "../../components/commentProtocol/BountyBadge";
 
-// Define the shape of the context
 interface PopupContextType {
   isPopupOpen: boolean;
   setPopupOpen: (isOpen: boolean) => void;
@@ -8,21 +8,22 @@ interface PopupContextType {
   setUsernameInput: (usernameInput: string) => void;
   itemComments: string[] | undefined;
   setItemComments: (itemComments: string[] | undefined) => void;
+  activeItemBounty: ItemBountyInfo | null;
+  setActiveItemBounty: (bounty: ItemBountyInfo | null) => void;
   togglePopup: () => void;
 }
 
-// Create the context with a default value (null for now)
 const PopupContext = createContext<PopupContextType | null>(null);
 
-// Create the provider component
 interface PopupProviderProps {
-  children: ReactNode; // ReactNode allows children to be anything React can render
+  children: ReactNode;
 }
 
 export const PopupProvider: React.FC<PopupProviderProps> = ({ children }) => {
   const [isPopupOpen, setPopupOpen] = useState<boolean>(false);
   const [usernameInput, setUsernameInput] = useState<string>("");
   const [itemComments, setItemComments] = useState<string[] | undefined>([]);
+  const [activeItemBounty, setActiveItemBounty] = useState<ItemBountyInfo | null>(null);
 
   const togglePopup = () => setPopupOpen((prev) => !prev);
 
@@ -35,6 +36,8 @@ export const PopupProvider: React.FC<PopupProviderProps> = ({ children }) => {
         setUsernameInput,
         itemComments,
         setItemComments,
+        activeItemBounty,
+        setActiveItemBounty,
         togglePopup,
       }}
     >
@@ -43,7 +46,6 @@ export const PopupProvider: React.FC<PopupProviderProps> = ({ children }) => {
   );
 };
 
-// Custom hook for easy access to the context
 export const usePopup = (): PopupContextType => {
   const context = useContext(PopupContext);
   if (!context) {

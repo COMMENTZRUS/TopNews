@@ -7,7 +7,13 @@ import CategoryJobSubmitForm from "../components/category/CategoryJobSubmitForm"
 import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
 import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
 import { getApiBase } from "../lib/apiBase";
-import { hubBarBackground, matchCategoryInstance, type CategoryView } from "../lib/categoryInstances";
+import {
+  hubBarBackground,
+  matchCategoryInstance,
+  pathPrefixForCategoryKey,
+  type CategoryView,
+} from "../lib/categoryInstances";
+import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 
 const SubmitEmojiRow = lazy(() =>
@@ -26,6 +32,13 @@ const DegenCategoryBanner = lazy(() =>
 
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
+type DuplicateItemHit = {
+  id: string;
+  title: string;
+  category?: string;
+  points?: number;
+};
+
 export default function CategoryInstancePage() {
   const { login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
@@ -33,7 +46,59 @@ export default function CategoryInstancePage() {
   const navigate = useNavigate();
   const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
   const [submitTitleDraft, setSubmitTitleDraft] = useState("");
+  const [submitUrlDraft, setSubmitUrlDraft] = useState("");
+  const [fetchingTitle, setFetchingTitle] = useState(false);
+  const [urlMetaNotice, setUrlMetaNotice] = useState<string | null>(null);
+  const [duplicateItem, setDuplicateItem] = useState<DuplicateItemHit | null>(null);
+  const [bountyAmountDraft, setBountyAmountDraft] = useState("");
+  const [bountyMintDraft, setBountyMintDraft] = useState<"SOL" | "USDC">("SOL");
   const [submitting, setSubmitting] = useState(false);
+
+  const inspectSubmitUrl = async (rawUrl: string, shouldFetchTitle: boolean) => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) {
+      setDuplicateItem(null);
+      setUrlMetaNotice(null);
+      return;
+    }
+    if (!/^https?:\/\/\S+/i.test(trimmed)) {
+      if (shouldFetchTitle) setUrlMetaNotice("Enter a full http:// or https:// URL first.");
+      setDuplicateItem(null);
+      return;
+    }
+
+    if (shouldFetchTitle) setFetchingTitle(true);
+    setUrlMetaNotice(null);
+    try {
+      const params = new URLSearchParams({
+        url: trimmed,
+        fetchTitle: shouldFetchTitle ? "1" : "0",
+      });
+      const res = await fetch(`${getApiBase()}/items/url-meta?${params.toString()}`, {
+        method: "GET",
+      });
+      if (!res.ok) {
+        if (shouldFetchTitle) setUrlMetaNotice("Could not fetch page title.");
+        return;
+      }
+      const data = (await res.json()) as {
+        title?: string | null;
+        existingItem?: DuplicateItemHit | null;
+      };
+      setDuplicateItem(data.existingItem ?? null);
+      if (shouldFetchTitle) {
+        if (data.title) {
+          setSubmitTitleDraft(data.title);
+        } else {
+          setUrlMetaNotice("No page title found at that URL.");
+        }
+      }
+    } catch {
+      if (shouldFetchTitle) setUrlMetaNotice("Could not reach URL metadata service.");
+    } finally {
+      if (shouldFetchTitle) setFetchingTitle(false);
+    }
+  };
 
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
 
@@ -79,6 +144,12 @@ export default function CategoryInstancePage() {
       return;
     }
 
+    const parsedBounty = bountyAmountDraft.trim() ? Number(bountyAmountDraft.trim()) : 0;
+    if (bountyAmountDraft.trim() && (!Number.isFinite(parsedBounty) || parsedBounty <= 0)) {
+      alert("Bounty amount must be a positive number.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const token = await getAccessToken();
@@ -86,19 +157,24 @@ export default function CategoryInstancePage() {
         login();
         return;
       }
+      const payload: Record<string, unknown> = {
+        title: submitTitle,
+        emoji: submitEmoji,
+        url: submitUrl,
+        text: submitText,
+        category: categoryKey,
+      };
+      if (parsedBounty > 0) {
+        payload.bountyAmount = parsedBounty;
+        payload.bountyMint = bountyMintDraft;
+      }
       const response = await fetch(`${getApiBase()}/items`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          title: submitTitle,
-          emoji: submitEmoji,
-          url: submitUrl,
-          text: submitText,
-          category: categoryKey,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
@@ -117,6 +193,11 @@ export default function CategoryInstancePage() {
         return;
       }
 
+      setSubmitTitleDraft("");
+      setSubmitUrlDraft("");
+      setDuplicateItem(null);
+      setUrlMetaNotice(null);
+      setBountyAmountDraft("");
       navigate(pathPrefix);
     } finally {
       setSubmitting(false);
@@ -171,20 +252,111 @@ export default function CategoryInstancePage() {
                     <tr>
                       <td>url</td>
                       <td>
-                        <input
-                          type="text"
-                          name="url"
-                          id="url"
-                          size={50}
-                          style={{ width: "90%", maxWidth: "414px" }}
-                          placeholder="https://..."
-                        />
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <input
+                            type="text"
+                            name="url"
+                            id="url"
+                            size={50}
+                            value={submitUrlDraft}
+                            onChange={(e) => {
+                              setSubmitUrlDraft(e.currentTarget.value);
+                              if (duplicateItem) setDuplicateItem(null);
+                              if (urlMetaNotice) setUrlMetaNotice(null);
+                            }}
+                            onBlur={() => {
+                              if (submitUrlDraft.trim()) {
+                                void inspectSubmitUrl(submitUrlDraft, !submitTitleDraft.trim());
+                              }
+                            }}
+                            style={{ width: "90%", maxWidth: "414px" }}
+                            placeholder="https://..."
+                          />
+                          <button
+                            type="button"
+                            disabled={fetchingTitle || !submitUrlDraft.trim()}
+                            onClick={() => void inspectSubmitUrl(submitUrlDraft, true)}
+                            style={{ fontSize: "11px", padding: "2px 8px", cursor: "pointer" }}
+                          >
+                            {fetchingTitle ? "Fetching..." : "Fetch title"}
+                          </button>
+                        </div>
+                        {urlMetaNotice ? (
+                          <div style={{ fontSize: "11px", color: "#666", marginTop: 4 }}>
+                            {urlMetaNotice}
+                          </div>
+                        ) : null}
+                        {duplicateItem ? (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              padding: "6px 10px",
+                              borderRadius: 4,
+                              background: "#fff4d6",
+                              border: "1px solid #f0c96d",
+                              color: "#7a4900",
+                              fontSize: "12px",
+                              maxWidth: "520px",
+                            }}
+                          >
+                            Heads up — this URL was already submitted:{" "}
+                            <Link
+                              to={itemThreadHref(
+                                pathPrefixForCategoryKey(duplicateItem.category || "Crypto"),
+                                duplicateItem.id,
+                              )}
+                              onClick={() =>
+                                primeItemThreadNavigation(
+                                  pathPrefixForCategoryKey(duplicateItem.category || "Crypto"),
+                                  duplicateItem.category || "Crypto",
+                                  duplicateItem.id,
+                                )
+                              }
+                              style={{ fontWeight: 600, color: "#7a4900", textDecoration: "underline" }}
+                            >
+                              {duplicateItem.title}
+                            </Link>
+                            {typeof duplicateItem.points === "number"
+                              ? ` (${duplicateItem.points} pts)`
+                              : ""}
+                          </div>
+                        ) : null}
                       </td>
                     </tr>
                     <tr>
                       <td>text</td>
                       <td>
                         <textarea name="text" rows={4} cols={49} id="body" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={{ verticalAlign: "top", paddingTop: 4 }}>bounty</td>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={bountyAmountDraft}
+                            onChange={(e) => setBountyAmountDraft(e.currentTarget.value)}
+                            placeholder="Optional (e.g. 0.1)"
+                            style={{ width: "130px" }}
+                            aria-label="Optional bounty amount"
+                          />
+                          <select
+                            value={bountyMintDraft}
+                            onChange={(e) =>
+                              setBountyMintDraft(e.currentTarget.value === "USDC" ? "USDC" : "SOL")
+                            }
+                            aria-label="Bounty token"
+                          >
+                            <option value="SOL">SOL</option>
+                            <option value="USDC">USDC</option>
+                          </select>
+                          <span style={{ fontSize: "11px", color: "#666" }}>
+                            Optional Solana reward for the best answer (ideal for AskCN: posts).
+                          </span>
+                        </div>
                       </td>
                     </tr>
                     <tr>

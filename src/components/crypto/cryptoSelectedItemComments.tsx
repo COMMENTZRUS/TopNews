@@ -6,6 +6,8 @@ import { usePopup } from "../../assets/providers/popupContext";
 import RenderReplies from "./renderReplies";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
+import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
+import { AwardBountyButton, WinningAnswerBadge } from "../commentProtocol/BountyBadge";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import {
@@ -19,15 +21,29 @@ import { WorldIdVerifyLink } from "../commentProtocol/WorldIdVerifyLink";
 import { timeSince } from "../../lib/safeUrl";
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 
+function countCommentTree(comment: LegacyComment): number {
+  if (comment.replyNodes?.length) {
+    return comment.replyNodes.reduce(
+      (sum, child) => sum + 1 + countCommentTree(child),
+      0,
+    );
+  }
+  return comment.replies?.length ?? 0;
+}
+
 const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSignal = 0 }) => {
   const { id: routeItemId } = useParams<{ id: string }>();
   const [comments, setComments] = useState<LegacyComment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
   const [threadSort, setThreadSort] = useState<ThreadSort>("reputation");
   const [threadFilter, setThreadFilter] = useState<ThreadFilter>("all");
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [localRefresh, setLocalRefresh] = useState(0);
+
   const { login, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
-  const { itemComments } = usePopup();
+  const { itemComments, activeItemBounty, setActiveItemBounty } = usePopup();
 
   const loadComments = useCallback(async () => {
     try {
@@ -49,7 +65,16 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
     return () => {
       cancelled = true;
     };
-  }, [pageNumber, itemComments, refreshSignal, loadComments]);
+  }, [pageNumber, itemComments, refreshSignal, localRefresh, loadComments]);
+
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const handleDeleteComment = async (id: string) => {
     setComments((prev) => prev.filter((comment) => comment._id !== id));
@@ -74,6 +99,29 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
     }
   };
 
+  const handleBountyAwarded = useCallback(
+    (winnerCommentId: string, txSignature: string) => {
+      if (!activeItemBounty) return;
+      setActiveItemBounty({
+        ...activeItemBounty,
+        bountyWinnerCommentId: winnerCommentId,
+        bountyAwardedTx: txSignature,
+      });
+    },
+    [activeItemBounty, setActiveItemBounty],
+  );
+
+  const threadBounty =
+    activeItemBounty && (!routeItemId || activeItemBounty.itemId === routeItemId)
+      ? activeItemBounty
+      : null;
+
+  const canAwardBounty =
+    Boolean(threadBounty) &&
+    !threadBounty?.bountyAwardedTx &&
+    Boolean(username) &&
+    threadBounty?.itemAuthor === username;
+
   return (
     <div>
       <ThreadTrustControls
@@ -92,35 +140,59 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
         if (!comment) return null;
         const prefix = pathPrefixForCategoryKey(comment.category);
         const isUpvoted = upvotedSubmissionIds.has(comment._id);
+        const isCollapsed = collapsedIds.has(comment._id);
+        const hiddenCount = 1 + countCommentTree(comment);
+        const resolvedItemId = String(routeItemId || comment.item || "");
+        const isWinner =
+          Boolean(threadBounty?.bountyAwardedTx) &&
+          threadBounty?.bountyWinnerCommentId === comment._id;
+
         return (
-          <div key={comment._id} style={{ marginBottom: "14px" }}>
+          <div
+            key={comment._id}
+            style={{
+              marginBottom: "14px",
+              ...(isWinner
+                ? {
+                    borderLeft: "3px solid #14b87a",
+                    paddingLeft: "8px",
+                    paddingTop: "4px",
+                    paddingBottom: "4px",
+                    background: "#f2fdf8",
+                    borderRadius: "4px",
+                  }
+                : {}),
+            }}
+          >
             <div className="default">
-              <div style={{ marginTop: "2px", marginBottom: "-10px" }}>
+              <div style={{ marginTop: "2px", marginBottom: isCollapsed ? "2px" : "-10px" }}>
                 <span className="comhead">
-                  <span
-                    style={{
-                      fontSize: "10px",
-                      marginRight: "4px",
-                      marginLeft: "4px",
-                    }}
-                  >
-                    <img
+                  {!isCollapsed ? (
+                    <span
                       style={{
-                        cursor: "pointer",
-                        marginRight: "8px",
-                        visibility: isUpvoted ? "hidden" : "visible",
+                        fontSize: "10px",
+                        marginRight: "4px",
+                        marginLeft: "4px",
                       }}
-                      id={comment._id}
-                      onClick={() => void handleVoteComment(comment._id, true)}
-                      src="/tpp.png"
-                      height="18"
-                      width="18"
-                      loading="lazy"
-                      decoding="async"
-                      alt="Upvote"
-                      className="cnCommentUpVote"
-                    />
-                  </span>
+                    >
+                      <img
+                        style={{
+                          cursor: "pointer",
+                          marginRight: "8px",
+                          visibility: isUpvoted ? "hidden" : "visible",
+                        }}
+                        id={comment._id}
+                        onClick={() => void handleVoteComment(comment._id, true)}
+                        src="/tpp.png"
+                        height="18"
+                        width="18"
+                        loading="lazy"
+                        decoding="async"
+                        alt="Upvote"
+                        className="cnCommentUpVote"
+                      />
+                    </span>
+                  ) : null}
                   <Link
                     id={`${comment._id}*`}
                     className="cnUser"
@@ -146,93 +218,141 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
                   <span style={{ pointerEvents: "none", cursor: "default" }}>
                     | {comment.points} points
                   </span>{" "}
-                  <CommentTrustBadge
-                    commitmentStatus={comment.commitmentStatus}
-                    verifiedOnChain={comment.verifiedOnChain}
-                    humanityTier={comment.humanityTier}
-                    onChainBatchId={comment.onChainBatchId}
-                    authorWallet={comment.authorWallet}
-                    commentId={comment._id}
-                    authorReputation={comment.authorReputation}
-                    categoryTag={comment.categoryTag}
-                    hasActiveStake={comment.hasActiveStake}
-                    commentKind={comment.commentKind}
-                  />{" "}
-                  <WorldIdVerifyLink
-                    wallet={comment.authorWallet}
-                    humanityTier={comment.humanityTier}
-                  />{" "}
-                  <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
-                  <span>
-                    <Link
-                      className="cnContext"
-                      style={{ cursor: "pointer" }}
-                      id={`${comment.item}%`}
-                      to={itemThreadHref(prefix, String(comment.item ?? ""))}
-                      onClick={() =>
-                        primeItemThreadNavigation(prefix, comment.category, String(comment.item ?? ""))
-                      }
-                    >
-                      | context
-                    </Link>{" "}
-                  </span>
-                  <ThreadModerationLink
-                    author={comment.author}
-                    viewerName={username}
-                    anchorId={`${comment._id}[`}
-                    onClick={() => void handleDeleteComment(comment._id)}
-                  />{" "}
-                  <a
+                  <button
+                    type="button"
+                    onClick={() => toggleCollapse(comment._id)}
+                    aria-label={isCollapsed ? "Expand comment thread" : "Collapse comment thread"}
                     style={{
-                      visibility: isUpvoted ? "visible" : "hidden",
-                      pointerEvents: isUpvoted ? "auto" : "none",
+                      background: "none",
+                      border: "none",
+                      color: "#828282",
                       cursor: "pointer",
+                      fontSize: "10px",
+                      padding: "0 3px",
+                      fontFamily: "monospace",
                     }}
-                    id={`${comment._id}$`}
-                    className="cnCommentDownVote"
-                    onClick={() => void handleVoteComment(comment._id, false)}
                   >
-                    | unvote
-                  </a>
+                    {isCollapsed ? `[+${hiddenCount} more]` : "[-]"}
+                  </button>{" "}
+                  {!isCollapsed ? (
+                    <>
+                      <CommentTrustBadge
+                        commitmentStatus={comment.commitmentStatus}
+                        verifiedOnChain={comment.verifiedOnChain}
+                        humanityTier={comment.humanityTier}
+                        onChainBatchId={comment.onChainBatchId}
+                        authorWallet={comment.authorWallet}
+                        commentId={comment._id}
+                        authorReputation={comment.authorReputation}
+                        categoryTag={comment.categoryTag}
+                        hasActiveStake={comment.hasActiveStake}
+                        commentKind={comment.commentKind}
+                      />{" "}
+                      <WorldIdVerifyLink
+                        wallet={comment.authorWallet}
+                        humanityTier={comment.humanityTier}
+                      />{" "}
+                      <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
+                      {isWinner && threadBounty?.bountyAwardedTx ? (
+                        <WinningAnswerBadge
+                          amount={threadBounty.bountyAmount}
+                          mint={threadBounty.bountyMint}
+                          txSignature={threadBounty.bountyAwardedTx}
+                        />
+                      ) : canAwardBounty && threadBounty ? (
+                        <AwardBountyButton
+                          bounty={threadBounty}
+                          commentId={comment._id}
+                          onAwarded={handleBountyAwarded}
+                        />
+                      ) : null}
+                      <span>
+                        <Link
+                          className="cnContext"
+                          style={{ cursor: "pointer" }}
+                          id={`${comment.item}%`}
+                          to={itemThreadHref(prefix, String(comment.item ?? ""))}
+                          onClick={() =>
+                            primeItemThreadNavigation(prefix, comment.category, String(comment.item ?? ""))
+                          }
+                        >
+                          | context
+                        </Link>{" "}
+                      </span>
+                      <ThreadModerationLink
+                        author={comment.author}
+                        viewerName={username}
+                        anchorId={`${comment._id}[`}
+                        onClick={() => void handleDeleteComment(comment._id)}
+                      />{" "}
+                      <a
+                        style={{
+                          visibility: isUpvoted ? "visible" : "hidden",
+                          pointerEvents: isUpvoted ? "auto" : "none",
+                          cursor: "pointer",
+                        }}
+                        id={`${comment._id}$`}
+                        className="cnCommentDownVote"
+                        onClick={() => void handleVoteComment(comment._id, false)}
+                      >
+                        | unvote
+                      </a>
+                    </>
+                  ) : null}
                 </span>
               </div>
-              <br />
-              <div className="comment">
-                <div className="commtext c00" style={{ marginLeft: "40px" }}>
-                  {comment.comment}
-                </div>
-                <div style={{ marginLeft: "40px" }}>
-                  <p>
-                    <u>
-                      <Link
-                        className="reply"
-                        to={`${prefix}/comments/selected/${comment._id}`}
-                        id={`${comment._id}&`}
-                        rel="nofollow"
-                        style={{ cursor: "pointer" }}
-                        onClick={(e) => {
-                          const viewer = username ?? localStorage.getItem("username");
-                          if (!viewer || viewer === "null") {
-                            e.preventDefault();
-                            login();
-                            return;
-                          }
-                          localStorage.setItem("selectedCommentIn", String(comment._id));
-                        }}
-                      >
-                        reply
-                      </Link>
-                    </u>
-                  </p>
-                </div>
-              </div>
+              {!isCollapsed ? (
+                <>
+                  <br />
+                  <div className="comment">
+                    <div className="commtext c00" style={{ marginLeft: "40px" }}>
+                      {comment.comment}
+                    </div>
+                    <div style={{ marginLeft: "40px" }}>
+                      <p>
+                        <u>
+                          <a
+                            className="reply"
+                            href={`${prefix}/comments/selected/${comment._id}`}
+                            id={`${comment._id}&`}
+                            rel="nofollow"
+                            style={{ cursor: "pointer" }}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setReplyingToId((cur) => (cur === comment._id ? null : comment._id));
+                            }}
+                          >
+                            {replyingToId === comment._id ? "close reply" : "reply"}
+                          </a>
+                        </u>
+                      </p>
+                      {replyingToId === comment._id ? (
+                        <InlineReplyBox
+                          parentId={comment._id}
+                          itemId={resolvedItemId}
+                          pathPrefix={prefix}
+                          onCancel={() => setReplyingToId(null)}
+                          onSuccess={() => {
+                            setReplyingToId(null);
+                            setLocalRefresh((n) => n + 1);
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </div>
-            {(comment.replyNodes?.length || comment.replies?.length) ? (
+            {!isCollapsed && (comment.replyNodes?.length || comment.replies?.length) ? (
               <div style={{ marginLeft: "40px", marginTop: "12px" }}>
                 <RenderReplies
                   replies={comment.replies}
                   replyNodes={comment.replyNodes}
                   pathPrefix={prefix}
+                  itemId={resolvedItemId}
+                  bounty={threadBounty}
+                  onReplyPosted={() => setLocalRefresh((n) => n + 1)}
+                  onBountyAwarded={handleBountyAwarded}
                 />
               </div>
             ) : null}
