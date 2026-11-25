@@ -175,13 +175,32 @@ export type HubRoute = "main" | "denizen" | "degen";
 
 const CLASSIC_HOME_ARIA = "Back to Top News home menu";
 
-function ClassicEmoji({ fallback }: { src?: string; fallback: string; alt: string }) {
+function ClassicEmoji({ src, fallback, alt }: { src?: string; fallback: string; alt: string }) {
   return (
     <span
       aria-hidden
       style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "1em", height: "1em" }}
     >
-      {fallback}
+      {src ? (
+        <>
+          <img
+            src={src}
+            alt={alt}
+            width={40}
+            height={40}
+            decoding="async"
+            style={{ width: "1em", height: "1em", display: "block", objectFit: "contain" }}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+              const fallbackEl = e.currentTarget.nextElementSibling as HTMLElement | null;
+              if (fallbackEl) fallbackEl.style.display = "inline";
+            }}
+          />
+          <span style={{ display: "none" }}>{fallback}</span>
+        </>
+      ) : (
+        fallback
+      )}
     </span>
   );
 }
@@ -418,7 +437,7 @@ export function HubCategoryNavigation({
           style={hubFlankLinkStyle(hub)}
           aria-label="Open Degen hub"
         >
-          <ClassicEmoji fallback="😈" alt="devil emoji" />
+          <ClassicEmoji src="/demon-emoji.png" fallback="😈" alt="devil emoji" />
           <span aria-hidden>{">"}</span>
         </Link>
       )}
