@@ -209,7 +209,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     className="pagetop"
                     style={{ color: "white", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "10pt" }}
                   >
-                    <b style={{ color: "white" }}>A Rich Mans News</b> new | comments | ask | show | jobs | submit
+                    <b style={{ color: "white" }}>A Rich Man&apos;s News</b> new | comments | ask | show | jobs | submit
                   </span>
                 </td>
               </tr>
@@ -264,7 +264,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               color: "#111",
             }}
           >
-            Welcome to A Rich Mans News
+            Welcome to A Rich Man&apos;s News
           </h2>
 
           {status === "signed-out" && (
@@ -277,9 +277,9 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   color: "#555",
                 }}
               >
-                This page is NFT-gated to holders of the{" "}
+                This ultra luxury news feed is token-gated to holders of the{" "}
                 <strong>Original Sixty Nine</strong> collection on Ethereum. Sign in and link your
-                wallet to unlock access.
+                wallet to gain access.
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <button
@@ -334,7 +334,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                 color: "#555",
               }}
             >
-              Checking your connected wallet for an A Rich Mans News NFT...
+              Checking your connected wallet for an Original Sixty Nine NFT...
             </p>
           )}
 
