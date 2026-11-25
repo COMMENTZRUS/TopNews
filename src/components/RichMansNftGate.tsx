@@ -7,7 +7,30 @@ import Popup from "../pages/usernamePopup";
 
 const DEFAULT_OPENSEA_URL =
   (import.meta.env.VITE_RICH_MANS_NFT_OPENSEA_URL as string | undefined)?.trim() ||
-  "https://opensea.io";
+  "https://opensea.io/collection/original-sixty-nine";
+
+function OpenSeaLogoIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 90 90"
+      fill="none"
+      aria-hidden="true"
+      style={{ flexShrink: 0, display: "block" }}
+    >
+      <circle cx="45" cy="45" r="45" fill="#2081E2" />
+      <path
+        d="M22.2 46.5L22.4 46.2L35.9 25.1C36.1 24.8 36.6 24.8 36.8 25.2C39.1 30.3 41 37.9 40.3 42.3C40.1 43.9 39 46.2 38 47.8C37.9 48.1 37.7 48.4 37.5 48.7C37.4 48.8 37.3 48.9 37.1 48.9H22.6C22.2 48.9 22 48.5 22.2 46.5Z"
+        fill="#FFFFFF"
+      />
+      <path
+        d="M74.4 51.9V53.8C74.4 54.1 74.2 54.4 73.9 54.5C72.2 55.2 66.5 57.9 64.1 61.1C61 65.4 58.6 71.7 53.3 71.7H30.3C22.9 71.7 16.9 65.7 16.9 58.3V58C16.9 57.6 17.2 57.3 17.6 57.3H33.5C34 57.3 34.3 57.7 34.3 58.2C34.2 59.3 34.5 60.5 35.1 61.5C36.3 63.6 38.5 64.9 41 64.9H50.2V60.2H41.1C40.6 60.2 40.3 59.6 40.6 59.2C40.7 59 40.9 58.7 41.1 58.4C41.8 57.4 42.9 55.8 44 53.9C44.7 52.6 45.4 51.2 46 49.7C46.1 49.5 46.2 49.2 46.3 48.9C46.5 48.4 46.7 47.9 46.8 47.4C47 46.7 47.1 46 47.2 45.3C47.5 43.3 47.4 41.1 47.1 38.8C47 37.9 46.8 37 46.6 36.1C46.4 35.2 46.2 34.3 46 33.4C45.9 33 45.8 32.5 45.6 32.1C45.3 31.1 45 30.1 44.7 29.2C44.6 28.9 44.5 28.6 44.4 28.3C44 27.2 43.5 26.2 43.1 25.4L42.8 24.7C42.6 24.3 42.4 24 42.3 23.7C42.1 23.3 42.5 22.9 42.9 23L48.7 24.6H48.8L49.5 24.8L50.2 25V20.5C50.2 19.3 51.2 18.3 52.4 18.3C53 18.3 53.6 18.5 54 18.9C54.4 19.3 54.6 19.9 54.6 20.5V26.2L55.9 26.6C56 26.6 56.1 26.7 56.2 26.8C56.6 27.1 57 27.5 57.5 28C57.9 28.4 58.4 28.9 58.9 29.4C60.1 30.8 61.5 32.6 62.6 34.7C63 35.3 63.3 36 63.6 36.7C64.4 38.5 64.9 40.5 64.9 42.5C64.9 43.3 64.8 44.1 64.6 44.9C64.5 45.5 64.3 46.1 64 46.8C63.6 47.9 62.9 49 62.1 50.1C61.8 50.5 61.5 50.9 61.1 51.3C60.6 51.9 60 52.4 59.4 52.9C59 53.2 58.6 53.6 58.2 53.9C57.6 54.3 57 54.7 56.4 55C56.2 55.1 56 55.3 55.8 55.4C55.4 55.6 55 55.8 54.6 55.9V60.2H56.6L67.6 57.1C67.7 57.1 67.8 57 67.9 57L73.5 51.4C73.9 51 74.4 51.3 74.4 51.9Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+  );
+}
 
 type AccessStatus = "signed-out" | "checking" | "denied" | "granted";
 
@@ -254,8 +277,9 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   color: "#555",
                 }}
               >
-                This page is NFT-gated. Sign in and connect a wallet holding our collection NFT to
-                unlock access.
+                This page is NFT-gated to holders of the{" "}
+                <strong>Original Sixty Nine</strong> collection on Ethereum. Sign in and link your
+                wallet to unlock access.
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <button
@@ -280,7 +304,10 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
-                    display: "inline-block",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
                     backgroundColor: "#f5f8f8",
                     color: "#111",
                     border: "1px solid #d5d5d5",
@@ -291,7 +318,8 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     textDecoration: "none",
                   }}
                 >
-                  Get an NFT on OpenSea ↗
+                  <OpenSeaLogoIcon />
+                  <span>Get an NFT on OpenSea ↗</span>
                 </a>
               </div>
             </>
@@ -321,8 +349,8 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                 }}
               >
                 {reason === "no_matching_chain_wallet"
-                  ? "Link the wallet holding your A Rich Mans News NFT to unlock this page, or pick one up on OpenSea."
-                  : "No qualifying A Rich Mans News NFT was found in your wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
+                  ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
+                  : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
               </p>
               {handleLabel && (
                 <div
@@ -367,7 +395,10 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
-                    display: "inline-block",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
                     backgroundColor: "#f5f8f8",
                     color: "#111",
                     border: "1px solid #d5d5d5",
@@ -378,7 +409,8 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     textDecoration: "none",
                   }}
                 >
-                  Get an NFT on OpenSea ↗
+                  <OpenSeaLogoIcon />
+                  <span>Get an NFT on OpenSea ↗</span>
                 </a>
                 <button
                   type="button"
