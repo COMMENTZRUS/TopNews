@@ -398,7 +398,11 @@ export function TopNewsMenuShell({
   return (
     <div className="tn-hub-shell">
       <div className={`tn-hub-shell-inner tn-hub-shell-inner--${hub}`}>
-        <div aria-label="Top News logo" style={logoSlotStyle}>
+        <div
+          aria-label="Top News logo"
+          className={`tn-hub-logo-slot tn-hub-logo-slot--${variant}`}
+          style={logoSlotStyle}
+        >
           {logo}
         </div>
         <HubCategoryNavigation hub={hub} navMarginTop={navMarginTop} />
