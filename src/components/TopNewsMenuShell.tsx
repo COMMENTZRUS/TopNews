@@ -45,11 +45,11 @@ export const hubLogoSlotDenizenStyle: CSSProperties = {
   lineHeight: 0,
 };
 
-/** Matches original main hub flank links (pixel-for-pixel with inherited 36px context). */
+/** Matches original main hub flank links (shared uniform emoji sizing with bottom category emojis). */
 export const hubSideLinkStyle: CSSProperties = {
   color: "#000",
   textDecoration: "none",
-  fontSize: "clamp(28px, 4vw, 40px)",
+  fontSize: "var(--tn-emoji-size, clamp(32px, 3.8vw, 40px))",
   lineHeight: 1,
   flexShrink: 0,
   padding: "4px 8px",
