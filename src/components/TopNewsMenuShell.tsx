@@ -311,7 +311,14 @@ export function HubCategoryNavigation({
 
       <div className="tn-hub-rows">
         {rows.map((row, rowIdx) => (
-          <div key={rowIdx} className="tn-hub-row">
+          <div
+            key={rowIdx}
+            className={
+              hub === "main" && rowIdx === 3
+                ? "tn-hub-row tn-hub-row--main-extra"
+                : "tn-hub-row"
+            }
+          >
             {row.map((item) => (
               <Link
                 key={item.to}
