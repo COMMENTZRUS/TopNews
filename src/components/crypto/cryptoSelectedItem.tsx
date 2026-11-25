@@ -230,7 +230,6 @@ const CryptoSelectedItem: React.FC = () => {
                   style={{
                     marginLeft: "59px",
                     fontSize: "10px",
-                    marginBottom: "50px",
                   }}
                 >
                   <span className="score">{item?.points ?? 0} points</span> | by{" "}

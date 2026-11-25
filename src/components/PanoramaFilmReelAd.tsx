@@ -104,8 +104,27 @@ const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px
 type FilmSlot = { href: string; src: string; alt: string };
 
 const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+
+  const scrollToSlide = useCallback((index: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const clamped = ((index % slots.length) + slots.length) % slots.length;
+    setActiveSlide(clamped);
+    track.scrollTo({ left: clamped * track.clientWidth, behavior: "smooth" });
+  }, [slots.length]);
+
+  const handleTrackScroll = useCallback(() => {
+    const track = trackRef.current;
+    if (!track || track.clientWidth <= 0) return;
+    const idx = Math.round(track.scrollLeft / track.clientWidth);
+    setActiveSlide((prev) => (prev === idx ? prev : Math.max(0, Math.min(slots.length - 1, idx))));
+  }, [slots.length]);
+
   return (
     <div
+      className="panorama-film-strip"
       style={{
         width: "100%",
         minHeight: `${FILM_STRIP_HEIGHT_PX}px`,
@@ -160,7 +179,12 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
           }}
         />
       </div>
+
+      {/* Desktop: 4-across film strip. Mobile (<=640px): single-image-per-slide 4-slide swipeable carousel. */}
       <div
+        ref={trackRef}
+        className="panorama-film-track"
+        onScroll={handleTrackScroll}
         style={{
           position: "relative",
           zIndex: 1,
@@ -172,11 +196,45 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
         }}
       >
         {slots.map((slot, i) => (
-          <SideImageAd
-            key={`${i}-${slot.src}`}
-            href={slot.href}
-            src={slot.src}
-            alt={slot.alt}
+          <div key={`${i}-${slot.src}`} className="panorama-film-slide">
+            <SideImageAd
+              href={slot.href}
+              src={slot.src}
+              alt={slot.alt}
+            />
+          </div>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        className="panorama-carousel-btn panorama-carousel-btn--prev"
+        aria-label="Previous ad slide"
+        onClick={() => scrollToSlide(activeSlide - 1)}
+      >
+        ‹
+      </button>
+      <button
+        type="button"
+        className="panorama-carousel-btn panorama-carousel-btn--next"
+        aria-label="Next ad slide"
+        onClick={() => scrollToSlide(activeSlide + 1)}
+      >
+        ›
+      </button>
+      <div className="panorama-carousel-dots" aria-label="Ad carousel slides">
+        {slots.map((slot, i) => (
+          <button
+            key={`dot-${i}-${slot.src}`}
+            type="button"
+            className={
+              i === activeSlide
+                ? "panorama-carousel-dot panorama-carousel-dot--active"
+                : "panorama-carousel-dot"
+            }
+            aria-label={`Slide ${i + 1} of ${slots.length}`}
+            aria-pressed={i === activeSlide}
+            onClick={() => scrollToSlide(i)}
           />
         ))}
       </div>

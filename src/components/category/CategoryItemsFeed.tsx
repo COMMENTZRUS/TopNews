@@ -342,7 +342,6 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                       style={{
                         marginLeft: "59px",
                         fontSize: "10px",
-                        marginBottom: "50px",
                       }}
                     >
                       <span className="score">{item.points} points</span> | by{" "}
