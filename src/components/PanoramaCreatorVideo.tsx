@@ -38,7 +38,6 @@ export default function PanoramaCreatorVideo({
 
   const [manifest, setManifest] = useState<VideoPlaybackManifest | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
-  const [error, setError] = useState<string | null>(null);
   const [activeSlot, setActiveSlot] = useState<VideoPlaybackAdSlot | null>(null);
   const [adElapsedSec, setAdElapsedSec] = useState(0);
 
@@ -78,7 +77,6 @@ export default function PanoramaCreatorVideo({
       const data = await fetchVideoPlayback(videoId);
       if (cancelled) return;
       if (!data) {
-        setError("Playback unavailable");
         setPhase("error");
         return;
       }
@@ -179,22 +177,7 @@ export default function PanoramaCreatorVideo({
     void v.play().catch(() => undefined);
   }, [phase, activeSlot?.slotId]);
 
-  if (phase === "loading") {
-    return (
-      <div style={{ padding: 12, fontSize: 12, color: "#666" }}>Loading creator video…</div>
-    );
-  }
-
-  if (phase === "error" || !manifest) {
-    if (error) {
-      return (
-        <div style={{ padding: 12, fontSize: 12, color: "#c00" }}>{error}</div>
-      );
-    }
-    return null;
-  }
-
-  if (phase === "done") {
+  if (phase === "loading" || phase === "error" || phase === "done" || !manifest) {
     return null;
   }
 
