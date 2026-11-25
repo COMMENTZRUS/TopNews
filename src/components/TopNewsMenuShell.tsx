@@ -208,53 +208,67 @@ type HubMenuItem = {
   to: string;
   label: string;
   color: string;
-  /** On mobile 2-col layout, center a trailing odd item cleanly across both columns. */
-  mobileCenterSpan?: boolean;
 };
 
-const HUB_MENU_ITEMS: Record<HubRoute, HubMenuItem[]> = {
+const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
   main: [
-    { to: "/crypto", label: "Crypto", color: "#053eff" },
-    { to: "/ai", label: "AI", color: "purple" },
-    { to: "/memecoins", label: "Memecoins", color: "green" },
-    { to: "/depin", label: "DePIN", color: "red" },
-    { to: "/nft", label: "NFT", color: "#d1d10a" },
-    { to: "/desci", label: "DeSci", color: "orange" },
-    { to: "/film", label: "Film", color: "#000000" },
-    { to: "/gaming", label: "Gaming", color: "green" },
+    [
+      { to: "/crypto", label: "Crypto", color: "#053eff" },
+      { to: "/ai", label: "AI", color: "purple" },
+      { to: "/memecoins", label: "Memecoins", color: "green" },
+    ],
+    [
+      { to: "/depin", label: "DePIN", color: "red" },
+      { to: "/nft", label: "NFT", color: "#d1d10a" },
+      { to: "/desci", label: "DeSci", color: "orange" },
+    ],
+    [
+      { to: "/film", label: "Film", color: "#000000" },
+      { to: "/gaming", label: "Gaming", color: "green" },
+    ],
+    [
+      { to: "/awesome-news", label: "Awesome News", color: "#0d9488" },
+      { to: "/a-rich-mans-news", label: "A Rich Mans News", color: "#ff6600" },
+      { to: "/brutal-news", label: "Brutal News", color: "#8b0000" },
+    ],
   ],
   denizen: [
-    { to: "/denizen/good-books", label: "Books", color: "#053eff" },
-    { to: "/denizen/open-source-ai", label: "Open Source AI", color: "purple" },
-    { to: "/denizen/cool-hardware", label: "Cool Hardware", color: "green" },
-    { to: "/denizen/nature", label: "Nature", color: "#5d6d2a" },
-    { to: "/denizen/health-and-fitness", label: "Health & Fitness", color: "red" },
-    { to: "/denizen/ai-agriculture", label: "AI Agriculture", color: "orange" },
-    { to: "/denizen/online-courses", label: "Learning Tools", color: "brown" },
-    { to: "/denizen/travel-destinations", label: "Destinations", color: "#122ea8" },
+    [
+      { to: "/denizen/good-books", label: "Books", color: "#053eff" },
+      { to: "/denizen/open-source-ai", label: "Open Source AI", color: "purple" },
+      { to: "/denizen/cool-hardware", label: "Cool Hardware", color: "green" },
+    ],
+    [
+      { to: "/denizen/nature", label: "Nature", color: "#5d6d2a" },
+      { to: "/denizen/health-and-fitness", label: "Health & Fitness", color: "red" },
+      { to: "/denizen/ai-agriculture", label: "AI Agriculture", color: "orange" },
+    ],
+    [
+      { to: "/denizen/online-courses", label: "Learning Tools", color: "brown" },
+      { to: "/denizen/travel-destinations", label: "Destinations", color: "#122ea8" },
+    ],
   ],
   degen: [
-    { to: "/degen/dark-ai", label: "Dark AI", color: "#053eff" },
-    { to: "/degen/robotics", label: "Robotics", color: "orange" },
-    { to: "/degen/cyberhacks", label: "CyberHacks", color: "green" },
-    { to: "/degen/psychedelia", label: "Psychedelia", color: "#5d6d2a" },
-    { to: "/degen/gangsta-rap", label: "Gangsta Rap", color: "black" },
-    { to: "/degen/politics", label: "Politics", color: "purple" },
-    { to: "/degen/sportsbetting", label: "Sportsbetting", color: "red" },
-    { to: "/degen/degen", label: "DEGEN", color: "#122ea8" },
+    [
+      { to: "/degen/dark-ai", label: "Dark AI", color: "#053eff" },
+      { to: "/degen/robotics", label: "Robotics", color: "orange" },
+      { to: "/degen/cyberhacks", label: "CyberHacks", color: "green" },
+    ],
+    [
+      { to: "/degen/psychedelia", label: "Psychedelia", color: "#5d6d2a" },
+      { to: "/degen/gangsta-rap", label: "Gangsta Rap", color: "black" },
+      { to: "/degen/politics", label: "Politics", color: "purple" },
+    ],
+    [
+      { to: "/degen/sportsbetting", label: "Sportsbetting", color: "red" },
+      { to: "/degen/degen", label: "DEGEN", color: "#122ea8" },
+    ],
   ],
 };
 
-const MAIN_BOTTOM_ROW_ITEMS: HubMenuItem[] = [
-  { to: "/awesome-news", label: "Awesome News", color: "#0d9488" },
-  { to: "/a-rich-mans-news", label: "A Rich Mans News", color: "#ff6600" },
-  { to: "/brutal-news", label: "Brutal News", color: "#8b0000", mobileCenterSpan: true },
-];
-
 /**
- * Shared 3-column aligned menu grid across `/`, `/denizen`, and `/degen`.
- * Desktop shows `[flank] [3-column aligned grid] [flank]`; mobile switches cleanly
- * to a 2x4 centered grid with flank switchers neatly below so links never collide.
+ * Centered compact rows matching the original TopNews / Denizen / Degen menu style.
+ * Scales smoothly on mobile so rows stay centered and links never wrap mid-label or collide with flanks.
  */
 export function HubCategoryNavigation({
   hub = "main",
@@ -265,7 +279,7 @@ export function HubCategoryNavigation({
 }) {
   const leftIsHomeSmiley = hub === "denizen";
   const rightIsHomeSmiley = hub === "degen";
-  const items = HUB_MENU_ITEMS[hub];
+  const rows = HUB_MENU_ROWS[hub];
 
   return (
     <nav
@@ -295,39 +309,21 @@ export function HubCategoryNavigation({
         </Link>
       )}
 
-      <div className="tn-hub-grid">
-        {items.map((item) => (
-          <div key={item.to} className="tn-hub-grid-cell">
-            <Link
-              className="tn-hub-link"
-              style={{ color: item.color }}
-              to={item.to}
-            >
-              <u>{item.label}</u>
-            </Link>
+      <div className="tn-hub-rows">
+        {rows.map((row, rowIdx) => (
+          <div key={rowIdx} className="tn-hub-row">
+            {row.map((item) => (
+              <Link
+                key={item.to}
+                className="tn-hub-link"
+                style={{ color: item.color }}
+                to={item.to}
+              >
+                <u>{item.label}</u>
+              </Link>
+            ))}
           </div>
         ))}
-        <div className="tn-hub-grid-spacer" aria-hidden="true" />
-        {hub === "main"
-          ? MAIN_BOTTOM_ROW_ITEMS.map((item) => (
-              <div
-                key={item.to}
-                className={
-                  item.mobileCenterSpan
-                    ? "tn-hub-grid-cell tn-hub-grid-cell--mobile-span"
-                    : "tn-hub-grid-cell"
-                }
-              >
-                <Link
-                  className="tn-hub-link"
-                  style={{ color: item.color }}
-                  to={item.to}
-                >
-                  <u>{item.label}</u>
-                </Link>
-              </div>
-            ))
-          : null}
       </div>
 
       {rightIsHomeSmiley ? (

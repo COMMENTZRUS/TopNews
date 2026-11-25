@@ -194,7 +194,7 @@ and (max-width : 750px) {
 }
 
 
-/* Hub menu pages (/, /denizen, /degen): consistent 3-column alignment + responsive mobile layout */
+/* Hub menu pages (/, /denizen, /degen): classic compact centered rows + mobile responsive */
 .tn-hub-shell {
   min-height: 100dvh;
   width: 100%;
@@ -215,46 +215,48 @@ and (max-width : 750px) {
 }
 
 .tn-hub-shell-inner--main {
-  font-size: clamp(20px, 2.7vw, 34px);
+  font-size: clamp(22px, 3vw, 36px);
 }
 
 .tn-hub-shell-inner--denizen,
 .tn-hub-shell-inner--degen {
-  font-size: clamp(21px, 2.5vw, 32px);
+  font-size: clamp(21px, 2.8vw, 33px);
 }
 
 .tn-hub-nav {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  width: min(94vw, 940px);
+  width: min(94vw, 880px);
   margin-left: auto;
   margin-right: auto;
-  column-gap: clamp(8px, 1.8vw, 24px);
+  column-gap: clamp(8px, 1.5vw, 18px);
   position: relative;
   z-index: 4;
   box-sizing: border-box;
 }
 
 .tn-hub-nav--main {
-  width: min(94vw, 980px);
+  width: min(94vw, 900px);
 }
 
-.tn-hub-grid {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: center;
-  justify-items: center;
+.tn-hub-rows {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  column-gap: clamp(16px, 2.8vw, 34px);
-  row-gap: clamp(6px, 1.2vh, 12px);
-  margin: 0 auto;
+  justify-content: center;
+  gap: 8px;
   min-width: 0;
 }
 
-.tn-hub-grid-cell {
-  white-space: nowrap;
-  text-align: center;
+.tn-hub-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: clamp(10px, 1.5vw, 18px);
+  row-gap: 6px;
   line-height: 1.25;
 }
 
@@ -271,40 +273,34 @@ and (max-width : 750px) {
   }
 
   .tn-hub-shell-inner--main {
-    font-size: clamp(17px, 4.7vw, 22px);
+    font-size: clamp(19px, 5.2vw, 24px);
   }
 
   .tn-hub-shell-inner--denizen,
   .tn-hub-shell-inner--degen {
-    font-size: clamp(17px, 4.7vw, 22px);
+    font-size: clamp(16px, 4.4vw, 21px);
   }
 
   .tn-hub-nav,
   .tn-hub-nav--main {
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto auto;
     row-gap: 16px;
     column-gap: 0;
   }
 
-  .tn-hub-grid {
+  .tn-hub-rows {
     grid-column: 1 / -1;
     grid-row: 1;
-    grid-template-columns: repeat(2, auto);
-    column-gap: clamp(14px, 5vw, 28px);
-    row-gap: 10px;
+    gap: 8px;
     width: 100%;
   }
 
-  .tn-hub-grid-spacer {
-    display: none;
-  }
-
-  .tn-hub-grid-cell--mobile-span {
-    grid-column: 1 / -1;
-    justify-self: center;
+  .tn-hub-row {
+    column-gap: 12px;
+    row-gap: 6px;
   }
 
   .tn-hub-flank--left {
