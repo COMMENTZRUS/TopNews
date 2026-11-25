@@ -148,22 +148,7 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
           threadBounty?.bountyWinnerCommentId === comment._id;
 
         return (
-          <div
-            key={comment._id}
-            style={{
-              marginBottom: "14px",
-              ...(isWinner
-                ? {
-                    borderLeft: "3px solid #14b87a",
-                    paddingLeft: "8px",
-                    paddingTop: "4px",
-                    paddingBottom: "4px",
-                    background: "#f2fdf8",
-                    borderRadius: "4px",
-                  }
-                : {}),
-            }}
-          >
+          <div key={comment._id} style={{ marginBottom: "14px" }}>
             <div className="default">
               <div style={{ marginTop: "2px", marginBottom: isCollapsed ? "2px" : "-10px" }}>
                 <span className="comhead">
@@ -229,7 +214,7 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
                       cursor: "pointer",
                       fontSize: "10px",
                       padding: "0 3px",
-                      fontFamily: "monospace",
+                      fontFamily: "inherit",
                     }}
                   >
                     {isCollapsed ? `[+${hiddenCount} more]` : "[-]"}

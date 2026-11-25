@@ -287,19 +287,8 @@ export default function CategoryInstancePage() {
                           </div>
                         ) : null}
                         {duplicateItem ? (
-                          <div
-                            style={{
-                              marginTop: 6,
-                              padding: "6px 10px",
-                              borderRadius: 4,
-                              background: "#fff4d6",
-                              border: "1px solid #f0c96d",
-                              color: "#7a4900",
-                              fontSize: "12px",
-                              maxWidth: "520px",
-                            }}
-                          >
-                            Heads up — this URL was already submitted:{" "}
+                          <div style={{ marginTop: 4, fontSize: "11px", color: "#555" }}>
+                            Already submitted:{" "}
                             <Link
                               to={itemThreadHref(
                                 pathPrefixForCategoryKey(duplicateItem.category || "Crypto"),
@@ -312,12 +301,12 @@ export default function CategoryInstancePage() {
                                   duplicateItem.id,
                                 )
                               }
-                              style={{ fontWeight: 600, color: "#7a4900", textDecoration: "underline" }}
+                              style={{ textDecoration: "underline", color: "#000" }}
                             >
                               {duplicateItem.title}
                             </Link>
                             {typeof duplicateItem.points === "number"
-                              ? ` (${duplicateItem.points} pts)`
+                              ? ` (${duplicateItem.points} points)`
                               : ""}
                           </div>
                         ) : null}
@@ -330,7 +319,7 @@ export default function CategoryInstancePage() {
                       </td>
                     </tr>
                     <tr>
-                      <td style={{ verticalAlign: "top", paddingTop: 4 }}>bounty</td>
+                      <td>bounty</td>
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <input
@@ -339,8 +328,8 @@ export default function CategoryInstancePage() {
                             step="any"
                             value={bountyAmountDraft}
                             onChange={(e) => setBountyAmountDraft(e.currentTarget.value)}
-                            placeholder="Optional (e.g. 0.1)"
-                            style={{ width: "130px" }}
+                            placeholder="optional"
+                            style={{ width: "96px" }}
                             aria-label="Optional bounty amount"
                           />
                           <select
@@ -353,8 +342,8 @@ export default function CategoryInstancePage() {
                             <option value="SOL">SOL</option>
                             <option value="USDC">USDC</option>
                           </select>
-                          <span style={{ fontSize: "11px", color: "#666" }}>
-                            Optional Solana reward for the best answer (ideal for AskCN: posts).
+                          <span style={{ fontSize: "10px", color: "#828282" }}>
+                            optional Solana reward for Ask posts
                           </span>
                         </div>
                       </td>

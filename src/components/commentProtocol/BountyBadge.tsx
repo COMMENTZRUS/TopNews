@@ -13,7 +13,7 @@ export interface ItemBountyInfo {
   bountyAwardedTx?: string | null;
 }
 
-/** Compact pill shown on feed rows & item headers when a post has a SOL/USDC bounty. */
+/** Minimal HN-style inline tag shown on feed rows & item headers only when a post has a bounty. */
 export function ItemBountyPill({
   amount,
   mint,
@@ -27,32 +27,26 @@ export function ItemBountyPill({
   const awarded = Boolean(awardedTx);
   return (
     <span
+      className="comhead"
       title={
         awarded
           ? `Bounty of ${amount} ${mint} awarded on Solana`
           : `Open ${amount} ${mint} bounty for the best answer`
       }
       style={{
-        display: "inline-block",
         fontSize: "10px",
-        lineHeight: "14px",
-        fontWeight: 600,
-        padding: "1px 6px",
-        borderRadius: "10px",
+        color: "#666",
         marginLeft: "4px",
-        flexShrink: 0,
         whiteSpace: "nowrap",
-        background: awarded ? "#e6f9f0" : "#fff4d6",
-        color: awarded ? "#0d7a4f" : "#8a5300",
-        border: awarded ? "1px solid #9ce4c4" : "1px solid #f0c96d",
+        flexShrink: 0,
       }}
     >
-      {awarded ? `✓ ${amount} ${mint} awarded` : `🏆 ${amount} ${mint} bounty`}
+      {awarded ? `[awarded: ${amount} ${mint}]` : `[bounty: ${amount} ${mint}]`}
     </span>
   );
 }
 
-/** Badge rendered on the winning answer comment once a bounty is paid out. */
+/** Subtle inline comhead tag rendered on the winning answer comment once a bounty is paid out. */
 export function WinningAnswerBadge({
   amount,
   mint,
@@ -63,30 +57,17 @@ export function WinningAnswerBadge({
   txSignature: string;
 }) {
   return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 4,
-        fontSize: "10px",
-        fontWeight: 700,
-        padding: "1px 6px",
-        borderRadius: "10px",
-        marginLeft: "6px",
-        background: "#e6f9f0",
-        color: "#0d7a4f",
-        border: "1px solid #9ce4c4",
-      }}
-    >
-      <span>🏆 Winning Answer · {amount} {mint}</span>
+    <span className="comhead" style={{ fontSize: "10px", color: "#555" }}>
+      | <strong>winning answer</strong> ({amount} {mint} ·{" "}
       <a
         href={`https://solscan.io/tx/${encodeURIComponent(txSignature)}`}
         target="_blank"
         rel="noopener noreferrer"
-        style={{ color: "#0d7a4f", textDecoration: "underline", fontWeight: 500 }}
+        style={{ color: "#555", textDecoration: "underline" }}
       >
         tx
       </a>
+      ){" "}
     </span>
   );
 }
@@ -169,25 +150,23 @@ export function AwardBountyButton({
   };
 
   return (
-    <span style={{ marginLeft: 6 }}>
-      <button
-        type="button"
-        onClick={() => void handleAward()}
-        disabled={pending}
+    <span>
+      |{" "}
+      <a
+        href="#award-bounty"
+        onClick={(e) => {
+          e.preventDefault();
+          void handleAward();
+        }}
         style={{
-          fontSize: "10px",
-          fontWeight: 600,
-          padding: "1px 6px",
-          borderRadius: "4px",
-          border: "1px solid #d9a520",
-          background: "#fff4d6",
-          color: "#7a4900",
+          color: "#828282",
           cursor: pending ? "wait" : "pointer",
+          textDecoration: "underline",
         }}
       >
-        {pending ? "Awarding..." : `🏆 Award ${bounty.bountyAmount} ${bounty.bountyMint}`}
-      </button>
-      {error ? <span style={{ color: "#c00", fontSize: "10px", marginLeft: 4 }}>{error}</span> : null}
+        {pending ? "awarding..." : `award ${bounty.bountyAmount} ${bounty.bountyMint}`}
+      </a>{" "}
+      {error ? <span style={{ color: "#c00", fontSize: "10px" }}>({error}) </span> : null}
     </span>
   );
 }

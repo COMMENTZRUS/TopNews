@@ -284,49 +284,29 @@ const CryptoSelectedItem: React.FC = () => {
             ) : null}
             {effectiveBountyAmount && effectiveBountyAmount > 0 && effectiveBountyMint ? (
               <tr>
-                <td style={{ paddingTop: "10px", paddingLeft: "59px" }}>
-                  <div
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      padding: "6px 10px",
-                      borderRadius: "6px",
-                      fontSize: "12px",
-                      background: effectiveAwardedTx ? "#e6f9f0" : "#fff8e1",
-                      color: effectiveAwardedTx ? "#0d7a4f" : "#7a4900",
-                      border: effectiveAwardedTx ? "1px solid #9ce4c4" : "1px solid #f0c96d",
-                    }}
-                  >
-                    {effectiveAwardedTx ? (
-                      <>
-                        <strong>
-                          ✓ Bounty Awarded: {effectiveBountyAmount} {effectiveBountyMint}
-                        </strong>
-                        <span>paid on Solana ·</span>
-                        <a
-                          href={`https://solscan.io/tx/${encodeURIComponent(effectiveAwardedTx)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: "#0d7a4f", textDecoration: "underline", fontWeight: 600 }}
-                        >
-                          View on Solscan
-                        </a>
-                      </>
-                    ) : (
-                      <>
-                        <strong>
-                          🏆 Open Bounty: {effectiveBountyAmount} {effectiveBountyMint}
-                        </strong>
-                        <span>
-                          {isItemOwner
-                            ? 'Click "Award" on the best answer below to pay directly from your Solana wallet.'
-                            : `Post the best answer below — ${item?.author} can award it directly on Solana.`}
-                        </span>
-                      </>
-                    )}
-                  </div>
+                <td style={{ paddingTop: "6px", paddingLeft: "59px", fontSize: "10px", color: "#828282" }}>
+                  {effectiveAwardedTx ? (
+                    <>
+                      bounty: {effectiveBountyAmount} {effectiveBountyMint} awarded (
+                      <a
+                        href={`https://solscan.io/tx/${encodeURIComponent(effectiveAwardedTx)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "#828282", textDecoration: "underline" }}
+                      >
+                        tx
+                      </a>
+                      )
+                    </>
+                  ) : isItemOwner ? (
+                    <>
+                      bounty: {effectiveBountyAmount} {effectiveBountyMint} open — click &ldquo;award&rdquo; on a comment below to pay via Solana
+                    </>
+                  ) : (
+                    <>
+                      bounty: {effectiveBountyAmount} {effectiveBountyMint} open
+                    </>
+                  )}
                 </td>
               </tr>
             ) : null}

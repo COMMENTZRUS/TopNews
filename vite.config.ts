@@ -55,22 +55,5 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: "dist",
     chunkSizeWarningLimit: 1200,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("@privy-io") || id.includes("styled-components")) {
-            return "privy";
-          }
-          if (id.includes("@solana")) {
-            return "solana";
-          }
-          if (id.includes("react-router") || id.includes("react-dom") || id.includes("/react/")) {
-            return "react-vendor";
-          }
-          return undefined;
-        },
-      },
-    },
   },
 }));

@@ -202,14 +202,6 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
             style={{
               marginLeft: `${marginLeft}px`,
               marginBottom: "8px",
-              ...(isWinner
-                ? {
-                    borderLeft: "3px solid #14b87a",
-                    paddingLeft: "8px",
-                    background: "#f2fdf8",
-                    borderRadius: "4px",
-                  }
-                : {}),
             }}
           >
             <div className="default">
@@ -268,7 +260,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       cursor: "pointer",
                       fontSize: "10px",
                       padding: "0 3px",
-                      fontFamily: "monospace",
+                      fontFamily: "inherit",
                     }}
                   >
                     {isCollapsed ? `[+${hiddenCount} more]` : "[-]"}
