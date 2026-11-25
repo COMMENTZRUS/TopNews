@@ -239,12 +239,22 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const p = (async () => {
         setUsernameLoading(true);
         try {
-          const res = await fetch(
-            `${getApiBase()}/users/find/privy/${encodeURIComponent(String(privyId))}`,
-          );
+          const token = await actionsRef.current.getAccessToken();
+          if (!token) return readCachedUsername();
+          const res = await fetch(`${getApiBase()}/users/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
           if (res.ok) {
-            const doc = await res.json();
+            const doc = (await res.json()) as {
+              username?: string;
+              upvotedSubmissions?: unknown[];
+            } | null;
             const fetched = String(doc?.username || "").trim();
+            if (Array.isArray(doc?.upvotedSubmissions)) {
+              setUpvotedSubmissionIds(
+                new Set(doc.upvotedSubmissions.map((id) => String(id))),
+              );
+            }
             if (fetched) {
               setCachedUsername(fetched);
               return fetched;
@@ -272,7 +282,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return readCachedUsername();
   }, [authenticated, user?.id, setCachedUsername]);
 
-  // Fetch username once whenever authenticated user changes.
+  // Fetch self profile + upvoted IDs once whenever authenticated user changes.
   useEffect(() => {
     if (authenticated && user?.id) {
       void resolveUsername();
@@ -283,8 +293,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [authenticated, user?.id, ready, resolveUsername]);
 
   const refreshUpvotedIds = useCallback(async (): Promise<Set<string>> => {
-    const activeName = username ?? readCachedUsername();
-    if (!activeName || !authenticated) {
+    if (!authenticated) {
       const empty = new Set<string>();
       setUpvotedSubmissionIds(empty);
       return empty;
@@ -294,12 +303,14 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
     const p = (async () => {
       try {
-        const res = await fetch(
-          `${getApiBase()}/users/findProtected/${encodeURIComponent(activeName)}`,
-          { method: "GET", headers: { "Content-Type": "application/json" } },
-        );
+        const token = await actionsRef.current.getAccessToken();
+        if (!token) return upvotedRef.current;
+        const res = await fetch(`${getApiBase()}/users/me`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+        });
         if (!res.ok) throw new Error(`Error: ${res.status}`);
-        const data = (await res.json()) as { upvotedSubmissions?: unknown[] };
+        const data = (await res.json()) as { upvotedSubmissions?: unknown[] } | null;
         const ids = Array.isArray(data?.upvotedSubmissions)
           ? data.upvotedSubmissions.map((id) => String(id))
           : [];
@@ -314,14 +325,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     })();
     upvotedFetchPromiseRef.current = p;
     return p;
-  }, [authenticated, username]);
-
-  // Load upvoted IDs once after username resolves while authenticated.
-  useEffect(() => {
-    if (authenticated && username) {
-      void refreshUpvotedIds();
-    }
-  }, [authenticated, username, refreshUpvotedIds]);
+  }, [authenticated]);
 
   const markItemUpvotedLocal = useCallback((id: string, upvoted: boolean) => {
     setUpvotedSubmissionIds((prev) => {

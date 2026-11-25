@@ -100,8 +100,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   });
   const [loading, setLoading] = useState<boolean>(() => items.length === 0);
 
-  const { login, authenticated } = usePrivy();
-  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { login, authenticated, getAccessToken } = usePrivy();
+  const { upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
 
   useEffect(() => {
     setCurrentPage(0);
@@ -145,8 +145,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       login();
       return;
     }
-    const voter = username ?? localStorage.getItem("username");
-    if (!voter) {
+    const token = await getAccessToken();
+    if (!token) {
       login();
       return;
     }
@@ -166,8 +166,11 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     try {
       const response = await fetch(`${getApiBase()}/items/${endpoint}/${encodeURIComponent(id)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentUserName: voter }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
       });
       if (!response.ok) throw new Error("Vote request failed");
       const updated = (await response.json()) as FeedItem | null;
@@ -195,13 +198,21 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   };
 
   const handleDelete = async (id: string) => {
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
     const prevSnapshot = items;
     setItems((prev) => prev.filter((it) => String(it._id ?? it.id ?? "") !== id));
     feedCache.delete(`${mode}:${feedKey}:${currentPage}`);
     try {
       const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
       });
       if (!response.ok) throw new Error("Delete failed");
     } catch (error) {

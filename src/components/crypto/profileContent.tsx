@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { useViewerSession } from "../../assets/providers/authBridge";
+import { usePrivy } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 
@@ -19,8 +19,7 @@ interface User {
 
 const IndexCurrentUser: React.FC = () => {
   const navigate = useNavigate();
-  const { username } = useViewerSession();
-  const activeUser = username ?? localStorage.getItem("username");
+  const { authenticated, login, getAccessToken } = usePrivy();
   const [user, setUser] = useState<User | null>(null);
   const [changeEmail, setChangeEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
@@ -33,14 +32,17 @@ const IndexCurrentUser: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!activeUser) return;
+    if (!authenticated) return;
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch(
-          `${getApiBase()}/users/findProtected/${encodeURIComponent(activeUser)}`,
-          { method: "GET", signal: controller.signal },
-        );
+        const token = await getAccessToken();
+        if (!token || controller.signal.aborted) return;
+        const response = await fetch(`${getApiBase()}/users/me`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
         if (!response.ok) throw new Error(`Error: ${response.status}`);
         const data = (await response.json()) as User;
         if (!controller.signal.aborted) setUser(data);
@@ -50,7 +52,7 @@ const IndexCurrentUser: React.FC = () => {
       }
     })();
     return () => controller.abort();
-  }, [activeUser]);
+  }, [authenticated, getAccessToken]);
 
   const toggleEmailChange = () => {
     setChangeEmail((prev) => !prev);
@@ -59,10 +61,18 @@ const IndexCurrentUser: React.FC = () => {
   const updateUserField = async (field: string, value: string) => {
     const userId = user?.id ?? user?._id;
     if (!userId) return;
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
     try {
       const response = await fetch(`${getApiBase()}/users/${encodeURIComponent(userId)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ [field]: value }),
       });
       if (!response.ok) throw new Error(`Error: ${response.status}`);
@@ -75,18 +85,24 @@ const IndexCurrentUser: React.FC = () => {
   };
 
   const createJob = async () => {
-    if (!activeUser || !jobDetails.category) return;
+    if (!jobDetails.category) return;
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
     try {
       const response = await fetch(`${getApiBase()}/jobs`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           title: jobDetails.title,
           url: jobDetails.url,
           text: jobDetails.body || undefined,
           category: jobDetails.category,
-          author: activeUser,
-          isFlagged: 0,
         }),
       });
       if (!response.ok) throw new Error("Error posting job");

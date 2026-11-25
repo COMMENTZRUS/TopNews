@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { Link } from "react-router-dom";
+import { usePrivy } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 
@@ -16,6 +17,7 @@ interface JobItem {
 }
 
 const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
+  const { login, getAccessToken } = usePrivy();
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
 
@@ -57,12 +59,20 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
   }, [categoryKey, currentPage]);
 
   const deleteJob = async (id: string) => {
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
     const prev = jobs;
     setJobs((list) => list.filter((j) => j._id !== id));
     try {
       const response = await fetch(`${getApiBase()}/jobs/${encodeURIComponent(id)}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
       });
       if (!response.ok) setJobs(prev);
     } catch (e) {

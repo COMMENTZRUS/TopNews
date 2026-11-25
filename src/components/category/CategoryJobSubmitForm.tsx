@@ -10,7 +10,7 @@ type Props = {
 };
 
 export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanceTitle }: Props) {
-  const { login } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
@@ -21,6 +21,11 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
     const form = event.currentTarget;
     const username = await resolveUsername();
     if (!username) {
+      login();
+      return;
+    }
+    const token = await getAccessToken();
+    if (!token) {
       login();
       return;
     }
@@ -36,14 +41,15 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
     try {
       const res = await fetch(`${getApiBase()}/jobs`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           title,
           url,
           text: text || undefined,
-          author: username,
           category: categoryKey,
-          isFlagged: 0,
         }),
       });
       if (!res.ok) {

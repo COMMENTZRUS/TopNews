@@ -1,4 +1,28 @@
 {
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "toptop.network"
+        }
+      ],
+      "destination": "https://topnews.network/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.toptop.network"
+        }
+      ],
+      "destination": "https://topnews.network/:path*",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",
@@ -22,6 +46,10 @@
       "source": "/(.*)",
       "headers": [
         {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains; preload"
+        },
+        {
           "key": "X-Content-Type-Options",
           "value": "nosniff"
         },
@@ -32,14 +60,44 @@
         {
           "key": "X-Frame-Options",
           "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
         }
       ]
     }
   ],
   "rewrites": [
     {
+      "source": "/:hub(denizen|degen)/:cat/item/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(Twitterbot|facebookexternalhit|Discordbot|TelegramBot|Slackbot|LinkedInBot|WhatsApp).*"
+        }
+      ],
+      "destination": "/api/og-item?id=:id&path=:hub/:cat"
+    },
+    {
+      "source": "/:cat/item/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(Twitterbot|facebookexternalhit|Discordbot|TelegramBot|Slackbot|LinkedInBot|WhatsApp).*"
+        }
+      ],
+      "destination": "/api/og-item?id=:id&path=:cat"
+    },
+    {
       "source": "/api/topnews/:path*",
       "destination": "https://topnews-api-production.up.railway.app/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/:path*"
     },
     {
       "source": "/(.*)",

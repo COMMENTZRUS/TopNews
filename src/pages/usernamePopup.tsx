@@ -15,7 +15,7 @@ const Popup: React.FC = () => {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
   const { isPopupOpen, setPopupOpen, usernameInput, setUsernameInput } = usePopup();
-  const { logout, user } = usePrivy();
+  const { logout, getAccessToken } = usePrivy();
   const { setCachedUsername } = useViewerSession();
 
   async function handleSubmit() {
@@ -23,16 +23,21 @@ const Popup: React.FC = () => {
     if (!trimmed || submitting) return;
     setSubmitting(true);
     try {
+      const token = await getAccessToken();
       const response = await fetch(`${getApiBase()}/users`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
-          privyId: user?.id ?? "",
           username: trimmed,
         }),
       });
       if (!response.ok) {
-        throw new Error(`Network response was not ok: ${response.statusText}`);
+        const err = (await response.json().catch(() => null)) as { message?: string } | null;
+        alert(err?.message || `Unable to create account (${response.status})`);
+        return;
       }
       const data: UserResponse = await response.json();
       setCachedUsername(data.username || trimmed);

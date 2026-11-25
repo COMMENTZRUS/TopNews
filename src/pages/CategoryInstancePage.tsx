@@ -27,7 +27,7 @@ const DegenCategoryBanner = lazy(() =>
 const SUBNAV: CategoryView[] = ["new", "comments", "ask", "show", "jobs", "submit"];
 
 export default function CategoryInstancePage() {
-  const { login } = usePrivy();
+  const { login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -81,17 +81,22 @@ export default function CategoryInstancePage() {
 
     setSubmitting(true);
     try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
       const response = await fetch(`${getApiBase()}/items`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           title: submitTitle,
           emoji: submitEmoji,
           url: submitUrl,
-          points: 0,
           text: submitText,
-          author: username,
-          isFlagged: 0,
           category: categoryKey,
         }),
       });

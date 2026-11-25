@@ -24,8 +24,8 @@ interface Item {
 
 const CryptoSelectedItem: React.FC = () => {
   const [item, setItem] = useState<Item | null>(null);
-  const { login, authenticated } = usePrivy();
-  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { login, authenticated, getAccessToken } = usePrivy();
+  const { upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
   const { setItemComments } = usePopup();
   const { id } = useParams<{ id: string }>();
 
@@ -57,8 +57,8 @@ const CryptoSelectedItem: React.FC = () => {
       login();
       return;
     }
-    const voter = username ?? localStorage.getItem("username");
-    if (!voter) {
+    const token = await getAccessToken();
+    if (!token) {
       login();
       return;
     }
@@ -73,8 +73,11 @@ const CryptoSelectedItem: React.FC = () => {
     try {
       const response = await fetch(`${getApiBase()}/items/${endpoint}/${encodeURIComponent(itemId)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentUserName: voter }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
       });
       if (!response.ok) throw new Error("Network response was not ok");
       const updated = (await response.json()) as Item | null;
@@ -90,10 +93,18 @@ const CryptoSelectedItem: React.FC = () => {
 
   const handleDelete = async (itemId: string) => {
     if (!itemId) return;
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
     try {
       const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(itemId)}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
       });
       if (response.ok) setItem(null);
     } catch (error) {

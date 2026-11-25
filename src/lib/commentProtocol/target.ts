@@ -55,8 +55,13 @@ export async function computeTargetHash(type: CommentTargetType, id: string): Pr
   return sha256Hex(`${type}:${normalized}`);
 }
 
+const CANONICAL_PUBLIC_ORIGIN = (
+  import.meta.env.VITE_CANONICAL_PUBLIC_ORIGIN || "https://topnews.network"
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 export function itemThreadTargetUrl(pathPrefix: string, itemId: string): CommentTarget {
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://topnews.network";
-  const id = normalizeUrlTarget(`${origin}${pathPrefix}/item/${itemId}`);
+  const id = normalizeUrlTarget(`${CANONICAL_PUBLIC_ORIGIN}${pathPrefix}/item/${itemId}`);
   return { type: "url", id };
 }

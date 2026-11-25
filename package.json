@@ -19,21 +19,16 @@
     "@solana/kit": "^6.9.0",
     "@solana/spl-token": "^0.4.14",
     "@solana/web3.js": "^1.98.4",
-    "bs58": "^6.0.0",
     "emoji-picker-element": "^1.29.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-helmet-async": "^2.0.5",
-    "react-router-dom": "^7.1.0",
-    "tweetnacl": "^1.0.3",
-    "viem": "^2.21.57"
+    "react-router-dom": "^7.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
     "@types/node": "^25.9.1",
     "@types/react": "^18.3.17",
     "@types/react-dom": "^18.3.5",
-    "@types/react-router-dom": "^5.3.3",
     "@vitejs/plugin-react": "^4.3.4",
     "eslint": "^9.15.0",
     "eslint-plugin-react-hooks": "^5.0.0",

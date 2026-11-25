@@ -1,14 +1,20 @@
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-
 import HeaderMain from "./header";
-import { DegenCategoryBanner } from "../components/DegenCategoryBanner";
-import { DenizenCategoryBanner } from "../components/DenizenCategoryBanner";
+import { getApiBase } from "../lib/apiBase";
 import {
   hubBarBackground,
   matchCategoryJobsSelectedPath,
   type CategoryInstanceDef,
 } from "../lib/categoryInstances";
+import { safeExternalHref, stripToDomain, timeSince } from "../lib/safeUrl";
+
+const DegenCategoryBanner = lazy(() =>
+  import("../components/DegenCategoryBanner").then((m) => ({ default: m.DegenCategoryBanner })),
+);
+const DenizenCategoryBanner = lazy(() =>
+  import("../components/DenizenCategoryBanner").then((m) => ({ default: m.DenizenCategoryBanner })),
+);
 
 const NAV: { seg: string; label: string }[] = [
   { seg: "new", label: "new" },
@@ -18,6 +24,16 @@ const NAV: { seg: string; label: string }[] = [
   { seg: "jobs", label: "jobs" },
   { seg: "submit", label: "submit" },
 ];
+
+interface JobDetail {
+  _id?: string;
+  id?: string;
+  title: string;
+  url?: string;
+  text?: string;
+  author?: string;
+  createdAt?: string;
+}
 
 export default function CategoryJobSelectedPage() {
   const { pathname } = useLocation();
@@ -41,22 +57,50 @@ function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
   const { title, accent, pathPrefix } = def;
   const showDenizenCategoryBanner = pathPrefix.startsWith("/denizen");
   const showDegenCategoryBanner = pathPrefix.startsWith("/degen");
+  const [job, setJob] = useState<JobDetail | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const script = document.createElement("script");
-    script.src = "/public/cryptoScripts/indexJobItem.js";
-    script.async = true;
-    document.body.appendChild(script);
-    return () => {
-      document.body.removeChild(script);
-    };
+    const selectedJobId = localStorage.getItem("selectedJob") || localStorage.getItem("selectedItem");
+    if (!selectedJobId) {
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(`${getApiBase()}/jobs/${encodeURIComponent(selectedJobId)}`, {
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as JobDetail | null;
+          if (!controller.signal.aborted) setJob(data);
+        }
+      } catch {
+        /* ignore */
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
   }, []);
+
+  const safeUrl = safeExternalHref(job?.url);
+  const domain = safeUrl ? stripToDomain(safeUrl) : "";
 
   return (
     <div id="root">
       <center>
-        {showDenizenCategoryBanner ? <DenizenCategoryBanner /> : null}
-        {showDegenCategoryBanner ? <DegenCategoryBanner /> : null}
+        {showDenizenCategoryBanner ? (
+          <Suspense fallback={null}>
+            <DenizenCategoryBanner />
+          </Suspense>
+        ) : null}
+        {showDegenCategoryBanner ? (
+          <Suspense fallback={null}>
+            <DegenCategoryBanner />
+          </Suspense>
+        ) : null}
         <table id="hnmain" cellPadding={0} cellSpacing={0} width="85%" style={{ backgroundColor: "#f5f8f8" }}>
           <tbody>
             <tr>
@@ -87,7 +131,6 @@ function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
                       </td>
                       <td style={{ textAlign: "right", paddingRight: "4px" }}>
                         <span className="pagetop" style={{ color: "white", display: "block" }}>
-                          <div id="log" style={{ cursor: "pointer" }} />
                           <HeaderMain />
                         </span>
                       </td>
@@ -98,25 +141,37 @@ function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
             </tr>
             <tr id="pagespace" style={{ height: "10px" }} />
             <tr>
-              <td>
-                <table border={0} cellPadding={0} cellSpacing={0} style={{ marginLeft: "10px" }}>
-                  <tbody>
-                    <tr>
-                      <td>
-                        <table className="fatitem" border={0}>
-                          <tbody>
-                            <div id="container111" />
-                          </tbody>
-                        </table>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+              <td style={{ padding: "8px 16px" }}>
+                {loading ? (
+                  <div style={{ fontSize: 12, color: "#666" }}>Loading job...</div>
+                ) : !job ? (
+                  <div style={{ fontSize: 12, color: "#666" }}>
+                    No job selected. <Link to={`${pathPrefix}/jobs`}>Back to jobs</Link>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="titleline">
+                      {safeUrl ? (
+                        <a href={safeUrl} rel="noopener noreferrer nofollow ugc" style={{ color: "black" }}>
+                          {job.title}
+                        </a>
+                      ) : (
+                        <span style={{ color: "black" }}>{job.title}</span>
+                      )}{" "}
+                      <span className="sitebit comhead">{domain ? `(${domain})` : ""}</span>
+                    </div>
+                    <div className="subline" style={{ fontSize: "10px", marginTop: 4 }}>
+                      {job.author ? `by ${job.author} | ` : ""}
+                      {timeSince(job.createdAt)}
+                    </div>
+                    {job.text ? <p style={{ marginTop: 12 }}>{job.text}</p> : null}
+                  </div>
+                )}
               </td>
             </tr>
             <tr>
               <td>
-                <img src="./Hacker News_files/s.gif" height={10} width={0} alt="" />
+                <div style={{ height: 10 }} />
                 <table width="100%" cellSpacing={0} cellPadding={1}>
                   <tbody>
                     <tr>
@@ -126,30 +181,7 @@ function JobSelectedShell({ def }: { def: CategoryInstanceDef }) {
                 </table>
                 <br />
                 <center style={{ fontSize: "8px" }}>
-                  The MIT License (MIT)
-                  <br />
-                  <br />
-                  Copyright (c) 2024 Y Combinator Hacker News
-                  <br />
-                  <br />
-                  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-                  associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction,
-                  including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
-                  and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
-                  subject to the following conditions:
-                  <br />
-                  <br />
-                  The above copyright notice and this permission notice shall be included in all copies or substantial
-                  portions of the Software.
-                  <br />
-                  <br />
-                  THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
-                  BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-                  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
-                  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-                  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-                  <br />
-                  <br />
+                  The MIT License (MIT) · Copyright (c) 2024 Y Combinator Hacker News
                 </center>
               </td>
             </tr>
