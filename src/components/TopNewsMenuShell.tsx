@@ -228,11 +228,6 @@ const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
       { to: "/film", label: "Film", color: "#000000" },
       { to: "/gaming", label: "Gaming", color: "green" },
     ],
-    [
-      { to: "/awesome-news", label: "Awesome News", color: "#0d9488", emoji: "🤩" },
-      { to: "/a-rich-mans-news", label: "A Rich Mans News", color: "#ff6600", emoji: "🤑" },
-      { to: "/brutal-news", label: "Brutal News", color: "#8b0000", emoji: "😬" },
-    ],
   ],
   denizen: [
     [
@@ -313,29 +308,49 @@ export function HubCategoryNavigation({
 
       <div className="tn-hub-rows">
         {rows.map((row, rowIdx) => (
-          <div
-            key={rowIdx}
-            className={
-              hub === "main" && rowIdx === 3
-                ? "tn-hub-row tn-hub-row--main-extra"
-                : "tn-hub-row"
-            }
-          >
+          <div key={rowIdx} className="tn-hub-row">
             {row.map((item) => (
               <Link
                 key={item.to}
-                className={item.emoji ? "tn-hub-link tn-hub-link--emoji" : "tn-hub-link"}
+                className="tn-hub-link"
                 style={{ color: item.color }}
                 to={item.to}
-                title={item.emoji ? item.label : undefined}
-                aria-label={item.emoji ? item.label : undefined}
               >
-                {item.emoji ? item.emoji : <u>{item.label}</u>}
+                <u>{item.label}</u>
               </Link>
             ))}
           </div>
         ))}
       </div>
+
+      {hub === "main" ? (
+        <div className="tn-hub-main-emojis">
+          <Link
+            className="tn-hub-link tn-hub-link--emoji tn-hub-emoji--awesome"
+            to="/awesome-news"
+            title="Awesome News"
+            aria-label="Awesome News"
+          >
+            🤩
+          </Link>
+          <Link
+            className="tn-hub-link tn-hub-link--emoji tn-hub-emoji--rich"
+            to="/a-rich-mans-news"
+            title="A Rich Mans News"
+            aria-label="A Rich Mans News"
+          >
+            🤑
+          </Link>
+          <Link
+            className="tn-hub-link tn-hub-link--emoji tn-hub-emoji--brutal"
+            to="/brutal-news"
+            title="Brutal News"
+            aria-label="Brutal News"
+          >
+            😬
+          </Link>
+        </div>
+      ) : null}
 
       {rightIsHomeSmiley ? (
         <Link
