@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { getApiBase } from "../../lib/apiBase";
+import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPath";
+import { timeSince } from "../../lib/safeUrl";
 
 interface User {
   id?: string;
@@ -8,14 +10,38 @@ interface User {
   username: string;
   about?: string;
   createdAt: string;
+  points?: number;
+  submissions?: string[];
+  comments?: string[];
+}
+
+interface UserCommentRow {
+  _id?: string;
+  id?: string;
+  comment?: string;
+  item?: string;
+  category?: string;
+  points?: number;
+  createdAt?: string;
 }
 
 const IndexSelectedUser: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showComments, setShowComments] = useState(false);
+  const [userComments, setUserComments] = useState<UserCommentRow[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
   const { id } = useParams<{ id: string }>();
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setUser(null);
+    setShowComments(false);
+    setUserComments([]);
     const controller = new AbortController();
     void (async () => {
       try {
@@ -24,28 +50,129 @@ const IndexSelectedUser: React.FC = () => {
           { method: "GET", signal: controller.signal },
         );
         if (!response.ok) throw new Error(`Error: ${response.status}`);
-        const data = (await response.json()) as User;
+        const text = await response.text();
+        const data = text ? (JSON.parse(text) as User | null) : null;
         if (!controller.signal.aborted) setUser(data);
       } catch (error) {
         if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => controller.abort();
   }, [id]);
 
-  if (!user) return <div>Loading...</div>;
+  const handleToggleComments = async () => {
+    if (showComments) {
+      setShowComments(false);
+      return;
+    }
+    setShowComments(true);
+    const ids = Array.isArray(user?.comments) ? user.comments : [];
+    if (ids.length === 0 || userComments.length > 0) return;
+    setCommentsLoading(true);
+    try {
+      const res = await fetch(`${getApiBase()}/comments/comments/findbyIds`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comments: ids }),
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as UserCommentRow[];
+        setUserComments(Array.isArray(rows) ? rows : []);
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  if (loading) return <div>Loading...</div>;
+  if (!user) return <div>No such user.</div>;
+
+  const submissionCount = Array.isArray(user.submissions) ? user.submissions.length : 0;
+  const commentCount = Array.isArray(user.comments) ? user.comments.length : 0;
 
   return (
     <div>
-      <div>
-        <p>User: {user.username}</p>
-        <p>Created: {new Date(user.createdAt).toLocaleDateString()}</p>
-      </div>
-      <div>
-        <p>About:</p>
-        <p>{user.about}</p>
-      </div>
+      <table border={0} cellPadding={2} cellSpacing={0}>
+        <tbody>
+          <tr>
+            <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>user:</td>
+            <td>{user.username}</td>
+          </tr>
+          <tr>
+            <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>created:</td>
+            <td>{new Date(user.createdAt).toLocaleDateString()}</td>
+          </tr>
+          <tr>
+            <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>karma:</td>
+            <td>{user.points ?? 0}</td>
+          </tr>
+          <tr>
+            <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>about:</td>
+            <td>{user.about || ""}</td>
+          </tr>
+          <tr>
+            <td />
+            <td style={{ paddingTop: "8px" }}>
+              <div>
+                <Link
+                  to="/user-submissions"
+                  onClick={() => localStorage.setItem("SelectedUser", user.username)}
+                  style={{ textDecoration: "underline", color: "#000" }}
+                >
+                  submissions ({submissionCount})
+                </Link>
+              </div>
+              <div style={{ marginTop: "4px" }}>
+                <a
+                  href="#comments"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void handleToggleComments();
+                  }}
+                  style={{ textDecoration: "underline", color: "#000", cursor: "pointer" }}
+                >
+                  comments ({commentCount})
+                </a>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      {showComments ? (
+        <div style={{ marginTop: "14px", paddingLeft: "4px" }}>
+          {commentsLoading ? (
+            <div style={{ fontSize: "12px", color: "#828282" }}>Loading comments...</div>
+          ) : userComments.length === 0 ? (
+            <div style={{ fontSize: "12px", color: "#828282" }}>No comments yet.</div>
+          ) : (
+            userComments.map((c, idx) => {
+              const cid = String(c._id ?? c.id ?? idx);
+              const prefix = pathPrefixForCategoryKey(c.category ?? "Crypto");
+              return (
+                <div key={cid} style={{ marginBottom: "10px" }}>
+                  <div className="comhead" style={{ fontSize: "10px", color: "#828282" }}>
+                    {user.username} | {timeSince(c.createdAt)} | {c.points ?? 0} points
+                    {c.item ? (
+                      <>
+                        {" | "}
+                        <Link to={itemThreadHref(prefix, String(c.item))}>context</Link>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="commtext c00" style={{ marginTop: "2px" }}>
+                    {c.comment}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : null}
     </div>
   );
 };

@@ -4,7 +4,7 @@ import IndexSelectedUser from "../components/crypto/userContent";
 
 function CryptoUser() {
   return (
-    <div id="root">
+    <div className="crypto-user-page">
       <center>
         <table
           id="hnmain"
@@ -59,17 +59,20 @@ function CryptoUser() {
             <tr id="pagespace" style={{ height: "10px" }}></tr>
             <tr>
               <td>
-                <table cellPadding="0" cellSpacing="0">
+                <table cellPadding="0" cellSpacing="0" width="100%">
                   <tbody>
-                    <div
-                      style={{
-                        paddingLeft: "20px",
-                        paddingRight: "20px",
-                        paddingTop: "20px",
-                      }}
-                    >
-                      <IndexSelectedUser></IndexSelectedUser>
-                    </div>
+                    <tr>
+                      <td
+                        style={{
+                          paddingLeft: "20px",
+                          paddingRight: "20px",
+                          paddingTop: "12px",
+                          paddingBottom: "12px",
+                        }}
+                      >
+                        <IndexSelectedUser />
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </td>
