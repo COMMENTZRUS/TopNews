@@ -52,7 +52,6 @@ export default function CategoryInstancePage() {
   const [duplicateItem, setDuplicateItem] = useState<DuplicateItemHit | null>(null);
   const [showBountyForm, setShowBountyForm] = useState(false);
   const [bountyAmountDraft, setBountyAmountDraft] = useState("");
-  const [bountyMintDraft, setBountyMintDraft] = useState<"SOL" | "USDC">("SOL");
   const [submitting, setSubmitting] = useState(false);
 
   const inspectSubmitUrl = async (rawUrl: string, shouldFetchTitle: boolean) => {
@@ -177,7 +176,7 @@ export default function CategoryInstancePage() {
       };
       if (parsedBounty > 0) {
         payload.bountyAmount = parsedBounty;
-        payload.bountyMint = bountyMintDraft;
+        payload.bountyMint = "USDC";
       }
       const response = await fetch(`${getApiBase()}/items`, {
         method: "POST",
@@ -335,28 +334,20 @@ export default function CategoryInstancePage() {
                         <td>bounty</td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span style={{ fontSize: "12px", color: "#444" }}>$</span>
                             <input
                               type="number"
-                              min="0"
+                              min="0.01"
                               step="any"
                               value={bountyAmountDraft}
                               onChange={(e) => setBountyAmountDraft(e.currentTarget.value)}
                               placeholder="amount"
                               style={{ width: "96px" }}
-                              aria-label="Optional bounty amount"
+                              aria-label="Optional USDC bounty amount"
                             />
-                            <select
-                              value={bountyMintDraft}
-                              onChange={(e) =>
-                                setBountyMintDraft(e.currentTarget.value === "USDC" ? "USDC" : "SOL")
-                              }
-                              aria-label="Bounty token"
-                            >
-                              <option value="SOL">SOL</option>
-                              <option value="USDC">USDC</option>
-                            </select>
+                            <span style={{ fontSize: "11px", fontWeight: 600, color: "#333" }}>USDC</span>
                             <span style={{ fontSize: "10px", color: "#828282" }}>
-                              optional Solana reward
+                              optional USDC reward
                             </span>
                           </div>
                         </td>
@@ -377,8 +368,8 @@ export default function CategoryInstancePage() {
                                 return !open;
                               });
                             }}
-                            title={showBountyForm ? "Hide bounty option" : "Add optional Solana bounty"}
-                            aria-label="Toggle optional Solana bounty"
+                            title={showBountyForm ? "Hide bounty option" : "Add optional USDC bounty"}
+                            aria-label="Toggle optional USDC bounty"
                             aria-expanded={showBountyForm}
                             style={{
                               background: "none",

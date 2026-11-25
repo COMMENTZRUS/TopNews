@@ -269,6 +269,7 @@ const SelectedItemComments: React.FC<{
                         <AwardBountyButton
                           bounty={threadBounty}
                           commentId={comment._id}
+                          recipientUsername={comment.author}
                           onAwarded={handleBountyAwarded}
                         />
                       ) : null}

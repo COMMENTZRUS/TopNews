@@ -305,6 +305,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                         <AwardBountyButton
                           bounty={bounty}
                           commentId={reply._id}
+                          recipientUsername={reply.author}
                           onAwarded={onBountyAwarded}
                         />
                       ) : null}

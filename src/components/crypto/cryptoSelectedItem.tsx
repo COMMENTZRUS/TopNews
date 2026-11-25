@@ -301,24 +301,41 @@ const CryptoSelectedItem: React.FC = () => {
                 <td style={{ paddingTop: "6px", paddingLeft: "59px", fontSize: "10px", color: "#828282" }}>
                   {effectiveAwardedTx ? (
                     <>
-                      bounty: {effectiveBountyAmount} {effectiveBountyMint} awarded (
-                      <a
-                        href={`https://solscan.io/tx/${encodeURIComponent(effectiveAwardedTx)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: "#828282", textDecoration: "underline" }}
-                      >
-                        tx
-                      </a>
-                      )
+                      bounty:{" "}
+                      {effectiveBountyMint === "USDC"
+                        ? `$${effectiveBountyAmount} USDC`
+                        : `${effectiveBountyAmount} ${effectiveBountyMint}`}{" "}
+                      awarded
+                      {/^[1-9A-HJ-NP-Za-km-z]{32,128}$/.test(effectiveAwardedTx) ? (
+                        <>
+                          {" ("}
+                          <a
+                            href={`https://solscan.io/tx/${encodeURIComponent(effectiveAwardedTx)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "#828282", textDecoration: "underline" }}
+                          >
+                            tx
+                          </a>
+                          )
+                        </>
+                      ) : null}
                     </>
                   ) : isItemOwner ? (
                     <>
-                      bounty: {effectiveBountyAmount} {effectiveBountyMint} open — click &ldquo;award&rdquo; on a comment below to pay via Solana
+                      bounty:{" "}
+                      {effectiveBountyMint === "USDC"
+                        ? `$${effectiveBountyAmount} USDC`
+                        : `${effectiveBountyAmount} ${effectiveBountyMint}`}{" "}
+                      open — click &ldquo;award&rdquo; on a comment below to pay in USDC
                     </>
                   ) : (
                     <>
-                      bounty: {effectiveBountyAmount} {effectiveBountyMint} open
+                      bounty:{" "}
+                      {effectiveBountyMint === "USDC"
+                        ? `$${effectiveBountyAmount} USDC`
+                        : `${effectiveBountyAmount} ${effectiveBountyMint}`}{" "}
+                      open
                     </>
                   )}
                 </td>
