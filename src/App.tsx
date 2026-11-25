@@ -1,7 +1,15 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
+import { RichMansNftGate } from "./components/RichMansNftGate";
 import { CATEGORY_INSTANCES, LEGACY_CATEGORY_REDIRECTS } from "./lib/categoryInstances";
+
+function maybeGateCategory(categoryKey: string, element: ReactNode): ReactNode {
+  if (categoryKey === "a-rich-mans-news") {
+    return <RichMansNftGate>{element}</RichMansNftGate>;
+  }
+  return element;
+}
 
 class RouteErrorBoundary extends Component<
   { children: ReactNode },
@@ -98,14 +106,14 @@ function App() {
           <Route
             key={`${inst.pathPrefix}-csel`}
             path={`${inst.pathPrefix}/comments/selected/:id`}
-            element={<CryptoCommentSelected />}
+            element={maybeGateCategory(inst.categoryKey, <CryptoCommentSelected />)}
           />
         ))}
         {CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-crep`}
             path={`${inst.pathPrefix}/comments/reply/:id`}
-            element={<CryptoReplySelected />}
+            element={maybeGateCategory(inst.categoryKey, <CryptoReplySelected />)}
           />
         ))}
 
@@ -113,20 +121,21 @@ function App() {
           <Route
             key={`${inst.pathPrefix}-item`}
             path={`${inst.pathPrefix}/item/:id`}
-            element={
+            element={maybeGateCategory(
+              inst.categoryKey,
               inst.categoryKey === "AI" ? (
                 <AINewsItem />
               ) : (
                 <CryptoNewsItemShell categoryKey={inst.categoryKey} />
-              )
-            }
+              ),
+            )}
           />
         ))}
         {CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-jobs-selected`}
             path={`${inst.pathPrefix}/jobs-selected`}
-            element={<CategoryJobSelectedPage />}
+            element={maybeGateCategory(inst.categoryKey, <CategoryJobSelectedPage />)}
           />
         ))}
 
@@ -139,7 +148,7 @@ function App() {
           <Route
             key={inst.pathPrefix}
             path={`${inst.pathPrefix}/*`}
-            element={<CategoryInstancePage />}
+            element={maybeGateCategory(inst.categoryKey, <CategoryInstancePage />)}
           />
         ))}
 

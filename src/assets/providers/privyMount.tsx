@@ -48,9 +48,18 @@ const privyClientConfig: PrivyClientConfig = {
       typeof window !== "undefined"
         ? `${window.location.origin}/tpp.png`
         : "https://topnews.network/tpp.png",
-    walletChainType: "solana-only",
+    walletChainType: "ethereum-and-solana",
     showWalletLoginFirst: false,
-    walletList: ["phantom", "solflare", "backpack", "detected_solana_wallets"],
+    walletList: [
+      "metamask",
+      "coinbase_wallet",
+      "rainbow",
+      "phantom",
+      "solflare",
+      "backpack",
+      "detected_ethereum_wallets",
+      "detected_solana_wallets",
+    ],
   },
   loginMethods: ["email"],
   externalWallets: {
@@ -73,7 +82,7 @@ function PrivyStateSync({
   onSync: (snapshot: PrivyBridgeSnapshot) => void;
   onLoginComplete: () => void;
 }) {
-  const { ready, authenticated, user, login, logout, getAccessToken } = usePrivyNative();
+  const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = usePrivyNative();
   const { wallets: evmWallets } = usePrivyEvmWallets();
   const { wallets: standardSolanaWallets } = useConnectedStandardWallets();
   const { wallets: legacySolanaWallets, createWallet: createSolanaWallet } = useSolanaWallets();
@@ -129,18 +138,23 @@ function PrivyStateSync({
       });
     }
 
-    // Fallback: include any linked Solana wallet from Privy user.linkedAccounts
+    // Fallback: include any linked Solana or Ethereum wallet from Privy user.linkedAccounts
     const linkedAccounts = (
       user as { linkedAccounts?: Array<{ type?: string; chainType?: string; address?: string }> } | null
     )?.linkedAccounts;
     if (Array.isArray(linkedAccounts)) {
       for (const acc of linkedAccounts) {
-        if (acc?.type === "wallet" && acc.chainType === "solana" && acc.address && !seenAddresses.has(acc.address)) {
+        if (
+          acc?.type === "wallet" &&
+          (acc.chainType === "solana" || acc.chainType === "ethereum") &&
+          acc.address &&
+          !seenAddresses.has(acc.address)
+        ) {
           seenAddresses.add(acc.address);
           mergedWallets.push({
             address: acc.address,
             walletAddress: acc.address,
-            chainType: "solana",
+            chainType: acc.chainType,
           });
         }
       }
@@ -166,6 +180,9 @@ function PrivyStateSync({
       wallets: mergedWallets,
       login,
       logout,
+      linkWallet: () => {
+        linkWallet({ walletChainType: "ethereum-and-solana" });
+      },
       getAccessToken,
       ensureSolanaWallet: async () => {
         if (firstSolanaAddress) return firstSolanaAddress;
@@ -224,6 +241,7 @@ function PrivyStateSync({
     createSolanaWallet,
     login,
     logout,
+    linkWallet,
     getAccessToken,
     signEvmMessage,
     signStandardSolanaMessage,

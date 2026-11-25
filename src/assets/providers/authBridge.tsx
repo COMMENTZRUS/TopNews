@@ -40,6 +40,7 @@ export interface PrivyBridgeSnapshot {
   wallets: WalletLike[];
   login: () => void;
   logout: () => Promise<void>;
+  linkWallet: () => void;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
   ensureSolanaWallet: () => Promise<string | null>;
@@ -52,6 +53,7 @@ interface AuthBridgeContextValue {
   wallets: WalletLike[];
   login: () => void;
   logout: () => Promise<void>;
+  linkWallet: () => void;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
   ensureSolanaWallet: () => Promise<string | null>;
@@ -126,12 +128,14 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const actionsRef = useRef<{
     login: () => void;
     logout: () => Promise<void>;
+    linkWallet: () => void;
     getAccessToken: () => Promise<string | null>;
     signMessage: SignMessageFn;
     ensureSolanaWallet: () => Promise<string | null>;
   }>({
     login: () => {},
     logout: async () => {},
+    linkWallet: () => {},
     getAccessToken: async () => null,
     signMessage: async () => {
       throw new Error("Wallet not connected");
@@ -148,6 +152,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     actionsRef.current = {
       login: snapshot.login,
       logout: snapshot.logout,
+      linkWallet: snapshot.linkWallet,
       getAccessToken: snapshot.getAccessToken,
       signMessage: snapshot.signMessage,
       ensureSolanaWallet: snapshot.ensureSolanaWallet,
@@ -225,6 +230,11 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setUser(null);
     setWallets([]);
   }, [privyEnabled, ready]);
+
+  const linkWallet = useCallback(() => {
+    if (!privyAppId || !privyEnabled || !ready) return;
+    actionsRef.current.linkWallet();
+  }, [privyAppId, privyEnabled, ready]);
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
     if (!privyEnabled || !ready) return null;
@@ -388,6 +398,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       wallets,
       login,
       logout,
+      linkWallet,
       getAccessToken,
       signMessage,
       ensureSolanaWallet,
@@ -411,6 +422,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       wallets,
       login,
       logout,
+      linkWallet,
       getAccessToken,
       signMessage,
       ensureSolanaWallet,
@@ -455,8 +467,8 @@ function useAuthBridge(): AuthBridgeContextValue {
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `usePrivy()`. */
 export function usePrivy() {
-  const { ready, authenticated, user, login, logout, getAccessToken } = useAuthBridge();
-  return { ready, authenticated, user, login, logout, getAccessToken };
+  const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = useAuthBridge();
+  return { ready, authenticated, user, login, logout, linkWallet, getAccessToken };
 }
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `useWallets()`. */
