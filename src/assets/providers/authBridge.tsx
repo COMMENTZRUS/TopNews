@@ -16,7 +16,9 @@ const PrivyAuthMount = lazy(() => import("./privyMount"));
 
 export interface AuthUserLike {
   id: string;
+  email?: { address?: string };
   wallet?: { address?: string };
+  linkedAccounts?: Array<{ type?: string; chainType?: string; address?: string }>;
 }
 
 export interface WalletLike {
@@ -56,9 +58,12 @@ interface AuthBridgeContextValue {
   registerLoginComplete: (cb: () => void) => () => void;
   /** Shared cached TopNews username (deduplicates `/users/find/privy/:id` calls). */
   username: string | null;
+  userId: string | null;
   usernameLoading: boolean;
   usernameMissing: boolean;
+  emailMissing: boolean;
   setCachedUsername: (name: string | null) => void;
+  setEmailCompleted: () => void;
   resolveUsername: () => Promise<string | null>;
   /** Shared upvoted IDs set (deduplicates `/users/findProtected/:username` calls). */
   upvotedSubmissionIds: Set<string>;
@@ -110,8 +115,10 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [user, setUser] = useState<AuthUserLike | null>(null);
   const [wallets, setWallets] = useState<WalletLike[]>([]);
   const [username, setUsername] = useState<string | null>(() => readCachedUsername());
+  const [userId, setUserId] = useState<string | null>(null);
   const [usernameLoading, setUsernameLoading] = useState(false);
   const [usernameMissing, setUsernameMissing] = useState(false);
+  const [emailMissing, setEmailMissing] = useState(false);
   const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
 
   const pendingLoginRef = useRef(false);
@@ -147,7 +154,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
     setReady(snapshot.ready);
     setAuthenticated(snapshot.authenticated);
-    setUser((prev) => (prev?.id === snapshot.user?.id ? prev : snapshot.user));
+    setUser((prev) => {
+      if (
+        prev?.id === snapshot.user?.id &&
+        prev?.email?.address === snapshot.user?.email?.address &&
+        prev?.wallet?.address === snapshot.user?.wallet?.address
+      ) {
+        return prev;
+      }
+      return snapshot.user;
+    });
     setWallets((prev) => {
       if (
         prev.length === snapshot.wallets.length &&
@@ -201,7 +217,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       /* ignore */
     }
     setUsername(null);
+    setUserId(null);
     setUsernameMissing(false);
+    setEmailMissing(false);
     setUpvotedSubmissionIds(new Set());
     setAuthenticated(false);
     setUser(null);
@@ -240,6 +258,10 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, []);
 
+  const setEmailCompleted = useCallback(() => {
+    setEmailMissing(false);
+  }, []);
+
   const resolveUsername = useCallback(async (): Promise<string | null> => {
     const privyId = user?.id;
     if (authenticated && privyId) {
@@ -255,11 +277,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             headers: { Authorization: `Bearer ${token}` },
           });
           if (res.ok) {
-            const doc = (await res.json()) as {
+            const rawText = await res.text();
+            const doc = (rawText ? JSON.parse(rawText) : null) as {
+              id?: string;
               username?: string;
+              email?: string;
               upvotedSubmissions?: unknown[];
             } | null;
             const fetched = String(doc?.username || "").trim();
+            const fetchedEmail = String(doc?.email || "").trim();
+            if (doc?.id) setUserId(String(doc.id));
             if (Array.isArray(doc?.upvotedSubmissions)) {
               setUpvotedSubmissionIds(
                 new Set(doc.upvotedSubmissions.map((id) => String(id))),
@@ -267,8 +294,13 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             }
             if (fetched) {
               setCachedUsername(fetched);
+              setEmailMissing(!fetchedEmail);
               return fetched;
             }
+            setUserId(null);
+            setEmailMissing(false);
+            setUsernameMissing(true);
+            return null;
           }
           const cached = readCachedUsername();
           if (!cached) {
@@ -297,7 +329,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (authenticated && user?.id) {
       void resolveUsername();
     } else if (!authenticated && ready) {
+      setUserId(null);
       setUsernameMissing(false);
+      setEmailMissing(false);
       setUpvotedSubmissionIds(new Set());
     }
   }, [authenticated, user?.id, ready, resolveUsername]);
@@ -359,9 +393,12 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       ensureSolanaWallet,
       registerLoginComplete,
       username,
+      userId,
       usernameLoading,
       usernameMissing,
+      emailMissing,
       setCachedUsername,
+      setEmailCompleted,
       resolveUsername,
       upvotedSubmissionIds,
       refreshUpvotedIds,
@@ -379,9 +416,12 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       ensureSolanaWallet,
       registerLoginComplete,
       username,
+      userId,
       usernameLoading,
       usernameMissing,
+      emailMissing,
       setCachedUsername,
+      setEmailCompleted,
       resolveUsername,
       upvotedSubmissionIds,
       refreshUpvotedIds,
@@ -451,9 +491,12 @@ export function useLogin(callbacks?: { onComplete?: () => void }) {
 export function useViewerSession() {
   const {
     username,
+    userId,
     usernameLoading,
     usernameMissing,
+    emailMissing,
     setCachedUsername,
+    setEmailCompleted,
     resolveUsername,
     upvotedSubmissionIds,
     refreshUpvotedIds,
@@ -461,9 +504,12 @@ export function useViewerSession() {
   } = useAuthBridge();
   return {
     username,
+    userId,
     usernameLoading,
     usernameMissing,
+    emailMissing,
     setCachedUsername,
+    setEmailCompleted,
     resolveUsername,
     upvotedSubmissionIds,
     refreshUpvotedIds,

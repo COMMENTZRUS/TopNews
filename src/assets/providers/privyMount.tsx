@@ -49,10 +49,10 @@ const privyClientConfig: PrivyClientConfig = {
         ? `${window.location.origin}/tpp.png`
         : "https://topnews.network/tpp.png",
     walletChainType: "solana-only",
-    showWalletLoginFirst: true,
+    showWalletLoginFirst: false,
     walletList: ["phantom", "solflare", "backpack", "detected_solana_wallets"],
   },
-  loginMethods: ["wallet", "email", "twitter", "farcaster"],
+  loginMethods: ["email"],
   externalWallets: {
     solana: {
       connectors: toSolanaWalletConnectors(),

@@ -6,7 +6,7 @@ import Popup from "./usernamePopup";
 
 function HeaderMain() {
   const { logout, authenticated, user } = usePrivy();
-  const { username, usernameMissing, resolveUsername } = useViewerSession();
+  const { username, usernameMissing, emailMissing, resolveUsername } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
 
   const { login } = useLogin({
@@ -24,10 +24,10 @@ function HeaderMain() {
   };
 
   useEffect(() => {
-    if (authenticated && usernameMissing && !username) {
+    if (authenticated && ((usernameMissing && !username) || emailMissing)) {
       setPopupOpen(true);
     }
-  }, [authenticated, usernameMissing, username, setPopupOpen]);
+  }, [authenticated, usernameMissing, username, emailMissing, setPopupOpen]);
 
   return (
     <>
@@ -37,7 +37,7 @@ function HeaderMain() {
       </Link>{" "}
       {authenticated && user ? (
         <Link style={{ color: "white" }} to="/profile">
-          {username || user?.wallet?.address} |
+          {username || user?.email?.address || user?.wallet?.address} |
         </Link>
       ) : (
         ""

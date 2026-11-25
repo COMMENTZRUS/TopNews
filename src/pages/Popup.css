@@ -17,13 +17,16 @@
 .popup-card {
   background: white;
   border-radius: 25px;
-  width: 300px; /* Square dimensions */
-  height: 300px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  min-height: 300px;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.1);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 14px;
   padding: 20px;
+  box-sizing: border-box;
 }
 
 /* Input styling */

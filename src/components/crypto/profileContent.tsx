@@ -23,6 +23,7 @@ const IndexCurrentUser: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [changeEmail, setChangeEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [aboutInput, setAboutInput] = useState("");
   const [jobDetails, setJobDetails] = useState({
     title: "",
@@ -55,12 +56,22 @@ const IndexCurrentUser: React.FC = () => {
   }, [authenticated, getAccessToken]);
 
   const toggleEmailChange = () => {
+    setEmailError(null);
     setChangeEmail((prev) => !prev);
   };
 
   const updateUserField = async (field: string, value: string) => {
     const userId = user?.id ?? user?._id;
     if (!userId) return;
+    if (field === "email") {
+      const clean = value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+        setEmailError("Please enter a valid email address.");
+        return;
+      }
+      setEmailError(null);
+      value = clean;
+    }
     const token = await getAccessToken();
     if (!token) {
       login();
@@ -75,12 +86,20 @@ const IndexCurrentUser: React.FC = () => {
         },
         body: JSON.stringify({ [field]: value }),
       });
-      if (!response.ok) throw new Error(`Error: ${response.status}`);
+      if (!response.ok) {
+        const err = (await response.json().catch(() => null)) as { message?: string | string[] } | null;
+        const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
+        if (field === "email") {
+          setEmailError(msg || `Unable to update email (${response.status})`);
+        }
+        return;
+      }
       const updatedUser = (await response.json()) as User;
       setUser((prev) => (prev ? { ...prev, ...updatedUser } : updatedUser));
       if (field === "email") toggleEmailChange();
     } catch (error) {
       console.error("Update error:", error);
+      if (field === "email") setEmailError("Network error updating email.");
     }
   };
 
@@ -149,6 +168,11 @@ const IndexCurrentUser: React.FC = () => {
             <button onClick={() => void updateUserField("email", emailInput)}>
               Save Email
             </button>
+            {emailError && (
+              <div style={{ color: "#c00", fontSize: "11px", marginTop: "4px" }}>
+                {emailError}
+              </div>
+            )}
           </div>
         ) : (
           <p>{user.email || "No email provided"}</p>
