@@ -81,12 +81,17 @@ export default function CategoryInstancePage() {
       }
       const data = (await res.json()) as {
         title?: string | null;
+        reason?: "ok" | "blocked" | "empty";
         existingItem?: DuplicateItemHit | null;
       };
       setDuplicateItem(data.existingItem ?? null);
       if (shouldFetchTitle) {
         if (data.title) {
           setSubmitTitleDraft(data.title);
+        } else if (data.reason === "blocked") {
+          setUrlMetaNotice(
+            "This site blocks automated title lookup (bot protection) — please paste the headline.",
+          );
         } else {
           setUrlMetaNotice("No page title found at that URL.");
         }
