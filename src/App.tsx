@@ -80,6 +80,26 @@ function App() {
         ))}
 
         <Route
+          path="/podcasts/*"
+          element={
+            <HubSlugReplaceRedirect
+              fromPrefix="/podcasts"
+              toPrefix="/depin"
+            />
+          }
+        />
+
+        <Route
+          path="/denizen/longevity/*"
+          element={
+            <HubSlugReplaceRedirect
+              fromPrefix="/denizen/longevity"
+              toPrefix="/denizen/health-and-fitness"
+            />
+          }
+        />
+
+        <Route
           path="/denizen/lo-fi-music/*"
           element={
             <HubSlugReplaceRedirect

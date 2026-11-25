@@ -224,7 +224,7 @@ const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
       { to: "/memecoins", label: "Memecoins", color: "green" },
     ],
     [
-      { to: "/depin", label: "DePIN", color: "red" },
+      { to: "/depin", label: "Podcasts", color: "red" },
       { to: "/nft", label: "NFT", color: "#d1d10a" },
       { to: "/desci", label: "DeSci", color: "orange" },
     ],
@@ -241,7 +241,7 @@ const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
     ],
     [
       { to: "/denizen/nature", label: "Nature", color: "#5d6d2a" },
-      { to: "/denizen/health-and-fitness", label: "Health & Fitness", color: "red" },
+      { to: "/denizen/health-and-fitness", label: "Longevity", color: "red" },
       { to: "/denizen/ai-agriculture", label: "AI Agriculture", color: "orange" },
     ],
     [

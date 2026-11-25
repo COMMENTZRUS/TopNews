@@ -202,7 +202,7 @@ const IndexCurrentUser: React.FC = () => {
             <option value="Crypto">Crypto</option>
             <option value="AI">AI</option>
             <option value="Memecoins">Memecoins</option>
-            <option value="DePIN">DePIN</option>
+            <option value="DePIN">Podcasts</option>
             <option value="NFT">NFT</option>
             <option value="DeSci">DeSci</option>
             <option value="Film">Film</option>

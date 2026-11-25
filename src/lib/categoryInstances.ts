@@ -25,7 +25,7 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   { pathPrefix: "/ai", categoryKey: "AI", title: "AI", accent: "purple" },
   /** Accents align with `TopNewsMenuShell` satellite link colors */
   { pathPrefix: "/memecoins", categoryKey: "Memecoins", title: "Memecoins", accent: "green" },
-  { pathPrefix: "/depin", categoryKey: "DePIN", title: "DePIN", accent: "red" },
+  { pathPrefix: "/depin", categoryKey: "DePIN", title: "Podcasts", accent: "red" },
   { pathPrefix: "/nft", categoryKey: "NFT", title: "NFT", accent: "#d1d10a" },
   { pathPrefix: "/desci", categoryKey: "DeSci", title: "DeSci", accent: "orange" },
   /** True black bar (named `black` has been misread / overridden in some builds). */
@@ -46,7 +46,7 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   {
     pathPrefix: "/denizen/health-and-fitness",
     categoryKey: "health-and-fitness",
-    title: "Health & Fitness",
+    title: "Longevity",
     accent: "red",
   },
   { pathPrefix: "/denizen/ai-agriculture", categoryKey: "ai-agriculture", title: "AI Agriculture", accent: "orange" },
