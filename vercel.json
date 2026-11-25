@@ -96,6 +96,10 @@
       "destination": "https://topnews-api-production.up.railway.app/:path*"
     },
     {
+      "source": "/api/comment-protocol/:path*",
+      "destination": "https://commentprotocol.com/:path*"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/:path*"
     },

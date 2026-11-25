@@ -9,8 +9,9 @@ import {
   TOPNEWS_APP_ID,
   type LegacyComment,
 } from "./constants";
-import { computeTargetHash, itemThreadTargetUrl } from "./target";
+import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget } from "./target";
 import { ensureOnChainProfile } from "./profile";
+import { getApiBase } from "../apiBase";
 import type { ThreadFilter, ThreadSort } from "./thread-options";
 import type { Transaction } from "@solana/web3.js";
 
@@ -30,23 +31,160 @@ function getCategoryKey(): string {
   return localStorage.getItem("tnCommentCategory") || "Crypto";
 }
 
+type LegacyApiCommentRow = {
+  _id?: string;
+  id?: string;
+  author?: string;
+  comment?: string;
+  reply?: string;
+  createdAt?: string;
+  points?: number;
+  replies?: Array<string | LegacyApiCommentRow>;
+  item?: string;
+  category?: string;
+};
+
+function mapLegacyRow(
+  row: LegacyApiCommentRow,
+  fallbackCategory: string,
+  fallbackItemId: string,
+): LegacyComment {
+  const rawReplies = Array.isArray(row.replies) ? row.replies : [];
+  const replyIds: string[] = [];
+  const replyNodes: LegacyComment[] = [];
+
+  for (const r of rawReplies) {
+    if (typeof r === "string") {
+      replyIds.push(r);
+    } else if (r && typeof r === "object") {
+      const mapped = mapLegacyRow(r, row.category || fallbackCategory, row.item || fallbackItemId);
+      replyIds.push(mapped._id);
+      replyNodes.push(mapped);
+    }
+  }
+
+  return {
+    _id: String(row._id ?? row.id ?? ""),
+    author: String(row.author ?? ""),
+    comment: String(row.comment ?? row.reply ?? ""),
+    createdAt: String(row.createdAt ?? ""),
+    points: Number(row.points ?? 0),
+    replies: replyIds,
+    ...(replyNodes.length > 0 ? { replyNodes } : {}),
+    item: String(row.item ?? fallbackItemId),
+    category: String(row.category ?? fallbackCategory),
+    isLegacy: true,
+  };
+}
+
+async function fetchLegacyCommentsByIds(
+  commentIds: string[],
+  category: string,
+  itemId: string,
+): Promise<LegacyComment[]> {
+  const cleanIds = commentIds.map((x) => String(x || "").trim()).filter(Boolean);
+  if (cleanIds.length === 0) return [];
+  try {
+    const res = await fetch(`${getApiBase()}/comments/comments/findbyIds`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ comments: cleanIds }),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as LegacyApiCommentRow[];
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((r) => r && (r._id || r.id))
+      .map((r) => mapLegacyRow(r, category, itemId));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchLegacyRepliesByIds(
+  replyIds: string[],
+  category?: string,
+  itemId?: string,
+): Promise<LegacyComment[]> {
+  const cleanIds = replyIds.map((x) => String(x || "").trim()).filter(Boolean);
+  if (cleanIds.length === 0) return [];
+  try {
+    const res = await fetch(`${getApiBase()}/replies/replies/findbyIds`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ replies: cleanIds }),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as LegacyApiCommentRow[];
+    if (!Array.isArray(rows)) return [];
+    const cat = category ?? getCategoryKey();
+    const resolvedItem = itemId ?? getItemId();
+    return rows
+      .filter((r) => r && (r._id || r.id))
+      .map((r) => mapLegacyRow(r, cat, resolvedItem));
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchItemThreadComments(
   pathPrefix?: string,
   itemId?: string,
   category?: string,
   opts?: { sort?: ThreadSort; filter?: ThreadFilter },
+  legacyCommentIds?: string[],
 ): Promise<LegacyComment[]> {
   const prefix = pathPrefix ?? getPathPrefix();
   const id = itemId ?? getItemId();
   if (!id) return [];
 
-  const target = itemThreadTargetUrl(prefix, id);
-  const targetHash = await computeTargetHash(target.type, target.id);
-  const tree = await client.fetchThread(targetHash, TOPNEWS_APP_ID, {
+  const cat = category ?? getCategoryKey();
+  const threadOpts = {
     sort: opts?.sort ?? "reputation",
     filter: opts?.filter ?? "all",
-  });
-  return flattenProtocolRoots(tree, category ?? getCategoryKey(), id);
+  };
+
+  const fetchProtocolComments = async (): Promise<LegacyComment[]> => {
+    try {
+      const target = itemThreadTargetUrl(prefix, id);
+      const targetHash = await computeTargetHash(target.type, target.id);
+      let tree = await client.fetchThread(targetHash, TOPNEWS_APP_ID, threadOpts);
+
+      // Also check historical toptop.network target hash if no comments exist yet under topnews.network.
+      if (tree.length === 0 && target.id.includes("://topnews.network")) {
+        const legacyTargetUrl = normalizeUrlTarget(`https://toptop.network${prefix}/item/${id}`);
+        const legacyHash = await computeTargetHash("url", legacyTargetUrl);
+        tree = await client.fetchThread(legacyHash, TOPNEWS_APP_ID, threadOpts).catch(() => []);
+      }
+
+      return flattenProtocolRoots(tree, cat, id);
+    } catch {
+      return [];
+    }
+  };
+
+  const shouldFetchLegacy =
+    Array.isArray(legacyCommentIds) &&
+    legacyCommentIds.length > 0 &&
+    threadOpts.filter !== "verified_human";
+
+  const [protocolList, legacyList] = await Promise.all([
+    fetchProtocolComments(),
+    shouldFetchLegacy ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id) : Promise.resolve([]),
+  ]);
+
+  if (legacyList.length === 0) return protocolList;
+  if (protocolList.length === 0) return legacyList;
+
+  const seen = new Set(protocolList.map((c) => c._id));
+  const merged = [...protocolList];
+  for (const c of legacyList) {
+    if (!seen.has(c._id)) {
+      seen.add(c._id);
+      merged.push(c);
+    }
+  }
+  return merged;
 }
 
 export async function fetchReplyComments(parentId: string): Promise<LegacyComment[]> {
@@ -124,7 +262,33 @@ export async function fetchRecentComments(
   categoryKey: string,
   page: number,
 ): Promise<LegacyComment[]> {
-  return client.fetchRecentComments({ category: categoryKey, page });
+  const [protocolComments, legacyComments] = await Promise.all([
+    client.fetchRecentComments({ category: categoryKey, page }).catch(() => []),
+    fetch(`${getApiBase()}/comments/comments/newest/pages/cat`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pageNumber: page || 0, cat: categoryKey }),
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<LegacyApiCommentRow[]>) : []))
+      .then((rows) =>
+        Array.isArray(rows)
+          ? rows
+              .filter((r) => r && (r._id || r.id))
+              .map((r) => mapLegacyRow(r, categoryKey, String(r.item ?? "")))
+          : [],
+      )
+      .catch(() => []),
+  ]);
+
+  const seen = new Set<string>();
+  const merged: LegacyComment[] = [];
+  for (const c of [...protocolComments, ...legacyComments]) {
+    if (!c._id || seen.has(c._id)) continue;
+    seen.add(c._id);
+    merged.push(c);
+  }
+  merged.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
+  return merged;
 }
 
 export async function fetchSingleComment(commentId: string): Promise<LegacyComment | null> {

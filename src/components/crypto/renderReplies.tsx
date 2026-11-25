@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { ThreadModerationLink } from "../ModerationAnchors";
 import {
+  fetchLegacyRepliesByIds,
   fetchSingleComment,
   voteComment,
   type LegacyComment,
@@ -34,6 +35,7 @@ interface Reply {
   humanityTier?: number;
   onChainBatchId?: string | null;
   authorWallet?: string;
+  isLegacy?: boolean;
 }
 
 function toReply(c: LegacyComment): Reply {
@@ -53,6 +55,7 @@ function toReply(c: LegacyComment): Reply {
     humanityTier: c.humanityTier,
     onChainBatchId: c.onChainBatchId,
     authorWallet: c.authorWallet,
+    isLegacy: c.isLegacy,
   };
 }
 
@@ -66,11 +69,23 @@ function countSubtreeReplies(reply: Reply): number {
   return reply.replies?.length ?? 0;
 }
 
-const fetchReplies = async (replyIds: string[]): Promise<Reply[]> => {
+const fetchReplies = async (replyIds: string[], itemId?: string): Promise<Reply[]> => {
   try {
-    const rows = await Promise.all(replyIds.map((id) => fetchSingleComment(id)));
-    return rows
-      .filter((c): c is NonNullable<typeof c> => c != null)
+    const protocolRows = await Promise.all(replyIds.map((id) => fetchSingleComment(id)));
+    const foundById = new Map<string, LegacyComment>();
+    for (const row of protocolRows) {
+      if (row) foundById.set(row._id, row);
+    }
+    const missingIds = replyIds.filter((id) => !foundById.has(id));
+    if (missingIds.length > 0) {
+      const legacyRows = await fetchLegacyRepliesByIds(missingIds, undefined, itemId);
+      for (const row of legacyRows) {
+        foundById.set(row._id, row);
+      }
+    }
+    return replyIds
+      .map((id) => foundById.get(id))
+      .filter((c): c is LegacyComment => Boolean(c))
       .map(toReply);
   } catch (error) {
     console.error("Fetch error:", error);
@@ -120,7 +135,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     const fetchNestedReplies = async () => {
       if (replies && replies.length > 0) {
         setLoading(true);
-        const fetchedReplies = await fetchReplies(replies);
+        const fetchedReplies = await fetchReplies(replies, itemId);
         if (cancelled) return;
         setNestedReplies(fetchedReplies);
       } else {
@@ -133,7 +148,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [replies, replyNodes]);
+  }, [replies, replyNodes, itemId]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds((prev) => {
@@ -267,15 +282,19 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                   </button>{" "}
                   {!isCollapsed ? (
                     <>
-                      <CommentTrustBadge
-                        commitmentStatus={reply.commitmentStatus}
-                        verifiedOnChain={reply.verifiedOnChain}
-                        humanityTier={reply.humanityTier}
-                        onChainBatchId={reply.onChainBatchId}
-                        authorWallet={reply.authorWallet}
-                        commentId={reply._id}
-                      />{" "}
-                      <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
+                      {!reply.isLegacy ? (
+                        <>
+                          <CommentTrustBadge
+                            commitmentStatus={reply.commitmentStatus}
+                            verifiedOnChain={reply.verifiedOnChain}
+                            humanityTier={reply.humanityTier}
+                            onChainBatchId={reply.onChainBatchId}
+                            authorWallet={reply.authorWallet}
+                            commentId={reply._id}
+                          />{" "}
+                          <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
+                        </>
+                      ) : null}
                       {isWinner && bounty?.bountyAwardedTx ? (
                         <WinningAnswerBadge
                           amount={bounty.bountyAmount}
@@ -325,7 +344,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       </p>
                       {replyingToId === reply._id ? (
                         <InlineReplyBox
-                          parentId={reply._id}
+                          parentId={reply.isLegacy ? null : reply._id}
                           itemId={resolvedItemId}
                           pathPrefix={replyPrefix}
                           onCancel={() => setReplyingToId(null)}

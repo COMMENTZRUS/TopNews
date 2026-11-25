@@ -79,17 +79,22 @@ export type LegacyComment = {
   categoryTag?: string | null;
   hasActiveStake?: boolean;
   commentKind?: string;
+  /** True when loaded from the legacy TopNews Postgres comments table. */
+  isLegacy?: boolean;
 };
 
 export function getCommentProtocolApiBase(): string {
   const fromEnv = import.meta.env.VITE_COMMENT_PROTOCOL_API_URL;
-  if (typeof fromEnv === "string" && fromEnv.trim()) {
-    return fromEnv.trim().replace(/\/$/, "");
+  const trimmed = typeof fromEnv === "string" ? fromEnv.trim().replace(/\/$/, "") : "";
+  if (typeof window !== "undefined") {
+    // Always route default commentprotocol.com calls through the same-origin proxy
+    // (/api/comment-protocol) so cross-origin CORS headers cannot block comment reads/writes.
+    if (!trimmed || /^https?:\/\/(www\.)?commentprotocol\.com$/i.test(trimmed)) {
+      return "/api/comment-protocol";
+    }
+    return trimmed;
   }
-  if (import.meta.env.DEV) {
-    return "/api/comment-protocol";
-  }
-  return "https://commentprotocol.com";
+  return trimmed || "https://commentprotocol.com";
 }
 
 export class CommentProtocolClient {

@@ -46,6 +46,7 @@ type FeedItem = {
 /** Short-lived in-memory client cache so back/forward SPA navigation is instant. */
 const feedCache = new Map<string, { items: FeedItem[]; at: number }>();
 const CLIENT_FEED_TTL_MS = 25_000;
+const FEED_PAGE_SIZE = 100;
 
 async function fetchFeedPage(
   pageNum: number,
@@ -58,6 +59,7 @@ async function fetchFeedPage(
     mode,
     cat: categoryKey,
     page: String(Math.max(0, pageNum || 0)),
+    limit: String(FEED_PAGE_SIZE),
   });
 
   // Prefer cacheable GET endpoint (enables Vercel Edge CDN & browser caching).
@@ -76,12 +78,20 @@ async function fetchFeedPage(
 
   // Graceful fallback for older API deployments without GET /items/feed.
   try {
-    const response = await fetch(`${base}/${LEGACY_PUT_ENDPOINTS[mode]}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pageNumber: pageNum || 0, cat: categoryKey }),
-      signal,
-    });
+    const useTop100 = mode === "main" && (!pageNum || pageNum === 0);
+    const response = await fetch(
+      `${base}/${useTop100 ? "items/main/top/cat" : LEGACY_PUT_ENDPOINTS[mode]}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          useTop100
+            ? { cat: categoryKey, limit: FEED_PAGE_SIZE }
+            : { pageNumber: pageNum || 0, cat: categoryKey },
+        ),
+        signal,
+      },
+    );
     if (!response.ok) throw new Error(`Error: ${response.status}`);
     const data = (await response.json()) as FeedItem[];
     return Array.isArray(data) ? data : [];
@@ -225,7 +235,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     }
   };
 
-  const rankOffset = currentPage * 30;
+  const rankOffset = currentPage * FEED_PAGE_SIZE;
 
   return (
     <div>
@@ -414,7 +424,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
             Back
           </div>
         ) : null}
-        {items.length >= 30 ? (
+        {items.length >= FEED_PAGE_SIZE ? (
           <div
             style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
             onClick={() => setCurrentPage((p) => p + 1)}

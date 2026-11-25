@@ -9,7 +9,7 @@ import { postItemComment } from "../../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 
 type Props = {
-  parentId: string;
+  parentId: string | null;
   itemId: string;
   pathPrefix: string;
   onSuccess: () => void;

@@ -47,15 +47,21 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
 
   const loadComments = useCallback(async () => {
     try {
-      return await fetchItemThreadComments(undefined, routeItemId, undefined, {
-        sort: threadSort,
-        filter: threadFilter,
-      });
+      return await fetchItemThreadComments(
+        undefined,
+        routeItemId,
+        undefined,
+        {
+          sort: threadSort,
+          filter: threadFilter,
+        },
+        itemComments,
+      );
     } catch (error) {
       console.error("Error fetching comments:", error);
       return [];
     }
-  }, [routeItemId, threadSort, threadFilter]);
+  }, [routeItemId, threadSort, threadFilter, itemComments]);
 
   useEffect(() => {
     let cancelled = false;
@@ -221,23 +227,27 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
                   </button>{" "}
                   {!isCollapsed ? (
                     <>
-                      <CommentTrustBadge
-                        commitmentStatus={comment.commitmentStatus}
-                        verifiedOnChain={comment.verifiedOnChain}
-                        humanityTier={comment.humanityTier}
-                        onChainBatchId={comment.onChainBatchId}
-                        authorWallet={comment.authorWallet}
-                        commentId={comment._id}
-                        authorReputation={comment.authorReputation}
-                        categoryTag={comment.categoryTag}
-                        hasActiveStake={comment.hasActiveStake}
-                        commentKind={comment.commentKind}
-                      />{" "}
-                      <WorldIdVerifyLink
-                        wallet={comment.authorWallet}
-                        humanityTier={comment.humanityTier}
-                      />{" "}
-                      <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
+                      {!comment.isLegacy ? (
+                        <>
+                          <CommentTrustBadge
+                            commitmentStatus={comment.commitmentStatus}
+                            verifiedOnChain={comment.verifiedOnChain}
+                            humanityTier={comment.humanityTier}
+                            onChainBatchId={comment.onChainBatchId}
+                            authorWallet={comment.authorWallet}
+                            commentId={comment._id}
+                            authorReputation={comment.authorReputation}
+                            categoryTag={comment.categoryTag}
+                            hasActiveStake={comment.hasActiveStake}
+                            commentKind={comment.commentKind}
+                          />{" "}
+                          <WorldIdVerifyLink
+                            wallet={comment.authorWallet}
+                            humanityTier={comment.humanityTier}
+                          />{" "}
+                          <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
+                        </>
+                      ) : null}
                       {isWinner && threadBounty?.bountyAwardedTx ? (
                         <WinningAnswerBadge
                           amount={threadBounty.bountyAmount}
@@ -313,7 +323,7 @@ const SelectedItemComments: React.FC<{ refreshSignal?: number }> = ({ refreshSig
                       </p>
                       {replyingToId === comment._id ? (
                         <InlineReplyBox
-                          parentId={comment._id}
+                          parentId={comment.isLegacy ? null : comment._id}
                           itemId={resolvedItemId}
                           pathPrefix={prefix}
                           onCancel={() => setReplyingToId(null)}
