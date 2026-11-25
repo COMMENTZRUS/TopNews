@@ -127,6 +127,57 @@ export async function fetchLegacyRepliesByIds(
   }
 }
 
+function collectAuthors(nodes: LegacyComment[], out: Set<string>): void {
+  for (const c of nodes) {
+    if (c.author?.trim()) out.add(c.author.trim());
+    if (Array.isArray(c.replyNodes) && c.replyNodes.length > 0) {
+      collectAuthors(c.replyNodes, out);
+    }
+  }
+}
+
+async function fetchReputationMap(usernames: string[]): Promise<Record<string, number>> {
+  const clean = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean))).slice(0, 100);
+  if (clean.length === 0) return {};
+  try {
+    const res = await fetch(
+      `${getApiBase()}/wallets/reputation-map?usernames=${encodeURIComponent(clean.join(","))}`,
+    );
+    if (!res.ok) return {};
+    const data = (await res.json()) as Record<string, number> | null;
+    return data && typeof data === "object" ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function applyReputationAndSort(
+  nodes: LegacyComment[],
+  repMap: Record<string, number>,
+  sortByReputation: boolean,
+): LegacyComment[] {
+  const mapped = nodes.map((c) => {
+    const rep = Number(repMap[c.author] ?? 0);
+    const nextReplies = Array.isArray(c.replyNodes)
+      ? applyReputationAndSort(c.replyNodes, repMap, sortByReputation)
+      : c.replyNodes;
+    return {
+      ...c,
+      reputationUsdc: rep,
+      ...(nextReplies ? { replyNodes: nextReplies } : {}),
+    };
+  });
+
+  if (!sortByReputation) return mapped;
+
+  return mapped.sort((a, b) => {
+    const scoreA = (a.points ?? 0) + (a.reputationUsdc ?? 0);
+    const scoreB = (b.points ?? 0) + (b.reputationUsdc ?? 0);
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "");
+  });
+}
+
 export async function fetchItemThreadComments(
   pathPrefix?: string,
   itemId?: string,
@@ -173,18 +224,20 @@ export async function fetchItemThreadComments(
     shouldFetchLegacy ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id) : Promise.resolve([]),
   ]);
 
-  if (legacyList.length === 0) return protocolList;
-  if (protocolList.length === 0) return legacyList;
-
-  const seen = new Set(protocolList.map((c) => c._id));
-  const merged = [...protocolList];
-  for (const c of legacyList) {
-    if (!seen.has(c._id)) {
-      seen.add(c._id);
-      merged.push(c);
-    }
+  const merged: LegacyComment[] = [];
+  const seen = new Set<string>();
+  for (const c of [...protocolList, ...legacyList]) {
+    if (!c._id || seen.has(c._id)) continue;
+    seen.add(c._id);
+    merged.push(c);
   }
-  return merged;
+
+  if (merged.length === 0) return [];
+
+  const authors = new Set<string>();
+  collectAuthors(merged, authors);
+  const repMap = await fetchReputationMap(Array.from(authors));
+  return applyReputationAndSort(merged, repMap, threadOpts.sort === "reputation");
 }
 
 export async function fetchReplyComments(parentId: string): Promise<LegacyComment[]> {

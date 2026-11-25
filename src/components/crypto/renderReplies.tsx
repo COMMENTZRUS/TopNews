@@ -292,9 +292,9 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                             authorWallet={reply.authorWallet}
                             commentId={reply._id}
                           />{" "}
-                          <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
                         </>
                       ) : null}
+                      <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
                       {isWinner && bounty?.bountyAwardedTx ? (
                         <WinningAnswerBadge
                           amount={bounty.bountyAmount}

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { usePrivy } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 
 interface User {
   id?: string;
@@ -139,6 +140,7 @@ const IndexCurrentUser: React.FC = () => {
         <p>User: {user.username}</p>
         <p>Created: {new Date(user.createdAt).toLocaleDateString()}</p>
       </div>
+      <UsdcWalletsPanel />
       <div>
         <p>About:</p>
         <p>{user.about ? user.about : ""}</p>

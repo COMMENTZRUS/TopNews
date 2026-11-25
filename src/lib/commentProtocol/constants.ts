@@ -75,6 +75,8 @@ export type LegacyComment = {
   humanityTier?: number;
   onChainBatchId?: string | null;
   authorReputation?: number;
+  /** TopNews Reputation Wallet balance in USDC ($1 = +1 vote in comment ranking). */
+  reputationUsdc?: number;
   authorWallet?: string;
   categoryTag?: string | null;
   hasActiveStake?: boolean;

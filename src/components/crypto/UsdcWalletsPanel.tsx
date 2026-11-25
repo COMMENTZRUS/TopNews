@@ -1,0 +1,975 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { usePrivy, useWallets } from "../../assets/providers/authBridge";
+import { getApiBase } from "../../lib/apiBase";
+import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
+
+type WalletBucket = "comment_earnings" | "reputation" | "tip_jar";
+type FundableWallet = "reputation" | "tip_jar";
+type UsdcChain = "solana" | "ethereum";
+
+interface WalletConfig {
+  solanaTreasury: string | null;
+  ethereumTreasury: string | null;
+  solanaUsdcMint: string;
+  ethereumUsdcContract: string;
+  cardEnabled: boolean;
+  cardOnrampUrl: string | null;
+}
+
+interface LedgerEntry {
+  id: string;
+  wallet: string;
+  kind: string;
+  amountUsdc: number;
+  chain?: string | null;
+  txHash?: string | null;
+  counterpartyUsername?: string | null;
+  note?: string | null;
+  createdAt: string;
+}
+
+interface WithdrawalEntry {
+  id: string;
+  amountUsdc: number;
+  chain: string;
+  destinationAddress: string;
+  status: string;
+  payoutTxHash?: string | null;
+  createdAt: string;
+}
+
+interface WalletsMePayload {
+  username: string;
+  commentEarningsUsdc: number;
+  reputationUsdc: number;
+  tipJarUsdc: number;
+  tipDestination: WalletBucket;
+  config: WalletConfig;
+  ledger: LedgerEntry[];
+  withdrawals: WithdrawalEntry[];
+}
+
+function formatUsdc(val: number): string {
+  return `$${(Number.isFinite(val) ? val : 0).toFixed(2)}`;
+}
+
+const SOLANA_RPC =
+  (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim() ||
+  "https://api.mainnet-beta.solana.com";
+
+export const UsdcWalletsPanel: React.FC = () => {
+  const { authenticated, login, linkWallet, getAccessToken } = usePrivy();
+  const { wallets } = useWallets();
+
+  const [data, setData] = useState<WalletsMePayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [savingDest, setSavingDest] = useState(false);
+  const [destSavedMsg, setDestSavedMsg] = useState<string | null>(null);
+
+  // Funding panel state
+  const [fundingWallet, setFundingWallet] = useState<FundableWallet | null>(null);
+  const [fundAmount, setFundAmount] = useState<string>("10");
+  const [fundChain, setFundChain] = useState<UsdcChain>("solana");
+  const [showCardOption, setShowCardOption] = useState(false);
+  const [manualTxHash, setManualTxHash] = useState("");
+  const [fundBusy, setFundBusy] = useState(false);
+  const [fundStatus, setFundStatus] = useState<string | null>(null);
+  const [fundError, setFundError] = useState<string | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState(false);
+
+  // Withdraw panel state (Comment Earnings ONLY)
+  const [showWithdraw, setShowWithdraw] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawChain, setWithdrawChain] = useState<UsdcChain>("solana");
+  const [withdrawAddress, setWithdrawAddress] = useState("");
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawSuccess, setWithdrawSuccess] = useState<string | null>(null);
+
+  // Collapsible ledger
+  const [showHistory, setShowHistory] = useState(false);
+
+  const loadWallets = useCallback(async () => {
+    if (!authenticated) return;
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const res = await fetch(`${getApiBase()}/wallets/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const payload = (await res.json()) as WalletsMePayload;
+      setData(payload);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticated, getAccessToken]);
+
+  useEffect(() => {
+    void loadWallets();
+  }, [loadWallets]);
+
+  // Auto-confirm Stripe Checkout return if `?stripe_session_id=...` is in URL
+  useEffect(() => {
+    if (!authenticated || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("stripe_session_id");
+    if (!sessionId) return;
+
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) return;
+        const res = await fetch(`${getApiBase()}/wallets/me/fund/card-confirm`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ sessionId }),
+        });
+        if (res.ok) {
+          const result = (await res.json()) as { creditedUsdc?: number; wallet?: string };
+          setFundStatus(
+            `Credited ${formatUsdc(result.creditedUsdc ?? 0)} USDC to your ${
+              result.wallet === "reputation" ? "Reputation Wallet" : "Tip Jar"
+            }.`,
+          );
+          await loadWallets();
+        }
+      } finally {
+        params.delete("stripe_session_id");
+        const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+        window.history.replaceState({}, "", cleanUrl);
+      }
+    })();
+  }, [authenticated, getAccessToken, loadWallets]);
+
+  const handleTipDestinationChange = async (next: WalletBucket) => {
+    setSavingDest(true);
+    setDestSavedMsg(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const res = await fetch(`${getApiBase()}/wallets/me/tip-destination`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ tipDestination: next }),
+      });
+      if (res.ok) {
+        setData((prev) => (prev ? { ...prev, tipDestination: next } : prev));
+        setDestSavedMsg("Saved");
+        setTimeout(() => setDestSavedMsg(null), 2000);
+      }
+    } finally {
+      setSavingDest(false);
+    }
+  };
+
+  const verifyCryptoDeposit = async (
+    wallet: FundableWallet,
+    chain: UsdcChain,
+    txHash: string,
+  ) => {
+    const token = await getAccessToken();
+    if (!token) {
+      login();
+      return;
+    }
+    const res = await fetch(`${getApiBase()}/wallets/me/fund/crypto`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ wallet, chain, txHash: txHash.trim() }),
+    });
+    const payload = (await res.json().catch(() => null)) as {
+      creditedUsdc?: number;
+      message?: string | string[];
+    } | null;
+    if (!res.ok) {
+      const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
+      throw new Error(msg || `Verification failed (${res.status})`);
+    }
+    setFundStatus(
+      `Verified & credited ${formatUsdc(payload?.creditedUsdc ?? 0)} USDC to your ${
+        wallet === "reputation" ? "Reputation Wallet" : "Tip Jar"
+      }.`,
+    );
+    setManualTxHash("");
+    await loadWallets();
+  };
+
+  const handleSendUsdcFromWallet = async () => {
+    if (!fundingWallet || !data || fundBusy) return;
+    setFundError(null);
+    setFundStatus(null);
+
+    const amount = Number(fundAmount.trim());
+    if (!Number.isFinite(amount) || amount < 0.01) {
+      setFundError("Enter a valid USDC amount (minimum $0.01).");
+      return;
+    }
+
+    setFundBusy(true);
+    try {
+      if (fundChain === "solana") {
+        const treasury = data.config.solanaTreasury;
+        if (!treasury) {
+          throw new Error("Solana USDC treasury address is not configured yet.");
+        }
+        const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0];
+        const fromAddress = solWallet?.address || solWallet?.walletAddress;
+        const signTx = solanaSignTransactionFromWallet(solWallet);
+        if (!fromAddress || !signTx) {
+          linkWallet();
+          throw new Error("Connect or link a Solana wallet to send USDC.");
+        }
+
+        const [{ Connection, PublicKey, Transaction }, splToken] = await Promise.all([
+          import("@solana/web3.js"),
+          import("@solana/spl-token"),
+        ]);
+        const connection = new Connection(SOLANA_RPC, "confirmed");
+        const fromPk = new PublicKey(fromAddress);
+        const toPk = new PublicKey(treasury);
+        const mintPk = new PublicKey(data.config.solanaUsdcMint);
+
+        const fromAta = await splToken.getAssociatedTokenAddress(mintPk, fromPk);
+        const toAta = await splToken.getAssociatedTokenAddress(mintPk, toPk);
+        const microUsdc = BigInt(Math.round(amount * 1_000_000));
+
+        const tx = new Transaction();
+        tx.add(
+          splToken.createAssociatedTokenAccountIdempotentInstruction(fromPk, toAta, toPk, mintPk),
+          splToken.createTransferInstruction(fromAta, toAta, fromPk, microUsdc),
+        );
+        const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+        tx.recentBlockhash = blockhash;
+        tx.feePayer = fromPk;
+
+        setFundStatus("Approve the USDC transfer in your Solana wallet...");
+        const signed = await signTx(tx);
+        const sig = await connection.sendRawTransaction(signed.serialize());
+        setFundStatus("Confirming Solana USDC transaction...");
+        await connection.confirmTransaction(
+          { signature: sig, blockhash, lastValidBlockHeight },
+          "confirmed",
+        );
+        await verifyCryptoDeposit(fundingWallet, "solana", sig);
+      } else {
+        const treasury = data.config.ethereumTreasury;
+        if (!treasury) {
+          throw new Error("Ethereum USDC treasury address is not configured yet.");
+        }
+        const ethProvider = (
+          window as unknown as {
+            ethereum?: {
+              request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+            };
+          }
+        ).ethereum;
+        if (!ethProvider) {
+          throw new Error(
+            "No Ethereum browser wallet detected. Send USDC to the address below and paste the tx hash.",
+          );
+        }
+        const accounts = (await ethProvider.request({
+          method: "eth_requestAccounts",
+        })) as string[];
+        const from = accounts?.[0];
+        if (!from) throw new Error("No Ethereum account connected.");
+
+        const microUsdc = BigInt(Math.round(amount * 1_000_000));
+        const toPadded = treasury.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        const amtPadded = microUsdc.toString(16).padStart(64, "0");
+        const callData = `0xa9059cbb${toPadded}${amtPadded}`;
+
+        setFundStatus("Approve the USDC transfer in your Ethereum wallet...");
+        const txHash = (await ethProvider.request({
+          method: "eth_sendTransaction",
+          params: [
+            {
+              from,
+              to: data.config.ethereumUsdcContract,
+              data: callData,
+            },
+          ],
+        })) as string;
+
+        setManualTxHash(txHash);
+        setFundStatus(
+          "Transaction sent! Waiting a few seconds for confirmation, then verifying...",
+        );
+        await new Promise((r) => setTimeout(r, 8000));
+        await verifyCryptoDeposit(fundingWallet, "ethereum", txHash);
+      }
+    } catch (err) {
+      setFundError(err instanceof Error ? err.message : "USDC funding failed.");
+    } finally {
+      setFundBusy(false);
+    }
+  };
+
+  const handleManualVerify = async () => {
+    if (!fundingWallet || !manualTxHash.trim() || fundBusy) return;
+    setFundError(null);
+    setFundStatus(null);
+    setFundBusy(true);
+    try {
+      await verifyCryptoDeposit(fundingWallet, fundChain, manualTxHash);
+    } catch (err) {
+      setFundError(err instanceof Error ? err.message : "Could not verify transaction.");
+    } finally {
+      setFundBusy(false);
+    }
+  };
+
+  const handleCardCheckout = async () => {
+    if (!fundingWallet || fundBusy) return;
+    setFundError(null);
+    setFundStatus(null);
+    const amount = Number(fundAmount.trim());
+    if (!Number.isFinite(amount) || amount < 1) {
+      setFundError("Credit card funding minimum is $1.00.");
+      return;
+    }
+    setFundBusy(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const res = await fetch(`${getApiBase()}/wallets/me/fund/card-checkout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ wallet: fundingWallet, amountUsdc: amount }),
+      });
+      const payload = (await res.json().catch(() => null)) as {
+        checkoutUrl?: string;
+        message?: string | string[];
+      } | null;
+      if (!res.ok || !payload?.checkoutUrl) {
+        const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
+        throw new Error(msg || "Credit card checkout is not available right now.");
+      }
+      window.location.href = payload.checkoutUrl;
+    } catch (err) {
+      setFundError(err instanceof Error ? err.message : "Unable to start card checkout.");
+    } finally {
+      setFundBusy(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!data || withdrawBusy) return;
+    setWithdrawError(null);
+    setWithdrawSuccess(null);
+
+    const amount = Number(withdrawAmount.trim());
+    if (!Number.isFinite(amount) || amount < 0.01) {
+      setWithdrawError("Enter a valid USDC amount.");
+      return;
+    }
+    if (amount > data.commentEarningsUsdc) {
+      setWithdrawError("Amount exceeds your withdrawable Comment Earnings balance.");
+      return;
+    }
+    if (!withdrawAddress.trim()) {
+      setWithdrawError("Enter your destination USDC wallet address.");
+      return;
+    }
+
+    setWithdrawBusy(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const res = await fetch(`${getApiBase()}/wallets/me/withdraw`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          amountUsdc: amount,
+          chain: withdrawChain,
+          destinationAddress: withdrawAddress.trim(),
+        }),
+      });
+      const payload = (await res.json().catch(() => null)) as {
+        message?: string | string[];
+      } | null;
+      if (!res.ok) {
+        const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
+        throw new Error(msg || `Withdrawal request failed (${res.status})`);
+      }
+      setWithdrawSuccess(
+        `Withdrawal of ${formatUsdc(amount)} USDC (${withdrawChain}) requested.`,
+      );
+      setWithdrawAmount("");
+      setWithdrawAddress("");
+      await loadWallets();
+    } catch (err) {
+      setWithdrawError(err instanceof Error ? err.message : "Withdrawal failed.");
+    } finally {
+      setWithdrawBusy(false);
+    }
+  };
+
+  if (!authenticated) return null;
+  if (loading || !data) {
+    return (
+      <div style={{ margin: "14px 0", fontSize: "12px", color: "#828282" }}>
+        Loading USDC wallets...
+      </div>
+    );
+  }
+
+  const activeTreasury =
+    fundChain === "solana" ? data.config.solanaTreasury : data.config.ethereumTreasury;
+
+  const cardStyle: React.CSSProperties = {
+    backgroundColor: "#ffffff",
+    border: "1px solid #d9d9d9",
+    borderRadius: "6px",
+    padding: "12px",
+    flex: "1 1 200px",
+    minWidth: "190px",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    gap: "8px",
+  };
+
+  return (
+    <div
+      style={{
+        margin: "16px 0",
+        padding: "14px",
+        backgroundColor: "#f0f4f4",
+        border: "1px solid #d5dede",
+        borderRadius: "6px",
+        fontFamily: "Verdana, Geneva, sans-serif",
+      }}
+    >
+      <div style={{ fontWeight: 700, fontSize: "13px", color: "#111", marginBottom: "10px" }}>
+        USDC Wallets
+      </div>
+
+      {/* 3 USDC Wallet Cards */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+        {/* 1. Comment Earnings */}
+        <div style={cardStyle}>
+          <div>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "#222" }}>
+              1. Comment Earnings
+            </div>
+            <div style={{ fontSize: "20px", fontWeight: 700, color: "#0d7a4f", margin: "6px 0 4px" }}>
+              {formatUsdc(data.commentEarningsUsdc)}{" "}
+              <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>USDC</span>
+            </div>
+            <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
+              Earned from tips. Can be withdrawn to your USDC wallet.
+            </div>
+          </div>
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setFundingWallet(null);
+                setShowWithdraw((v) => !v);
+                setWithdrawError(null);
+                setWithdrawSuccess(null);
+              }}
+              style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+            >
+              {showWithdraw ? "Close Withdraw" : "Withdraw USDC"}
+            </button>
+          </div>
+        </div>
+
+        {/* 2. Reputation Wallet */}
+        <div style={cardStyle}>
+          <div>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "#222" }}>
+              2. Reputation Wallet
+            </div>
+            <div style={{ fontSize: "20px", fontWeight: 700, color: "#053eff", margin: "6px 0 4px" }}>
+              {formatUsdc(data.reputationUsdc)}{" "}
+              <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>USDC</span>
+            </div>
+            <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
+              Permanent &amp; non-refundable. Every $1 counts as +1 vote ranking your comments higher.
+            </div>
+          </div>
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowWithdraw(false);
+                setShowCardOption(false);
+                setFundError(null);
+                setFundStatus(null);
+                setFundingWallet((cur) => (cur === "reputation" ? null : "reputation"));
+              }}
+              style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+            >
+              {fundingWallet === "reputation" ? "Close" : "Fund Reputation"}
+            </button>
+          </div>
+        </div>
+
+        {/* 3. Tip Jar */}
+        <div style={cardStyle}>
+          <div>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "#222" }}>
+              3. Tip Jar
+            </div>
+            <div style={{ fontSize: "20px", fontWeight: 700, color: "#ff6600", margin: "6px 0 4px" }}>
+              {formatUsdc(data.tipJarUsdc)}{" "}
+              <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>USDC</span>
+            </div>
+            <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
+              For tipping other users in USDC only. Cannot be withdrawn.
+            </div>
+          </div>
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowWithdraw(false);
+                setShowCardOption(false);
+                setFundError(null);
+                setFundStatus(null);
+                setFundingWallet((cur) => (cur === "tip_jar" ? null : "tip_jar"));
+              }}
+              style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+            >
+              {fundingWallet === "tip_jar" ? "Close" : "Fund Tip Jar"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tip Destination Setting */}
+      <div
+        style={{
+          marginTop: "12px",
+          padding: "10px 12px",
+          backgroundColor: "#ffffff",
+          border: "1px solid #d9d9d9",
+          borderRadius: "6px",
+          fontSize: "12px",
+        }}
+      >
+        <div style={{ fontWeight: 700, marginBottom: "6px", color: "#222" }}>
+          Where should incoming USDC tips be sent?
+          {destSavedMsg ? (
+            <span style={{ marginLeft: "8px", color: "#0d7a4f", fontWeight: 400, fontSize: "11px" }}>
+              ({destSavedMsg})
+            </span>
+          ) : null}
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "14px", fontSize: "11px" }}>
+          <label style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <input
+              type="radio"
+              name="tipDestination"
+              disabled={savingDest}
+              checked={data.tipDestination === "comment_earnings"}
+              onChange={() => void handleTipDestinationChange("comment_earnings")}
+            />
+            Comment Earnings (withdrawable)
+          </label>
+          <label style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <input
+              type="radio"
+              name="tipDestination"
+              disabled={savingDest}
+              checked={data.tipDestination === "reputation"}
+              onChange={() => void handleTipDestinationChange("reputation")}
+            />
+            Reputation Wallet (permanent, boosts comments)
+          </label>
+          <label style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <input
+              type="radio"
+              name="tipDestination"
+              disabled={savingDest}
+              checked={data.tipDestination === "tip_jar"}
+              onChange={() => void handleTipDestinationChange("tip_jar")}
+            />
+            Tip Jar (spendable on tipping others)
+          </label>
+        </div>
+      </div>
+
+      {/* Funding Panel (Reputation Wallet or Tip Jar) */}
+      {fundingWallet && (
+        <div
+          style={{
+            marginTop: "12px",
+            padding: "14px",
+            backgroundColor: "#ffffff",
+            border: "1px solid #053eff",
+            borderRadius: "6px",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "4px" }}>
+            Fund {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} (USDC)
+          </div>
+          <div style={{ fontSize: "11px", color: "#666", marginBottom: "10px" }}>
+            {fundingWallet === "reputation"
+              ? "Reputation deposits are permanent and non-refundable. Every $1 USDC adds +1 vote to your comments."
+              : "Tip Jar deposits can only be used to tip other users in USDC and cannot be withdrawn."}
+          </div>
+
+          {/* Amount input */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+            <label style={{ fontSize: "11px", fontWeight: 600 }}>Amount (USDC):</label>
+            <input
+              type="number"
+              min="0.01"
+              step="any"
+              value={fundAmount}
+              onChange={(e) => setFundAmount(e.target.value)}
+              style={{ width: "90px", padding: "4px 6px", fontSize: "12px" }}
+              placeholder="10"
+            />
+            {[1, 5, 25, 100].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setFundAmount(String(preset))}
+                style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
+              >
+                ${preset}
+              </button>
+            ))}
+          </div>
+
+          {/* Crypto-first option (USDC SOL or USDC ETH) */}
+          <div style={{ marginBottom: "8px" }}>
+            <div style={{ fontSize: "11px", fontWeight: 600, marginBottom: "6px" }}>
+              Pay with Crypto (Standard):
+            </div>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setFundChain("solana")}
+                style={{
+                  fontSize: "11px",
+                  padding: "5px 10px",
+                  cursor: "pointer",
+                  fontWeight: fundChain === "solana" ? 700 : 400,
+                  backgroundColor: fundChain === "solana" ? "#053eff" : "#f5f5f5",
+                  color: fundChain === "solana" ? "#fff" : "#222",
+                  border: "1px solid #ccc",
+                  borderRadius: "4px",
+                }}
+              >
+                USDC (Solana)
+              </button>
+              <button
+                type="button"
+                onClick={() => setFundChain("ethereum")}
+                style={{
+                  fontSize: "11px",
+                  padding: "5px 10px",
+                  cursor: "pointer",
+                  fontWeight: fundChain === "ethereum" ? 700 : 400,
+                  backgroundColor: fundChain === "ethereum" ? "#053eff" : "#f5f5f5",
+                  color: fundChain === "ethereum" ? "#fff" : "#222",
+                  border: "1px solid #ccc",
+                  borderRadius: "4px",
+                }}
+              >
+                USDC (Ethereum)
+              </button>
+            </div>
+
+            {activeTreasury ? (
+              <div
+                style={{
+                  fontSize: "11px",
+                  backgroundColor: "#f7f9f9",
+                  border: "1px solid #e0e0e0",
+                  borderRadius: "4px",
+                  padding: "8px",
+                  marginBottom: "8px",
+                  wordBreak: "break-all",
+                }}
+              >
+                <div style={{ color: "#555", marginBottom: "3px" }}>
+                  TopNews {fundChain === "solana" ? "Solana" : "Ethereum"} USDC Treasury:
+                </div>
+                <code>{activeTreasury}</code>{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(activeTreasury);
+                    setCopiedAddr(true);
+                    setTimeout(() => setCopiedAddr(false), 1800);
+                  }}
+                  style={{ fontSize: "10px", marginLeft: "6px", cursor: "pointer" }}
+                >
+                  {copiedAddr ? "Copied" : "Copy"}
+                </button>
+              </div>
+            ) : (
+              <div style={{ fontSize: "11px", color: "#828282", marginBottom: "8px" }}>
+                Treasury address for {fundChain === "solana" ? "Solana" : "Ethereum"} USDC is pending
+                server configuration.
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                disabled={fundBusy || !activeTreasury}
+                onClick={() => void handleSendUsdcFromWallet()}
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  padding: "6px 14px",
+                  backgroundColor: "#053eff",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "4px",
+                  cursor: fundBusy || !activeTreasury ? "not-allowed" : "pointer",
+                  opacity: fundBusy || !activeTreasury ? 0.6 : 1,
+                }}
+              >
+                {fundBusy
+                  ? "Processing..."
+                  : `Send $${fundAmount || "0"} USDC (${fundChain === "solana" ? "SOL" : "ETH"})`}
+              </button>
+            </div>
+
+            {/* Verify manual tx hash */}
+            <div style={{ marginTop: "10px", display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                type="text"
+                value={manualTxHash}
+                onChange={(e) => setManualTxHash(e.target.value)}
+                placeholder={`Or paste confirmed ${fundChain === "solana" ? "Solana signature" : "Ethereum 0x tx hash"}`}
+                style={{ flex: "1 1 220px", fontSize: "11px", padding: "4px 6px" }}
+              />
+              <button
+                type="button"
+                disabled={fundBusy || !manualTxHash.trim()}
+                onClick={() => void handleManualVerify()}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+              >
+                Verify Tx
+              </button>
+            </div>
+          </div>
+
+          {/* Small subtle credit card link below crypto */}
+          <div style={{ marginTop: "10px", paddingTop: "8px", borderTop: "1px solid #eee" }}>
+            <button
+              type="button"
+              onClick={() => setShowCardOption((v) => !v)}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                fontSize: "10px",
+                color: "#828282",
+                textDecoration: "underline",
+                cursor: "pointer",
+                fontFamily: "Verdana, Geneva, sans-serif",
+              }}
+            >
+              i would like to pay in credit card
+            </button>
+
+            {showCardOption && (
+              <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  disabled={fundBusy}
+                  onClick={() => void handleCardCheckout()}
+                  style={{ fontSize: "11px", padding: "5px 12px", cursor: "pointer" }}
+                >
+                  {fundBusy ? "Starting checkout..." : `Continue with Credit Card ($${fundAmount || "0"})`}
+                </button>
+                <span style={{ fontSize: "10px", color: "#828282" }}>
+                  Credits {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent
+                </span>
+              </div>
+            )}
+          </div>
+
+          {fundStatus && (
+            <div style={{ marginTop: "8px", fontSize: "11px", color: "#0d7a4f" }}>{fundStatus}</div>
+          )}
+          {fundError && (
+            <div style={{ marginTop: "8px", fontSize: "11px", color: "#c00" }}>{fundError}</div>
+          )}
+        </div>
+      )}
+
+      {/* Withdraw Panel (Comment Earnings ONLY) */}
+      {showWithdraw && (
+        <div
+          style={{
+            marginTop: "12px",
+            padding: "14px",
+            backgroundColor: "#ffffff",
+            border: "1px solid #0d7a4f",
+            borderRadius: "6px",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "4px" }}>
+            Withdraw Comment Earnings (USDC)
+          </div>
+          <div style={{ fontSize: "11px", color: "#666", marginBottom: "10px" }}>
+            Available to withdraw: <strong>{formatUsdc(data.commentEarningsUsdc)} USDC</strong>.
+            (Reputation Wallet and Tip Jar balances cannot be withdrawn.)
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxWidth: "440px" }}>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                max={data.commentEarningsUsdc}
+                value={withdrawAmount}
+                onChange={(e) => setWithdrawAmount(e.target.value)}
+                placeholder="Amount (USDC)"
+                style={{ width: "130px", padding: "4px 6px", fontSize: "12px" }}
+              />
+              <button
+                type="button"
+                onClick={() => setWithdrawAmount(data.commentEarningsUsdc.toFixed(2))}
+                style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
+              >
+                Max
+              </button>
+              <select
+                value={withdrawChain}
+                onChange={(e) => setWithdrawChain(e.target.value as UsdcChain)}
+                style={{ fontSize: "11px", padding: "4px 6px" }}
+              >
+                <option value="solana">USDC (Solana)</option>
+                <option value="ethereum">USDC (Ethereum)</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              value={withdrawAddress}
+              onChange={(e) => setWithdrawAddress(e.target.value)}
+              placeholder={
+                withdrawChain === "solana"
+                  ? "Destination Solana USDC address"
+                  : "Destination Ethereum (0x...) USDC address"
+              }
+              style={{ padding: "5px 8px", fontSize: "12px" }}
+            />
+            <div>
+              <button
+                type="button"
+                disabled={withdrawBusy || data.commentEarningsUsdc < 0.01}
+                onClick={() => void handleWithdraw()}
+                style={{ fontSize: "12px", padding: "5px 12px", cursor: "pointer" }}
+              >
+                {withdrawBusy ? "Submitting..." : "Request USDC Withdrawal"}
+              </button>
+            </div>
+          </div>
+
+          {withdrawSuccess && (
+            <div style={{ marginTop: "8px", fontSize: "11px", color: "#0d7a4f" }}>
+              {withdrawSuccess}
+            </div>
+          )}
+          {withdrawError && (
+            <div style={{ marginTop: "8px", fontSize: "11px", color: "#c00" }}>
+              {withdrawError}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Collapsible Recent Activity */}
+      {(data.ledger.length > 0 || data.withdrawals.length > 0) && (
+        <div style={{ marginTop: "10px" }}>
+          <button
+            type="button"
+            onClick={() => setShowHistory((v) => !v)}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 0,
+              fontSize: "11px",
+              color: "#555",
+              textDecoration: "underline",
+              cursor: "pointer",
+              fontFamily: "Verdana, Geneva, sans-serif",
+            }}
+          >
+            {showHistory ? "Hide wallet history" : `Show wallet history (${data.ledger.length})`}
+          </button>
+
+          {showHistory && (
+            <div
+              style={{
+                marginTop: "8px",
+                backgroundColor: "#fff",
+                border: "1px solid #ddd",
+                borderRadius: "4px",
+                padding: "8px",
+                fontSize: "11px",
+              }}
+            >
+              {data.ledger.map((row) => (
+                <div
+                  key={row.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    padding: "4px 0",
+                    borderBottom: "1px solid #f0f0f0",
+                  }}
+                >
+                  <span>
+                    <strong>{row.wallet.replace("_", " ")}</strong> · {row.note || row.kind}
+                  </span>
+                  <span style={{ color: row.amountUsdc >= 0 ? "#0d7a4f" : "#b00", whiteSpace: "nowrap" }}>
+                    {row.amountUsdc >= 0 ? "+" : ""}
+                    {formatUsdc(row.amountUsdc)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default UsdcWalletsPanel;

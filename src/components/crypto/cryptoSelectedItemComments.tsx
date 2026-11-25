@@ -256,9 +256,9 @@ const SelectedItemComments: React.FC<{
                             wallet={comment.authorWallet}
                             humanityTier={comment.humanityTier}
                           />{" "}
-                          <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
                         </>
                       ) : null}
+                      <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
                       {isWinner && threadBounty?.bountyAwardedTx ? (
                         <WinningAnswerBadge
                           amount={threadBounty.bountyAmount}

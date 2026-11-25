@@ -11,6 +11,7 @@ interface User {
   about?: string;
   createdAt: string;
   points?: number;
+  reputationUsdc?: number;
   submissions?: string[];
   comments?: string[];
 }
@@ -110,6 +111,10 @@ const IndexSelectedUser: React.FC = () => {
           <tr>
             <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>karma:</td>
             <td>{user.points ?? 0}</td>
+          </tr>
+          <tr>
+            <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>reputation:</td>
+            <td>${(user.reputationUsdc ?? 0).toFixed(2)} USDC</td>
           </tr>
           <tr>
             <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>about:</td>
