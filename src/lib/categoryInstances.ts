@@ -31,6 +31,9 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   /** True black bar (named `black` has been misread / overridden in some builds). */
   { pathPrefix: "/film", categoryKey: "Film", title: "Film", accent: "#000000" },
   { pathPrefix: "/gaming", categoryKey: "Gaming", title: "Gaming", accent: "green" },
+  { pathPrefix: "/awesome-news", categoryKey: "awesome-news", title: "Awesome News", accent: "#0d9488" },
+  { pathPrefix: "/a-rich-mans-news", categoryKey: "a-rich-mans-news", title: "A Rich Mans News", accent: "#ff6600" },
+  { pathPrefix: "/brutal-news", categoryKey: "brutal-news", title: "Brutal News", accent: "#8b0000" },
   { pathPrefix: "/denizen/good-books", categoryKey: "good-books", title: "Books", accent: "#053eff" },
   {
     pathPrefix: "/denizen/open-source-ai",

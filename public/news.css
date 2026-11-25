@@ -215,7 +215,7 @@ and (max-width : 750px) {
 }
 
 .tn-hub-shell-inner--main {
-  font-size: clamp(26px, 3vw, 36px);
+  font-size: clamp(20px, 2.7vw, 34px);
 }
 
 .tn-hub-shell-inner--denizen,
@@ -237,7 +237,7 @@ and (max-width : 750px) {
 }
 
 .tn-hub-nav--main {
-  width: min(92vw, 820px);
+  width: min(94vw, 980px);
 }
 
 .tn-hub-grid {
@@ -271,7 +271,7 @@ and (max-width : 750px) {
   }
 
   .tn-hub-shell-inner--main {
-    font-size: clamp(20px, 5.5vw, 26px);
+    font-size: clamp(17px, 4.7vw, 22px);
   }
 
   .tn-hub-shell-inner--denizen,
@@ -293,13 +293,18 @@ and (max-width : 750px) {
     grid-column: 1 / -1;
     grid-row: 1;
     grid-template-columns: repeat(2, auto);
-    column-gap: clamp(18px, 6.5vw, 32px);
+    column-gap: clamp(14px, 5vw, 28px);
     row-gap: 10px;
     width: 100%;
   }
 
   .tn-hub-grid-spacer {
     display: none;
+  }
+
+  .tn-hub-grid-cell--mobile-span {
+    grid-column: 1 / -1;
+    justify-self: center;
   }
 
   .tn-hub-flank--left {

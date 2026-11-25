@@ -208,6 +208,8 @@ type HubMenuItem = {
   to: string;
   label: string;
   color: string;
+  /** On mobile 2-col layout, center a trailing odd item cleanly across both columns. */
+  mobileCenterSpan?: boolean;
 };
 
 const HUB_MENU_ITEMS: Record<HubRoute, HubMenuItem[]> = {
@@ -242,6 +244,12 @@ const HUB_MENU_ITEMS: Record<HubRoute, HubMenuItem[]> = {
     { to: "/degen/degen", label: "DEGEN", color: "#122ea8" },
   ],
 };
+
+const MAIN_BOTTOM_ROW_ITEMS: HubMenuItem[] = [
+  { to: "/awesome-news", label: "Awesome News", color: "#0d9488" },
+  { to: "/a-rich-mans-news", label: "A Rich Mans News", color: "#ff6600" },
+  { to: "/brutal-news", label: "Brutal News", color: "#8b0000", mobileCenterSpan: true },
+];
 
 /**
  * Shared 3-column aligned menu grid across `/`, `/denizen`, and `/degen`.
@@ -300,6 +308,26 @@ export function HubCategoryNavigation({
           </div>
         ))}
         <div className="tn-hub-grid-spacer" aria-hidden="true" />
+        {hub === "main"
+          ? MAIN_BOTTOM_ROW_ITEMS.map((item) => (
+              <div
+                key={item.to}
+                className={
+                  item.mobileCenterSpan
+                    ? "tn-hub-grid-cell tn-hub-grid-cell--mobile-span"
+                    : "tn-hub-grid-cell"
+                }
+              >
+                <Link
+                  className="tn-hub-link"
+                  style={{ color: item.color }}
+                  to={item.to}
+                >
+                  <u>{item.label}</u>
+                </Link>
+              </div>
+            ))
+          : null}
       </div>
 
       {rightIsHomeSmiley ? (

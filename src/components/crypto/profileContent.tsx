@@ -181,6 +181,9 @@ const IndexCurrentUser: React.FC = () => {
             <option value="DeSci">DeSci</option>
             <option value="Film">Film</option>
             <option value="Gaming">Gaming</option>
+            <option value="awesome-news">Awesome News</option>
+            <option value="a-rich-mans-news">A Rich Mans News</option>
+            <option value="brutal-news">Brutal News</option>
           </select>
         </div>
         <br />
