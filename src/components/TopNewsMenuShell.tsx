@@ -208,6 +208,8 @@ type HubMenuItem = {
   to: string;
   label: string;
   color: string;
+  /** Optional emoji-only display (renders without text underline, with tooltip/aria-label from `label`). */
+  emoji?: string;
 };
 
 const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
@@ -227,9 +229,9 @@ const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
       { to: "/gaming", label: "Gaming", color: "green" },
     ],
     [
-      { to: "/awesome-news", label: "Awesome News", color: "#0d9488" },
-      { to: "/a-rich-mans-news", label: "A Rich Mans News", color: "#ff6600" },
-      { to: "/brutal-news", label: "Brutal News", color: "#8b0000" },
+      { to: "/awesome-news", label: "Awesome News", color: "#0d9488", emoji: "🤩" },
+      { to: "/a-rich-mans-news", label: "A Rich Mans News", color: "#ff6600", emoji: "🤑" },
+      { to: "/brutal-news", label: "Brutal News", color: "#8b0000", emoji: "😬" },
     ],
   ],
   denizen: [
@@ -322,11 +324,13 @@ export function HubCategoryNavigation({
             {row.map((item) => (
               <Link
                 key={item.to}
-                className="tn-hub-link"
+                className={item.emoji ? "tn-hub-link tn-hub-link--emoji" : "tn-hub-link"}
                 style={{ color: item.color }}
                 to={item.to}
+                title={item.emoji ? item.label : undefined}
+                aria-label={item.emoji ? item.label : undefined}
               >
-                <u>{item.label}</u>
+                {item.emoji ? item.emoji : <u>{item.label}</u>}
               </Link>
             ))}
           </div>
