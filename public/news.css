@@ -266,7 +266,7 @@ and (max-width : 750px) {
   align-items: center;
   justify-content: center;
   column-gap: clamp(22px, 3vw, 34px);
-  margin-top: 10px;
+  margin-top: 26px;
   font-size: clamp(28px, 3.2vw, 38px);
 }
 
@@ -357,6 +357,7 @@ and (max-width : 750px) {
     grid-row: 1;
     gap: 8px;
     width: 100%;
+    margin-bottom: 14px;
   }
 
   .tn-hub-row {
