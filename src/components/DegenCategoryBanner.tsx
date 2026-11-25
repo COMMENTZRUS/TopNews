@@ -13,7 +13,7 @@ export function DegenCategoryBanner() {
         <Link
           to="/degen"
           aria-label="Back to Top News Degen"
-          style={{ display: "block", width: "100%", height: "100%", cursor: "pointer" }}
+          style={{ display: "block", width: "100%", height: "auto", cursor: "pointer" }}
         >
           <HubBrandedLogoImage
             src={DEGEN_HUB_LOGO_SRC}

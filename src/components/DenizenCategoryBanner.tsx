@@ -13,7 +13,7 @@ export function DenizenCategoryBanner() {
         <Link
           to="/denizen"
           aria-label="Back to Top News Denizen"
-          style={{ display: "block", width: "100%", height: "100%", cursor: "pointer" }}
+          style={{ display: "block", width: "100%", height: "auto", cursor: "pointer" }}
         >
           <HubBrandedLogoImage
             src={DENIZEN_HUB_LOGO_SRC}

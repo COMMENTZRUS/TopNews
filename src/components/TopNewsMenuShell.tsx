@@ -37,12 +37,17 @@ export const hubLogoSlotImageStyle: CSSProperties = {
  * tighter visual, with a soft max so exports don’t blow the layout.
  */
 export const hubLogoSlotDenizenStyle: CSSProperties = {
-  ...hubLogoSlotImageStyle,
-  margin: "0 auto 0",
-  gap: "0px",
+  ...hubLogoSlotBase,
+  width: "min(88vw, 380px)",
+  height: "auto",
   minHeight: "auto",
-  maxHeight: "min(280px, 52vh)",
+  maxHeight: "none",
+  overflow: "visible",
+  margin: "4px auto 6px",
+  gap: "0px",
   lineHeight: 0,
+  position: "relative",
+  zIndex: 1,
 };
 
 /** Matches original main hub flank links (shared uniform emoji sizing with bottom category emojis). */
@@ -92,24 +97,23 @@ export function HubBrandedLogoImage({
     cropBottomPercent > 0 ? `inset(0 0 ${cropBottomPercent}% 0)` : undefined;
 
   if (!growToFillSlot) {
-    /** Wide PNG + `width > 100%` was clipping “Denizen” on the right; fit inside the slot instead. */
-    const maxH = Math.round(178 * Math.max(zoom, 1));
+    /** Fit full 1000×667 logo cleanly without clipping against the news table below. */
+    const maxH = Math.round(170 * Math.max(zoom, 1));
     return (
       <div
         style={{
           width: "100%",
-          overflow: "hidden",
           lineHeight: 0,
           display: "flex",
           justifyContent: "center",
-          alignItems: "flex-start",
+          alignItems: "center",
         }}
       >
         <img
           src={src}
           alt={alt}
           width={1000}
-          height={390}
+          height={667}
           loading="eager"
           fetchPriority="high"
           decoding="async"
@@ -117,13 +121,13 @@ export function HubBrandedLogoImage({
             width: "100%",
             maxWidth: "100%",
             height: "auto",
-            maxHeight: `min(${maxH}px, 52vh)`,
+            maxHeight: `min(${maxH}px, 42vh)`,
             objectFit: "contain",
-            objectPosition: "center top",
+            objectPosition: "center center",
             display: "block",
             flexShrink: 0,
             clipPath,
-            transform: `translateY(${yOffset}px)`,
+            transform: yOffset ? `translateY(${yOffset}px)` : undefined,
             pointerEvents: "none",
             userSelect: "none",
           }}
