@@ -319,7 +319,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   }}
                 >
                   <OpenSeaLogoIcon />
-                  <span>Get an NFT on OpenSea ↗</span>
+                  <span>Get the NFT on OpenSea ↗</span>
                 </a>
               </div>
             </>
@@ -410,7 +410,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   }}
                 >
                   <OpenSeaLogoIcon />
-                  <span>Get an NFT on OpenSea ↗</span>
+                  <span>Get the NFT on OpenSea ↗</span>
                 </a>
                 <button
                   type="button"
