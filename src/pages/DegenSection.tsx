@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import {
   HubBrandedLogoImage,
   TopNewsMenuShell,
@@ -9,7 +10,15 @@ const DegenSection = () => {
     <TopNewsMenuShell
       variant="image"
       hub="degen"
-      logo={<HubBrandedLogoImage src={DEGEN_HUB_LOGO_SRC} alt="Top News Degen" />}
+      logo={
+        <Link
+          to="/degen"
+          aria-label="Top News Degen"
+          style={{ display: "block", width: "100%", height: "100%" }}
+        >
+          <HubBrandedLogoImage src={DEGEN_HUB_LOGO_SRC} alt="Top News Degen" />
+        </Link>
+      }
     />
   );
 };
