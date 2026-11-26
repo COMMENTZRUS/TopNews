@@ -192,20 +192,13 @@ export default function MessagesPage() {
                     <td style={{ lineHeight: "12pt", height: "18px" }}>
                       <span className="pagetop" style={{ color: "white" }}>
                         <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
-                          <Link style={{ color: "white" }} to="/messages">
-                            Direct Messages
+                          <Link style={{ color: "white" }} to="/profile">
+                            ← Profile
                           </Link>
-                        </b>{" "}
-                        <Link style={{ color: "white" }} to="/notifications">
-                          alerts
-                        </Link>
+                        </b>
                         {" | "}
-                        <Link style={{ color: "white" }} to="/top">
-                          top
-                        </Link>
-                        {" | "}
-                        <Link style={{ color: "white" }} to="/leaders">
-                          leaders
+                        <Link style={{ color: "white" }} to="/messages">
+                          Direct Messages
                         </Link>
                       </span>
                     </td>

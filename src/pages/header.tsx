@@ -9,7 +9,6 @@ function HeaderMain() {
   const { logout, authenticated, user, getAccessToken } = usePrivy();
   const { username, usernameMissing, emailMissing, resolveUsername } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
-  const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
 
   const { login } = useLogin({
@@ -21,7 +20,6 @@ function HeaderMain() {
   const handleLogout = async () => {
     try {
       await logout();
-      setUnreadMessages(0);
       setUnreadAlerts(0);
     } catch (error) {
       console.error("Error during logout:", error);
@@ -36,7 +34,6 @@ function HeaderMain() {
 
   useEffect(() => {
     if (!authenticated || !user?.id) {
-      setUnreadMessages(0);
       setUnreadAlerts(0);
       return;
     }
@@ -51,11 +48,9 @@ function HeaderMain() {
         });
         if (!res.ok) return;
         const data = (await res.json()) as {
-          unreadMessages?: number;
           unreadNotifications?: number;
         };
         if (!controller.signal.aborted) {
-          setUnreadMessages(Number(data?.unreadMessages ?? 0));
           setUnreadAlerts(Number(data?.unreadNotifications ?? 0));
         }
       } catch {
@@ -74,10 +69,6 @@ function HeaderMain() {
       |{" "}
       {authenticated && user ? (
         <>
-          <Link style={{ color: "white" }} to="/messages">
-            dm{unreadMessages > 0 ? `(${unreadMessages})` : ""}
-          </Link>{" "}
-          |{" "}
           <Link style={{ color: "white" }} to="/notifications">
             alerts{unreadAlerts > 0 ? `(${unreadAlerts})` : ""}
           </Link>{" "}

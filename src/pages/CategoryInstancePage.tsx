@@ -548,10 +548,6 @@ export default function CategoryInstancePage() {
                     Leaders
                   </Link>
                   {" | "}
-                  <Link to="/messages" style={{ color: "#828282" }}>
-                    Messages
-                  </Link>
-                  {" | "}
                   <Link to="/search" style={{ color: "#828282" }}>
                     Search
                   </Link>
