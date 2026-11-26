@@ -110,7 +110,7 @@ export default function TopAcrossHubsPage() {
                               <span style={{ color: "#828282", marginRight: "6px" }}>{idx + 1}.</span>
                               {item.emoji ? <span style={{ marginRight: "4px" }}>{item.emoji}</span> : null}
                               {href ? (
-                                <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: "#000" }}>
+                                <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: "#000" }}>
                                   {item.title}
                                 </a>
                               ) : (

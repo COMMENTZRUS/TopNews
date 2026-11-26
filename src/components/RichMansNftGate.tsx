@@ -9,6 +9,22 @@ const DEFAULT_OPENSEA_URL =
   (import.meta.env.VITE_RICH_MANS_NFT_OPENSEA_URL as string | undefined)?.trim() ||
   "https://opensea.io/collection/original-sixty-nine";
 
+function safeOpenSeaUrl(raw: string | undefined | null): string {
+  if (!raw || typeof raw !== "string") return DEFAULT_OPENSEA_URL;
+  try {
+    const parsed = new URL(raw.trim());
+    if (
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "opensea.io" || parsed.hostname === "www.opensea.io")
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    /* ignore invalid URL */
+  }
+  return DEFAULT_OPENSEA_URL;
+}
+
 function OpenSeaLogoIcon() {
   return (
     <svg
@@ -56,7 +72,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const { isPopupOpen, setPopupOpen } = usePopup();
 
   const [status, setStatus] = useState<AccessStatus>("signed-out");
-  const [openSeaUrl, setOpenSeaUrl] = useState<string>(DEFAULT_OPENSEA_URL);
+  const [openSeaUrl, setOpenSeaUrl] = useState<string>(() => safeOpenSeaUrl(DEFAULT_OPENSEA_URL));
   const [reason, setReason] = useState<string | null>(null);
   const [recheckNonce, setRecheckNonce] = useState(0);
 
@@ -78,7 +94,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         if (!res.ok) return;
         const cfg = (await res.json()) as { openSeaUrl?: string } | null;
         if (!controller.signal.aborted && cfg?.openSeaUrl) {
-          setOpenSeaUrl(cfg.openSeaUrl);
+          setOpenSeaUrl(safeOpenSeaUrl(cfg.openSeaUrl));
         }
       } catch {
         /* keep default OpenSea URL */
@@ -142,7 +158,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
           return;
         }
         const data = (await res.json()) as RichMansAccessResponse;
-        if (data.openSeaUrl) setOpenSeaUrl(data.openSeaUrl);
+        if (data.openSeaUrl) setOpenSeaUrl(safeOpenSeaUrl(data.openSeaUrl));
         if (data.hasAccess) {
           setStatus("granted");
           setReason(null);
@@ -348,9 +364,11 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   color: "#555",
                 }}
               >
-                {reason === "no_matching_chain_wallet"
-                  ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
-                  : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
+                {reason === "server_privy_secret_required"
+                  ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
+                  : reason === "no_matching_chain_wallet"
+                    ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
+                    : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
               </p>
               {handleLabel && (
                 <div

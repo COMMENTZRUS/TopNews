@@ -143,7 +143,7 @@ function CryptoUserComments() {
                             <div style={{ marginTop: "2px" }}>{comment.body}</div>
                             {comment.threadUrl ? (
                               (() => {
-                                const safeThreadHref = comment.threadUrl.startsWith("/")
+                                const safeThreadHref = /^\/(?![/\\])/.test(comment.threadUrl)
                                   ? `https://commentprotocol.com${comment.threadUrl}`
                                   : safeExternalHref(comment.threadUrl);
                                 return safeThreadHref ? (
@@ -151,7 +151,7 @@ function CryptoUserComments() {
                                     <a
                                       href={safeThreadHref}
                                       target="_blank"
-                                      rel="noopener noreferrer"
+                                      rel="noopener noreferrer nofollow ugc"
                                     >
                                       {comment.threadTitle || "context"}
                                     </a>

@@ -9,11 +9,10 @@ import {
 } from "@privy-io/react-auth";
 import {
   toSolanaWalletConnectors,
-  useConnectedStandardWallets,
+  useCreateWallet as useCreateSolanaWallet,
   useSignMessage as usePrivySolanaSignMessage,
-  useSolanaWallets,
-  useStandardSignMessage,
-  useStandardSignTransaction,
+  useSignTransaction as usePrivySolanaSignTransaction,
+  useWallets as usePrivySolanaWallets,
 } from "@privy-io/react-auth/solana";
 import type { AuthUserLike, PrivyBridgeSnapshot, WalletLike } from "./authBridge";
 
@@ -68,7 +67,9 @@ const privyClientConfig: PrivyClientConfig = {
     },
   },
   embeddedWallets: {
-    createOnLogin: "users-without-wallets",
+    ethereum: {
+      createOnLogin: "users-without-wallets",
+    },
     solana: {
       createOnLogin: "users-without-wallets",
     },
@@ -84,12 +85,11 @@ function PrivyStateSync({
 }) {
   const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = usePrivyNative();
   const { wallets: evmWallets } = usePrivyEvmWallets();
-  const { wallets: standardSolanaWallets } = useConnectedStandardWallets();
-  const { wallets: legacySolanaWallets, createWallet: createSolanaWallet } = useSolanaWallets();
+  const { wallets: solanaWallets } = usePrivySolanaWallets();
+  const { createWallet: createSolanaWallet } = useCreateSolanaWallet();
   const { signMessage: signEvmMessage } = usePrivyEvmSignMessage();
-  const { signMessage: signStandardSolanaMessage } = useStandardSignMessage();
-  const { signMessage: signPrivySolanaMessage } = usePrivySolanaSignMessage();
-  const { signTransaction: signStandardSolanaTransaction } = useStandardSignTransaction();
+  const { signMessage: signSolanaMessage } = usePrivySolanaSignMessage();
+  const { signTransaction: signSolanaTransaction } = usePrivySolanaSignTransaction();
   const onCompleteRef = useRef(onLoginComplete);
   onCompleteRef.current = onLoginComplete;
 
@@ -103,7 +103,7 @@ function PrivyStateSync({
     const mergedWallets: WalletLike[] = [];
     const seenAddresses = new Set<string>();
 
-    for (const sw of standardSolanaWallets) {
+    for (const sw of solanaWallets) {
       if (!sw?.address || seenAddresses.has(sw.address)) continue;
       seenAddresses.add(sw.address);
       mergedWallets.push({
@@ -116,25 +116,13 @@ function PrivyStateSync({
             requireAllSignatures: false,
             verifySignatures: false,
           });
-          const res = await signStandardSolanaTransaction({
+          const res = await signSolanaTransaction({
             transaction: new Uint8Array(rawBytes),
             wallet: sw,
             chain: "solana:mainnet",
           });
           return Transaction.from(res.signedTransaction);
         },
-      });
-    }
-
-    for (const lw of legacySolanaWallets) {
-      if (!lw?.address || seenAddresses.has(lw.address)) continue;
-      seenAddresses.add(lw.address);
-      const lwTyped = lw as unknown as WalletLike;
-      mergedWallets.push({
-        address: lw.address,
-        walletAddress: lw.address,
-        chainType: "solana",
-        signTransaction: lwTyped.signTransaction,
       });
     }
 
@@ -188,8 +176,8 @@ function PrivyStateSync({
         if (firstSolanaAddress) return firstSolanaAddress;
         if (!authenticated) return null;
         try {
-          const created = await createSolanaWallet();
-          return (created as { address?: string })?.address ?? null;
+          const { wallet } = await createSolanaWallet();
+          return wallet?.address ?? null;
         } catch {
           return null;
         }
@@ -200,31 +188,21 @@ function PrivyStateSync({
         const isEvmRequest = Boolean(requestedAddr && requestedAddr.startsWith("0x"));
 
         if (!isEvmRequest) {
-          const matchingStandard =
+          const matchingSolana =
             (requestedAddr
-              ? standardSolanaWallets.find((w) => w.address === requestedAddr)
-              : undefined) ?? standardSolanaWallets[0];
+              ? solanaWallets.find((w) => w.address === requestedAddr)
+              : undefined) ?? solanaWallets[0];
 
-          if (matchingStandard) {
-            const { signature } = await signStandardSolanaMessage({
-              message: msgBytes,
-              wallet: matchingStandard,
-              options: options?.uiOptions ? { uiOptions: options.uiOptions } : undefined,
-            });
-            return { signature: encodeBase58(signature) };
+          if (!matchingSolana) {
+            throw new Error("Solana wallet not connected");
           }
 
-          // Privy embedded Solana wallet (also handles wallets just created via ensureSolanaWallet)
-          const embeddedAddr =
-            requestedAddr ?? legacySolanaWallets[0]?.address ?? firstSolanaAddress ?? undefined;
-          const sigBytes = await signPrivySolanaMessage({
+          const { signature } = await signSolanaMessage({
             message: msgBytes,
-            options: {
-              ...(embeddedAddr ? { address: embeddedAddr } : {}),
-              ...(options?.uiOptions ? { uiOptions: options.uiOptions } : {}),
-            },
+            wallet: matchingSolana,
+            options: options?.uiOptions ? { uiOptions: options.uiOptions } : undefined,
           });
-          return { signature: encodeBase58(sigBytes) };
+          return { signature: encodeBase58(signature) };
         }
 
         const res = await signEvmMessage(input, options);
@@ -236,17 +214,15 @@ function PrivyStateSync({
     authenticated,
     user,
     evmWallets,
-    standardSolanaWallets,
-    legacySolanaWallets,
+    solanaWallets,
     createSolanaWallet,
     login,
     logout,
     linkWallet,
     getAccessToken,
     signEvmMessage,
-    signStandardSolanaMessage,
-    signPrivySolanaMessage,
-    signStandardSolanaTransaction,
+    signSolanaMessage,
+    signSolanaTransaction,
     onSync,
   ]);
 

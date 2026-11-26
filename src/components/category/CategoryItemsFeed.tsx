@@ -1,10 +1,19 @@
-import React, { lazy, Suspense, useEffect, useState, startTransition } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState, startTransition } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { getApiBase } from "../../lib/apiBase";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import {
+  CLIENT_FEED_FRESH_MS,
+  FEED_PAGE_SIZE,
+  fetchFeedPage,
+  invalidateCachedFeed,
+  readCachedFeed,
+  type CategoryItemsListMode,
+  type FeedItem,
+} from "../../lib/feedPrefetch";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { displayItemEmoji } from "../../lib/submitEmojis";
@@ -14,118 +23,104 @@ const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PanoramaCreatorVideo = lazy(() => import("../PanoramaCreatorVideo"));
 /** Keep in sync with `PanoramaFilmReelAd` export. */
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
+const PANORAMA_AD_HEIGHT_PX = 158;
+const INITIAL_VISIBLE_COUNT = 30;
 
 const PANORAMA_CREATOR_VIDEO_ID = String(import.meta.env.VITE_PANORAMA_CREATOR_VIDEO_ID || "").trim();
 
-export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
-
-const LEGACY_PUT_ENDPOINTS: Record<CategoryItemsListMode, string> = {
-  main: "items/main/pages/cat",
-  newest: "items/newest/pages/cat",
-  ask: "items/ask/pages/cat",
-  show: "items/show/pages/cat",
-};
+export type { CategoryItemsListMode };
 
 type Props = { categoryKey: string; mode: CategoryItemsListMode; pathPrefix?: string };
 
-type FeedItem = {
-  _id?: string;
-  id?: string;
-  url?: string;
-  title?: string;
-  author?: string;
-  points?: number;
-  createdAt?: string;
-  emoji?: string;
-  comments?: unknown;
-  bountyAmount?: number | null;
-  bountyMint?: string | null;
-  bountyAwardedTx?: string | null;
-};
+/**
+ * Reserves exact film-strip height (zero CLS) and only mounts the lazy ad chunk,
+ * portal, images, and scroll observers once the user scrolls near the slot.
+ */
+const DeferredAdSlot: React.FC = () => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
 
-/** Short-lived in-memory client cache so back/forward SPA navigation is instant. */
-const feedCache = new Map<string, { items: FeedItem[]; at: number }>();
-const CLIENT_FEED_TTL_MS = 25_000;
-const FEED_PAGE_SIZE = 100;
-
-async function fetchFeedPage(
-  pageNum: number,
-  categoryKey: string,
-  mode: CategoryItemsListMode,
-  signal?: AbortSignal,
-): Promise<FeedItem[]> {
-  const base = getApiBase();
-  const params = new URLSearchParams({
-    mode,
-    cat: categoryKey,
-    page: String(Math.max(0, pageNum || 0)),
-    limit: String(FEED_PAGE_SIZE),
-  });
-
-  // Prefer cacheable GET endpoint (enables Vercel Edge CDN & browser caching).
-  try {
-    const getRes = await fetch(`${base}/items/feed?${params.toString()}`, {
-      method: "GET",
-      signal,
-    });
-    if (getRes.ok) {
-      const data = (await getRes.json()) as FeedItem[];
-      return Array.isArray(data) ? data : [];
+  useEffect(() => {
+    if (visible) return;
+    const el = hostRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
     }
-  } catch (err) {
-    if ((err as { name?: string })?.name === "AbortError") throw err;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "350px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  if (!visible) {
+    return (
+      <div
+        ref={hostRef}
+        className="panorama-film-sizer"
+        aria-hidden
+        style={{ width: "100%", height: `${PANORAMA_AD_HEIGHT_PX}px`, minHeight: `${PANORAMA_AD_HEIGHT_PX}px` }}
+      />
+    );
   }
 
-  // Graceful fallback for older API deployments without GET /items/feed.
-  try {
-    const useTop100 = mode === "main" && (!pageNum || pageNum === 0);
-    const response = await fetch(
-      `${base}/${useTop100 ? "items/main/top/cat" : LEGACY_PUT_ENDPOINTS[mode]}`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          useTop100
-            ? { cat: categoryKey, limit: FEED_PAGE_SIZE }
-            : { pageNumber: pageNum || 0, cat: categoryKey },
-        ),
-        signal,
-      },
-    );
-    if (!response.ok) throw new Error(`Error: ${response.status}`);
-    const data = (await response.json()) as FeedItem[];
-    return Array.isArray(data) ? data : [];
-  } catch (error) {
-    if ((error as { name?: string })?.name === "AbortError") throw error;
-    console.error("Fetch error:", error);
-    return [];
-  }
-}
+  return (
+    <Suspense
+      fallback={
+        <div
+          className="panorama-film-sizer"
+          aria-hidden
+          style={{ width: "100%", height: `${PANORAMA_AD_HEIGHT_PX}px`, minHeight: `${PANORAMA_AD_HEIGHT_PX}px` }}
+        />
+      }
+    >
+      <PanoramaFilmReelAd />
+    </Suspense>
+  );
+};
 
 const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pathPrefixProp }) => {
   const feedKey = resolveCategoryFeedKey(categoryKey);
+  const isGatedCategory = feedKey === "a-rich-mans-news";
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
   const [currentPage, setCurrentPage] = useState(0);
 
-  const cacheKey = `${mode}:${feedKey}:${currentPage}`;
   const [items, setItems] = useState<FeedItem[]>(() => {
-    const hit = feedCache.get(cacheKey);
-    return hit && Date.now() - hit.at < CLIENT_FEED_TTL_MS ? hit.items : [];
+    if (isGatedCategory) return [];
+    const hit = readCachedFeed(mode, feedKey, 0);
+    return hit ? hit.items : [];
   });
   const [loading, setLoading] = useState<boolean>(() => items.length === 0);
+  const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_COUNT);
 
   const { login, authenticated, getAccessToken } = usePrivy();
   const { upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
 
   useEffect(() => {
     setCurrentPage(0);
+    setVisibleCount(INITIAL_VISIBLE_COUNT);
   }, [feedKey, mode]);
+
+  // Paint the first 30 headlines immediately (fills above-the-fold), then expand the rest on next frame.
+  useEffect(() => {
+    if (items.length <= visibleCount) return;
+    const raf = requestAnimationFrame(() => {
+      startTransition(() => setVisibleCount(items.length));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [items.length, visibleCount]);
 
   useEffect(() => {
     const controller = new AbortController();
-    const key = `${mode}:${feedKey}:${currentPage}`;
-    const cached = feedCache.get(key);
-    const hasFreshCache = cached && Date.now() - cached.at < CLIENT_FEED_TTL_MS;
+    const cached = isGatedCategory ? undefined : readCachedFeed(mode, feedKey, currentPage);
+    const hasFreshCache = Boolean(cached && Date.now() - cached.at < CLIENT_FEED_FRESH_MS);
 
     if (cached) {
       startTransition(() => setItems(cached.items));
@@ -140,9 +135,9 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
     void (async () => {
       try {
-        const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal);
+        const token = isGatedCategory && authenticated ? await getAccessToken() : null;
+        const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal, token);
         if (controller.signal.aborted) return;
-        feedCache.set(key, { items: data, at: Date.now() });
         startTransition(() => setItems(data));
       } catch {
         /* aborted */
@@ -152,7 +147,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     })();
 
     return () => controller.abort();
-  }, [feedKey, mode, currentPage]);
+  }, [feedKey, isGatedCategory, mode, currentPage, authenticated, getAccessToken]);
 
   const handleVote = async (id: string, isUpvote: boolean) => {
     if (!authenticated) {
@@ -196,7 +191,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
           }),
         );
       }
-      feedCache.delete(`${mode}:${feedKey}:${currentPage}`);
+      invalidateCachedFeed(mode, feedKey, currentPage);
     } catch (error) {
       // Revert on failure
       console.error("Vote error:", error);
@@ -219,7 +214,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     }
     const prevSnapshot = items;
     setItems((prev) => prev.filter((it) => String(it._id ?? it.id ?? "") !== id));
-    feedCache.delete(`${mode}:${feedKey}:${currentPage}`);
+    invalidateCachedFeed(mode, feedKey, currentPage);
     try {
       const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -249,7 +244,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       ) : null}
       <table id="container" style={{ width: "100%" }}>
         <tbody>
-          {items.map((item, index) => {
+          {items.slice(0, visibleCount).map((item, index) => {
             const rowId = String(item._id ?? item.id ?? index);
             const safeUrl = safeExternalHref(item.url);
             const domain = safeUrl ? stripToDomain(safeUrl) : "";
@@ -396,9 +391,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         overflow: "visible",
                       }}
                     >
-                      <Suspense fallback={null}>
-                        <PanoramaFilmReelAd />
-                      </Suspense>
+                      <DeferredAdSlot />
                     </td>
                   </tr>
                 ) : null}

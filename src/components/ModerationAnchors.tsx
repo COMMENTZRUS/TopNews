@@ -1,16 +1,15 @@
+import { useViewerSession } from "../assets/providers/authBridge";
 import { itemModerationLabel } from "../lib/moderationUi";
-
-function viewerFromStorage(): string | null {
-  if (typeof localStorage === "undefined") return null;
-  return localStorage.getItem("username");
-}
 
 /** Feed subline: "| delete?" for your items only. */
 export function SublineModerationLink(props: {
   author: string | undefined | null;
+  viewerName?: string | null;
   onClick: () => void;
 }) {
-  const label = itemModerationLabel(props.author, viewerFromStorage());
+  const { username } = useViewerSession();
+  const viewerName = props.viewerName !== undefined ? props.viewerName : username;
+  const label = itemModerationLabel(props.author, viewerName);
   if (!label) return null;
   return (
     <a

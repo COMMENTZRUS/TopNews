@@ -450,8 +450,8 @@ const IndexCurrentUser: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Three USDC Wallets */}
-      <UsdcWalletsPanel />
+      {/* 2. Three USDC Wallets & Karma */}
+      <UsdcWalletsPanel karma={user.points ?? 0} />
 
       {/* 3. Direct Messages Dashboard & Inbox Rules */}
       <div style={sectionCardStyle}>
@@ -743,7 +743,9 @@ const IndexCurrentUser: React.FC = () => {
                 <option value="Film">Film</option>
                 <option value="Gaming">Gaming</option>
                 <option value="awesome-news">Awesome News</option>
-                <option value="a-rich-mans-news">A Rich Man&apos;s News</option>
+                {user.og69Verified ? (
+                  <option value="a-rich-mans-news">A Rich Man&apos;s News</option>
+                ) : null}
                 <option value="brutal-news">Brutal News</option>
               </select>
             </label>

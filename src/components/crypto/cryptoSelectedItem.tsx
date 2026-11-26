@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { usePopup } from "../../assets/providers/popupContext";
@@ -15,6 +15,7 @@ interface Item {
   author: string;
   title: string;
   url?: string;
+  category?: string;
   comments: string[] | number;
   createdAt: string;
   points: number;
@@ -34,6 +35,8 @@ const CryptoSelectedItem: React.FC = () => {
   const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
   const { setItemComments, activeItemBounty, setActiveItemBounty } = usePopup();
   const { id } = useParams<{ id: string }>();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!id) {
@@ -44,13 +47,33 @@ const CryptoSelectedItem: React.FC = () => {
     const controller = new AbortController();
     void (async () => {
       try {
+        const headers: Record<string, string> = {};
+        if (authenticated) {
+          const token = await getAccessToken();
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
         const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
           method: "GET",
+          headers,
           signal: controller.signal,
         });
+        if (response.status === 401 || response.status === 403) {
+          if (!location.pathname.startsWith("/a-rich-mans-news/")) {
+            navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
+            return;
+          }
+          throw new Error(`Error: ${response.status}`);
+        }
         if (!response.ok) throw new Error(`Error: ${response.status}`);
         const data = (await response.json()) as Item | null;
         if (controller.signal.aborted) return;
+        if (
+          data?.category === "a-rich-mans-news" &&
+          !location.pathname.startsWith("/a-rich-mans-news/")
+        ) {
+          navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
+          return;
+        }
         setItem(data);
         setItemComments(Array.isArray(data?.comments) ? data.comments : undefined);
         if (
@@ -81,7 +104,7 @@ const CryptoSelectedItem: React.FC = () => {
       controller.abort();
       setActiveItemBounty(null);
     };
-  }, [id, setItemComments, setActiveItemBounty]);
+  }, [id, authenticated, getAccessToken, location.pathname, navigate, setItemComments, setActiveItemBounty]);
 
   const handleVote = async (itemId: string, isUpvote: boolean) => {
     if (!itemId) return;

@@ -72,7 +72,11 @@ function countSubtreeReplies(reply: Reply): number {
   return reply.replies?.length ?? 0;
 }
 
-const fetchReplies = async (replyIds: string[], itemId?: string): Promise<Reply[]> => {
+const fetchReplies = async (
+  replyIds: string[],
+  itemId?: string,
+  accessToken?: string | null,
+): Promise<Reply[]> => {
   try {
     const protocolRows = await Promise.all(replyIds.map((id) => fetchSingleComment(id)));
     const foundById = new Map<string, LegacyComment>();
@@ -81,7 +85,7 @@ const fetchReplies = async (replyIds: string[], itemId?: string): Promise<Reply[
     }
     const missingIds = replyIds.filter((id) => !foundById.has(id));
     if (missingIds.length > 0) {
-      const legacyRows = await fetchLegacyRepliesByIds(missingIds, undefined, itemId);
+      const legacyRows = await fetchLegacyRepliesByIds(missingIds, undefined, itemId, accessToken);
       for (const row of legacyRows) {
         foundById.set(row._id, row);
       }
@@ -124,7 +128,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   const [loading, setLoading] = useState<boolean>(() => !hasPreloaded && Boolean(replies?.length));
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
-  const { login, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
 
   useEffect(() => {
@@ -138,7 +142,8 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     const fetchNestedReplies = async () => {
       if (replies && replies.length > 0) {
         setLoading(true);
-        const fetchedReplies = await fetchReplies(replies, itemId);
+        const token = authenticated ? await getAccessToken() : null;
+        const fetchedReplies = await fetchReplies(replies, itemId, token);
         if (cancelled) return;
         setNestedReplies(fetchedReplies);
       } else {
@@ -151,7 +156,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [replies, replyNodes, itemId]);
+  }, [replies, replyNodes, itemId, authenticated, getAccessToken]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds((prev) => {
@@ -336,7 +341,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           <a
                             id={`${reply._id}&`}
                             rel="nofollow"
-                            href={`${replyPrefix}/comments/reply/${reply._id}`}
+                            href={`${replyPrefix}/comments/reply/${encodeURIComponent(reply._id)}`}
                             style={{ cursor: "pointer" }}
                             onClick={(e) => {
                               e.preventDefault();

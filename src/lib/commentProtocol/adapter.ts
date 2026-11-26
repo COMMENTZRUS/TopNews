@@ -81,13 +81,17 @@ async function fetchLegacyCommentsByIds(
   commentIds: string[],
   category: string,
   itemId: string,
+  accessToken?: string | null,
 ): Promise<LegacyComment[]> {
   const cleanIds = commentIds.map((x) => String(x || "").trim()).filter(Boolean);
   if (cleanIds.length === 0) return [];
   try {
     const res = await fetch(`${getApiBase()}/comments/comments/findbyIds`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify({ comments: cleanIds }),
     });
     if (!res.ok) return [];
@@ -105,13 +109,17 @@ export async function fetchLegacyRepliesByIds(
   replyIds: string[],
   category?: string,
   itemId?: string,
+  accessToken?: string | null,
 ): Promise<LegacyComment[]> {
   const cleanIds = replyIds.map((x) => String(x || "").trim()).filter(Boolean);
   if (cleanIds.length === 0) return [];
   try {
     const res = await fetch(`${getApiBase()}/replies/replies/findbyIds`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify({ replies: cleanIds }),
     });
     if (!res.ok) return [];
@@ -189,6 +197,7 @@ export async function fetchItemThreadComments(
   category?: string,
   opts?: { sort?: ThreadSort; filter?: ThreadFilter },
   legacyCommentIds?: string[],
+  accessToken?: string | null,
 ): Promise<LegacyComment[]> {
   const prefix = pathPrefix ?? getPathPrefix();
   const id = itemId ?? getItemId();
@@ -226,7 +235,9 @@ export async function fetchItemThreadComments(
 
   const [protocolList, legacyList] = await Promise.all([
     fetchProtocolComments(),
-    shouldFetchLegacy ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id) : Promise.resolve([]),
+    shouldFetchLegacy
+      ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id, accessToken)
+      : Promise.resolve([]),
   ]);
 
   const merged: LegacyComment[] = [];
@@ -333,12 +344,16 @@ export async function voteComment(
 export async function fetchRecentComments(
   categoryKey: string,
   page: number,
+  accessToken?: string | null,
 ): Promise<LegacyComment[]> {
   const [protocolComments, legacyComments] = await Promise.all([
     client.fetchRecentComments({ category: categoryKey, page }).catch(() => []),
     fetch(`${getApiBase()}/comments/comments/newest/pages/cat`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify({ pageNumber: page || 0, cat: categoryKey }),
     })
       .then((res) => (res.ok ? (res.json() as Promise<LegacyApiCommentRow[]>) : []))

@@ -135,7 +135,7 @@ export default function SearchPage() {
                       <div>
                         <span style={{ color: "#828282", marginRight: "6px" }}>{idx + 1}.</span>
                         {href ? (
-                          <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: "#000" }}>
+                          <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: "#000" }}>
                             {item.title}
                           </a>
                         ) : (

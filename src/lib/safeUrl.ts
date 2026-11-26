@@ -1,12 +1,34 @@
+function hasControlChars(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 /** Allow only http/https external URLs to prevent `javascript:`/`data:` XSS in `<a href>`. */
 export function safeExternalHref(raw: string | undefined | null): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return undefined;
-  if (trimmed.startsWith("//")) return undefined;
-  return `https://${trimmed}`;
+  if (trimmed.startsWith("//") || hasControlChars(trimmed)) return undefined;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    return parsed.hostname ? parsed.toString() : undefined;
+  } catch {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return undefined;
+    try {
+      const parsed = new URL(`https://${trimmed}`);
+      if (parsed.protocol !== "https:" || !parsed.hostname) return undefined;
+      return parsed.toString();
+    } catch {
+      return undefined;
+    }
+  }
 }
 
 /** Extract root domain safely without throwing on malformed URLs. */

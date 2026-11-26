@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
@@ -40,6 +41,7 @@ interface WithdrawalEntry {
 
 interface WalletsMePayload {
   username: string;
+  karma?: number;
   commentEarningsUsdc: number;
   reputationUsdc: number;
   tipJarUsdc: number;
@@ -57,7 +59,47 @@ const SOLANA_RPC =
   (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim() ||
   "https://api.mainnet-beta.solana.com";
 
-export const UsdcWalletsPanel: React.FC = () => {
+const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+
+function validateCheckoutRedirectUrl(
+  rawUrl: string,
+  mode: string | undefined,
+  configuredOnrampUrl: string | null | undefined,
+): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid credit card checkout URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Checkout URL must use HTTPS.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isStripeHost = host === "checkout.stripe.com" || host.endsWith(".stripe.com");
+  let isAllowedOnramp = false;
+  if (mode === "onramp" && configuredOnrampUrl) {
+    try {
+      const allowedOnramp = new URL(configuredOnrampUrl);
+      if (
+        allowedOnramp.protocol === "https:" &&
+        parsed.origin === allowedOnramp.origin &&
+        parsed.pathname === allowedOnramp.pathname
+      ) {
+        isAllowedOnramp = true;
+      }
+    } catch {
+      isAllowedOnramp = false;
+    }
+  }
+  if (!isStripeHost && !isAllowedOnramp) {
+    throw new Error("Untrusted credit card checkout redirect host.");
+  }
+  return parsed.toString();
+}
+
+export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const { authenticated, login, linkWallet, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
   const { wallets } = useWallets();
@@ -241,6 +283,9 @@ export const UsdcWalletsPanel: React.FC = () => {
         if (!treasury) {
           throw new Error("Solana USDC treasury address is not configured yet.");
         }
+        if (data.config.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
+          throw new Error("Invalid Solana USDC mint configured on server.");
+        }
         const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0];
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
@@ -249,24 +294,61 @@ export const UsdcWalletsPanel: React.FC = () => {
           throw new Error("Connect or link a Solana wallet to send USDC.");
         }
 
-        const [{ Connection, PublicKey, Transaction }, splToken] = await Promise.all([
-          import("@solana/web3.js"),
-          import("@solana/spl-token"),
-        ]);
+        const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
+          "@solana/web3.js"
+        );
         const connection = new Connection(SOLANA_RPC, "confirmed");
         const fromPk = new PublicKey(fromAddress);
         const toPk = new PublicKey(treasury);
-        const mintPk = new PublicKey(data.config.solanaUsdcMint);
+        const mintPk = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
+        const tokenProgramId = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+        const ataProgramId = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+        const systemProgramId = new PublicKey("11111111111111111111111111111111");
 
-        const fromAta = await splToken.getAssociatedTokenAddress(mintPk, fromPk);
-        const toAta = await splToken.getAssociatedTokenAddress(mintPk, toPk);
+        const [fromAta] = PublicKey.findProgramAddressSync(
+          [fromPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
+          ataProgramId,
+        );
+        const [toAta] = PublicKey.findProgramAddressSync(
+          [toPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
+          ataProgramId,
+        );
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
 
+        // Associated Token Account Program opcode 1 = CreateIdempotent
+        const createToAtaIx = new TransactionInstruction({
+          programId: ataProgramId,
+          keys: [
+            { pubkey: fromPk, isSigner: true, isWritable: true },
+            { pubkey: toAta, isSigner: false, isWritable: true },
+            { pubkey: toPk, isSigner: false, isWritable: false },
+            { pubkey: mintPk, isSigner: false, isWritable: false },
+            { pubkey: systemProgramId, isSigner: false, isWritable: false },
+            { pubkey: tokenProgramId, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from([1]),
+        });
+
+        // SPL Token Program opcode 3 = Transfer (u64 LE amount)
+        const transferData = Buffer.alloc(9);
+        transferData[0] = 3;
+        let rem = microUsdc;
+        for (let i = 0; i < 8; i++) {
+          transferData[1 + i] = Number(rem & 0xffn);
+          rem >>= 8n;
+        }
+        const transferIx = new TransactionInstruction({
+          programId: tokenProgramId,
+          keys: [
+            { pubkey: fromAta, isSigner: false, isWritable: true },
+            { pubkey: toAta, isSigner: false, isWritable: true },
+            { pubkey: fromPk, isSigner: true, isWritable: false },
+          ],
+          data: transferData,
+        });
+
         const tx = new Transaction();
-        tx.add(
-          splToken.createAssociatedTokenAccountIdempotentInstruction(fromPk, toAta, toPk, mintPk),
-          splToken.createTransferInstruction(fromAta, toAta, fromPk, microUsdc),
-        );
+        tx.add(createToAtaIx, transferIx);
         const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
         tx.recentBlockhash = blockhash;
         tx.feePayer = fromPk;
@@ -284,6 +366,14 @@ export const UsdcWalletsPanel: React.FC = () => {
         const treasury = data.config.ethereumTreasury;
         if (!treasury) {
           throw new Error("Ethereum USDC treasury address is not configured yet.");
+        }
+        if (!/^0x[a-fA-F0-9]{40}$/.test(treasury)) {
+          throw new Error("Invalid Ethereum USDC treasury address.");
+        }
+        if (
+          data.config.ethereumUsdcContract.toLowerCase() !== CANONICAL_ETHEREUM_USDC_CONTRACT
+        ) {
+          throw new Error("Invalid Ethereum USDC contract configured on server.");
         }
         const ethProvider = (
           window as unknown as {
@@ -303,6 +393,28 @@ export const UsdcWalletsPanel: React.FC = () => {
         const from = accounts?.[0];
         if (!from) throw new Error("No Ethereum account connected.");
 
+        const currentChainId = String(
+          (await ethProvider.request({ method: "eth_chainId" })) ?? "",
+        ).toLowerCase();
+        if (currentChainId !== "0x1") {
+          try {
+            await ethProvider.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: "0x1" }],
+            });
+          } catch {
+            throw new Error(
+              "Please switch your Ethereum wallet to Ethereum Mainnet (chain 0x1) to send USDC.",
+            );
+          }
+          const switchedChainId = String(
+            (await ethProvider.request({ method: "eth_chainId" })) ?? "",
+          ).toLowerCase();
+          if (switchedChainId !== "0x1") {
+            throw new Error("Ethereum Mainnet (chain 0x1) is required to send USDC.");
+          }
+        }
+
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
         const toPadded = treasury.toLowerCase().replace(/^0x/, "").padStart(64, "0");
         const amtPadded = microUsdc.toString(16).padStart(64, "0");
@@ -314,7 +426,7 @@ export const UsdcWalletsPanel: React.FC = () => {
           params: [
             {
               from,
-              to: data.config.ethereumUsdcContract,
+              to: CANONICAL_ETHEREUM_USDC_CONTRACT,
               data: callData,
             },
           ],
@@ -374,13 +486,19 @@ export const UsdcWalletsPanel: React.FC = () => {
       });
       const payload = (await res.json().catch(() => null)) as {
         checkoutUrl?: string;
+        mode?: string;
         message?: string | string[];
       } | null;
       if (!res.ok || !payload?.checkoutUrl) {
         const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
         throw new Error(msg || "Credit card checkout is not available right now.");
       }
-      window.location.href = payload.checkoutUrl;
+      const safeCheckoutUrl = validateCheckoutRedirectUrl(
+        payload.checkoutUrl,
+        payload.mode,
+        data?.config?.cardOnrampUrl,
+      );
+      window.location.href = safeCheckoutUrl;
     } catch (err) {
       setFundError(err instanceof Error ? err.message : "Unable to start card checkout.");
     } finally {
@@ -479,13 +597,20 @@ export const UsdcWalletsPanel: React.FC = () => {
   const activeTreasury =
     fundChain === "solana" ? data.config.solanaTreasury : data.config.ethereumTreasury;
 
+  const karmaScore =
+    typeof data.karma === "number"
+      ? data.karma
+      : typeof karma === "number"
+        ? karma
+        : 0;
+
   const cardStyle: React.CSSProperties = {
     backgroundColor: "#ffffff",
     border: "1px solid #d9d9d9",
     borderRadius: "6px",
     padding: "12px",
-    flex: "1 1 200px",
-    minWidth: "190px",
+    flex: "1 1 175px",
+    minWidth: "165px",
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
@@ -505,10 +630,10 @@ export const UsdcWalletsPanel: React.FC = () => {
       }}
     >
       <div style={{ fontWeight: 700, fontSize: "13px", color: "#111", marginBottom: "10px" }}>
-        USDC Wallets
+        USDC Wallets &amp; Karma
       </div>
 
-      {/* 3 USDC Wallet Cards */}
+      {/* 3 USDC Wallet Cards + Karma Score */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
         {/* 1. Comment Earnings */}
         <div style={cardStyle}>
@@ -599,6 +724,39 @@ export const UsdcWalletsPanel: React.FC = () => {
             >
               {fundingWallet === "tip_jar" ? "Close" : "Fund Tip Jar"}
             </button>
+          </div>
+        </div>
+
+        {/* 4. Karma Score */}
+        <div style={cardStyle}>
+          <div>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "#222" }}>
+              4. Karma Score
+            </div>
+            <div style={{ fontSize: "20px", fontWeight: 700, color: "#6b21a8", margin: "6px 0 4px" }}>
+              {karmaScore.toLocaleString()}{" "}
+              <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>pts</span>
+            </div>
+            <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
+              Community points from upvotes on your stories &amp; comments. Non-monetary.
+            </div>
+          </div>
+          <div>
+            <Link
+              to="/leaders"
+              style={{
+                display: "inline-block",
+                fontSize: "11px",
+                padding: "4px 10px",
+                color: "#222",
+                backgroundColor: "#f0f4f4",
+                border: "1px solid #bbb",
+                borderRadius: "3px",
+                textDecoration: "none",
+              }}
+            >
+              Leaderboard
+            </Link>
           </div>
         </div>
       </div>

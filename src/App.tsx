@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
 import { RichMansNftGate } from "./components/RichMansNftGate";
 import { CATEGORY_INSTANCES, LEGACY_CATEGORY_REDIRECTS } from "./lib/categoryInstances";
+import TopNewsNetwork from "./pages/TopNewsNetwork";
+import CategoryInstancePage from "./pages/CategoryInstancePage";
 
 function maybeGateCategory(categoryKey: string, element: ReactNode): ReactNode {
   if (categoryKey === "a-rich-mans-news") {
@@ -48,10 +50,8 @@ class RouteErrorBoundary extends Component<
   }
 }
 
-const TopNewsNetwork = lazy(() => import("./pages/TopNewsNetwork"));
 const DenizenSection = lazy(() => import("./pages/DenizenSection"));
 const DegenSection = lazy(() => import("./pages/DegenSection"));
-const CategoryInstancePage = lazy(() => import("./pages/CategoryInstancePage"));
 const CryptoProfile = lazy(() => import("./pages/cryptoProfile"));
 const CryptoUser = lazy(() => import("./pages/cryptoUser"));
 const CryptoCommentSelected = lazy(() => import("./pages/cryptoCommentSelected"));
