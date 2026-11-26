@@ -74,17 +74,20 @@ function CryptoProfile() {
             <tr id="pagespace" style={{ height: "10px" }}></tr>
             <tr>
               <td>
-                <table cellPadding="0" cellSpacing="0">
+                <table cellPadding="0" cellSpacing="0" width="100%">
                   <tbody>
-                    <div
-                      style={{
-                        paddingLeft: "20px",
-                        paddingRight: "20px",
-                        paddingTop: "20px",
-                      }}
-                    >
-                      <IndexCurrentUser />
-                    </div>
+                    <tr>
+                      <td
+                        style={{
+                          paddingLeft: "20px",
+                          paddingRight: "20px",
+                          paddingTop: "16px",
+                          paddingBottom: "16px",
+                        }}
+                      >
+                        <IndexCurrentUser />
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </td>

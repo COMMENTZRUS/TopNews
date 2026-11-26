@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { usePrivy } from "../../assets/providers/authBridge";
+import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
+import { usePopup } from "../../assets/providers/popupContext";
 import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
@@ -25,8 +26,12 @@ interface User {
 
 const IndexCurrentUser: React.FC = () => {
   const navigate = useNavigate();
-  const { authenticated, login, getAccessToken } = usePrivy();
+  const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const { username, usernameMissing, emailMissing } = useViewerSession();
+  const { setPopupOpen } = usePopup();
   const [user, setUser] = useState<User | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [changeEmail, setChangeEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -43,42 +48,69 @@ const IndexCurrentUser: React.FC = () => {
     category: "",
   });
 
-  useEffect(() => {
-    if (!authenticated) return;
-    const controller = new AbortController();
-    void (async () => {
+  const loadProfile = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!authenticated) {
+        setUser(null);
+        setLoadingProfile(false);
+        setProfileError(null);
+        return;
+      }
+      setLoadingProfile(true);
+      setProfileError(null);
       try {
         const token = await getAccessToken();
-        if (!token || controller.signal.aborted) return;
+        if (!token || signal?.aborted) {
+          if (!signal?.aborted) setLoadingProfile(false);
+          return;
+        }
         const response = await fetch(`${getApiBase()}/users/me`, {
           method: "GET",
           headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
+          signal,
         });
-        if (!response.ok) throw new Error(`Error: ${response.status}`);
-        const data = (await response.json()) as User;
-        if (!controller.signal.aborted) {
+        if (!response.ok) {
+          throw new Error(`Unable to load profile (${response.status})`);
+        }
+        const rawText = await response.text();
+        const data = (rawText ? JSON.parse(rawText) : null) as User | null;
+        if (!signal?.aborted) {
           setUser(data);
-          if (data.dmMode === "reputation" || data.dmMode === "paid" || data.dmMode === "open") {
-            setDmMode(data.dmMode);
-          }
-          if (typeof data.dmMinReputationUsdc === "number") {
-            setDmMinRep(String(data.dmMinReputationUsdc));
-          }
-          if (typeof data.dmPriceUsdc === "number") {
-            setDmPrice(String(data.dmPriceUsdc));
-          }
-          if (typeof data.emailNotifications === "boolean") {
-            setEmailNotifications(data.emailNotifications);
+          if (data) {
+            if (data.dmMode === "reputation" || data.dmMode === "paid" || data.dmMode === "open") {
+              setDmMode(data.dmMode);
+            }
+            if (typeof data.dmMinReputationUsdc === "number") {
+              setDmMinRep(String(data.dmMinReputationUsdc));
+            }
+            if (typeof data.dmPriceUsdc === "number") {
+              setDmPrice(String(data.dmPriceUsdc));
+            }
+            if (typeof data.emailNotifications === "boolean") {
+              setEmailNotifications(data.emailNotifications);
+            }
           }
         }
       } catch (error) {
         if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
+        if (!signal?.aborted) {
+          setProfileError(
+            error instanceof Error ? error.message : "Could not load your profile.",
+          );
+        }
+      } finally {
+        if (!signal?.aborted) setLoadingProfile(false);
       }
-    })();
+    },
+    [authenticated, getAccessToken],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadProfile(controller.signal);
     return () => controller.abort();
-  }, [authenticated, getAccessToken]);
+  }, [loadProfile, username]);
 
   const toggleEmailChange = () => {
     setEmailError(null);
@@ -182,7 +214,69 @@ const IndexCurrentUser: React.FC = () => {
     }
   };
 
-  if (!user) return <div>Loading...</div>;
+  if (!authenticated) {
+    return (
+      <div style={{ padding: "12px 0", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
+        <p style={{ margin: "0 0 10px", color: "#333" }}>
+          Sign in to access your profile, 3 USDC wallets (Comment Earnings, Reputation Wallet, and
+          Tip Jar), and DM inbox settings.
+        </p>
+        <button
+          type="button"
+          onClick={login}
+          style={{
+            backgroundColor: "#053eff",
+            color: "#fff",
+            border: "none",
+            borderRadius: "4px",
+            padding: "7px 14px",
+            fontSize: "12px",
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          Sign In / Connect
+        </button>
+      </div>
+    );
+  }
+
+  if (loadingProfile || (!ready && !user)) {
+    return <div style={{ padding: "8px 0", fontSize: "12px", color: "#828282" }}>Loading profile...</div>;
+  }
+
+  if (profileError) {
+    return (
+      <div style={{ padding: "10px 0", fontSize: "12px" }}>
+        <div style={{ color: "#c00", marginBottom: "8px" }}>{profileError}</div>
+        <button type="button" onClick={() => void loadProfile()} style={{ cursor: "pointer" }}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div style={{ padding: "10px 0", fontSize: "12px" }}>
+        <p style={{ margin: "0 0 8px", color: "#444" }}>
+          {usernameMissing || emailMissing
+            ? "Finish setting your username and email to activate your profile and 3 USDC wallets."
+            : "Your TopNews account is not set up yet."}
+        </p>
+        <button
+          type="button"
+          onClick={() => setPopupOpen(true)}
+          style={{ marginRight: "8px", cursor: "pointer" }}
+        >
+          Complete Account Setup
+        </button>
+        <button type="button" onClick={() => void loadProfile()} style={{ cursor: "pointer" }}>
+          Refresh
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div>

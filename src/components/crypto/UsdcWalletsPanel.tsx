@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { usePrivy, useWallets } from "../../assets/providers/authBridge";
+import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 
@@ -59,10 +59,12 @@ const SOLANA_RPC =
 
 export const UsdcWalletsPanel: React.FC = () => {
   const { authenticated, login, linkWallet, getAccessToken } = usePrivy();
+  const { username } = useViewerSession();
   const { wallets } = useWallets();
 
   const [data, setData] = useState<WalletsMePayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [savingDest, setSavingDest] = useState(false);
   const [destSavedMsg, setDestSavedMsg] = useState<string | null>(null);
 
@@ -90,18 +92,30 @@ export const UsdcWalletsPanel: React.FC = () => {
   const [showHistory, setShowHistory] = useState(false);
 
   const loadWallets = useCallback(async () => {
-    if (!authenticated) return;
+    if (!authenticated) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
     try {
       const token = await getAccessToken();
-      if (!token) return;
+      if (!token) {
+        setLoading(false);
+        return;
+      }
       const res = await fetch(`${getApiBase()}/wallets/me`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { message?: string } | null;
+        setLoadError(err?.message || `Unable to load USDC wallets (${res.status})`);
+        return;
+      }
       const payload = (await res.json()) as WalletsMePayload;
       setData(payload);
     } catch {
-      /* ignore */
+      setLoadError("Network error loading USDC wallets.");
     } finally {
       setLoading(false);
     }
@@ -109,7 +123,7 @@ export const UsdcWalletsPanel: React.FC = () => {
 
   useEffect(() => {
     void loadWallets();
-  }, [loadWallets]);
+  }, [loadWallets, username]);
 
   // Auto-confirm Stripe Checkout return if `?stripe_session_id=...` is in URL
   useEffect(() => {
@@ -433,10 +447,31 @@ export const UsdcWalletsPanel: React.FC = () => {
   };
 
   if (!authenticated) return null;
-  if (loading || !data) {
+  if (loading) {
     return (
       <div style={{ margin: "14px 0", fontSize: "12px", color: "#828282" }}>
         Loading USDC wallets...
+      </div>
+    );
+  }
+  if (loadError || !data) {
+    return (
+      <div
+        style={{
+          margin: "14px 0",
+          padding: "10px",
+          backgroundColor: "#fff",
+          border: "1px solid #ddd",
+          borderRadius: "6px",
+          fontSize: "12px",
+        }}
+      >
+        <div style={{ color: "#c00", marginBottom: "6px" }}>
+          {loadError || "Could not load USDC wallets."}
+        </div>
+        <button type="button" onClick={() => void loadWallets()} style={{ cursor: "pointer" }}>
+          Retry
+        </button>
       </div>
     );
   }
