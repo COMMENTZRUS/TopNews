@@ -1,9 +1,11 @@
 import React, { useCallback, useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { usePopup } from "../../assets/providers/popupContext";
 import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { timeSince } from "../../lib/safeUrl";
+import { Og69Badge } from "../Og69Badge";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 
 interface User {
@@ -13,6 +15,7 @@ interface User {
   email?: string;
   about?: string;
   createdAt: string;
+  points?: number;
   og69Verified?: boolean;
   dmMode?: string;
   dmMinReputationUsdc?: number;
@@ -24,23 +27,56 @@ interface User {
   jobs: string[];
 }
 
+interface InboxThreadPreview {
+  peerUsername: string;
+  peerOg69Verified: boolean;
+  lastMessage: string;
+  lastMessageAt: string;
+  lastFromMe: boolean;
+  unreadCount: number;
+}
+
+const sectionCardStyle: React.CSSProperties = {
+  margin: "14px 0",
+  padding: "14px",
+  backgroundColor: "#ffffff",
+  border: "1px solid #d5dede",
+  borderRadius: "6px",
+  fontFamily: "Verdana, Geneva, sans-serif",
+  fontSize: "12px",
+  boxSizing: "border-box",
+};
+
 const IndexCurrentUser: React.FC = () => {
   const navigate = useNavigate();
   const { ready, authenticated, login, getAccessToken } = usePrivy();
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { setPopupOpen } = usePopup();
+
   const [user, setUser] = useState<User | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+
+  // Live inbox + alerts preview right on the dashboard
+  const [recentThreads, setRecentThreads] = useState<InboxThreadPreview[]>([]);
+  const [unreadDms, setUnreadDms] = useState(0);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [quickDmUser, setQuickDmUser] = useState("");
+
+  // Account & DM settings
   const [changeEmail, setChangeEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [aboutInput, setAboutInput] = useState("");
+  const [aboutSavedMsg, setAboutSavedMsg] = useState<string | null>(null);
   const [dmMode, setDmMode] = useState<"open" | "reputation" | "paid">("open");
   const [dmMinRep, setDmMinRep] = useState("10");
   const [dmPrice, setDmPrice] = useState("5");
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [dmSavedMsg, setDmSavedMsg] = useState<string | null>(null);
+
+  // Post a Job (collapsible so dashboard stays clean & uncluttered)
+  const [showJobForm, setShowJobForm] = useState(false);
   const [jobDetails, setJobDetails] = useState({
     title: "",
     url: "",
@@ -64,19 +100,31 @@ const IndexCurrentUser: React.FC = () => {
           if (!signal?.aborted) setLoadingProfile(false);
           return;
         }
-        const response = await fetch(`${getApiBase()}/users/me`, {
-          method: "GET",
-          headers: { Authorization: `Bearer ${token}` },
-          signal,
-        });
-        if (!response.ok) {
-          throw new Error(`Unable to load profile (${response.status})`);
+        const [meRes, inboxRes, summaryRes] = await Promise.all([
+          fetch(`${getApiBase()}/users/me`, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+          }),
+          fetch(`${getApiBase()}/messages/inbox`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+          }).catch(() => null),
+          fetch(`${getApiBase()}/notifications/summary`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+          }).catch(() => null),
+        ]);
+
+        if (!meRes.ok) {
+          throw new Error(`Unable to load profile (${meRes.status})`);
         }
-        const rawText = await response.text();
+        const rawText = await meRes.text();
         const data = (rawText ? JSON.parse(rawText) : null) as User | null;
         if (!signal?.aborted) {
           setUser(data);
           if (data) {
+            setAboutInput(data.about || "");
             if (data.dmMode === "reputation" || data.dmMode === "paid" || data.dmMode === "open") {
               setDmMode(data.dmMode);
             }
@@ -88,6 +136,30 @@ const IndexCurrentUser: React.FC = () => {
             }
             if (typeof data.emailNotifications === "boolean") {
               setEmailNotifications(data.emailNotifications);
+            }
+          }
+          if (inboxRes?.ok) {
+            const inboxJson = (await inboxRes.json().catch(() => null)) as {
+              threads?: InboxThreadPreview[];
+              unreadCount?: number;
+            } | null;
+            if (Array.isArray(inboxJson?.threads)) {
+              setRecentThreads(inboxJson.threads.slice(0, 5));
+            }
+            if (typeof inboxJson?.unreadCount === "number") {
+              setUnreadDms(inboxJson.unreadCount);
+            }
+          }
+          if (summaryRes?.ok) {
+            const sumJson = (await summaryRes.json().catch(() => null)) as {
+              unreadNotifications?: number;
+              unreadMessages?: number;
+            } | null;
+            if (typeof sumJson?.unreadNotifications === "number") {
+              setUnreadAlerts(sumJson.unreadNotifications);
+            }
+            if (typeof sumJson?.unreadMessages === "number") {
+              setUnreadDms(sumJson.unreadMessages);
             }
           }
         }
@@ -144,7 +216,9 @@ const IndexCurrentUser: React.FC = () => {
         body: JSON.stringify({ [field]: value }),
       });
       if (!response.ok) {
-        const err = (await response.json().catch(() => null)) as { message?: string | string[] } | null;
+        const err = (await response.json().catch(() => null)) as {
+          message?: string | string[];
+        } | null;
         const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
         if (field === "email") {
           setEmailError(msg || `Unable to update email (${response.status})`);
@@ -154,6 +228,10 @@ const IndexCurrentUser: React.FC = () => {
       const updatedUser = (await response.json()) as User;
       setUser((prev) => (prev ? { ...prev, ...updatedUser } : updatedUser));
       if (field === "email") toggleEmailChange();
+      if (field === "about") {
+        setAboutSavedMsg("Saved");
+        setTimeout(() => setAboutSavedMsg(null), 2000);
+      }
     } catch (error) {
       console.error("Update error:", error);
       if (field === "email") setEmailError("Network error updating email.");
@@ -214,12 +292,20 @@ const IndexCurrentUser: React.FC = () => {
     }
   };
 
+  const handleQuickDm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = quickDmUser.trim();
+    if (!target) return;
+    setQuickDmUser("");
+    navigate(`/messages/${encodeURIComponent(target)}`);
+  };
+
   if (!authenticated) {
     return (
       <div style={{ padding: "12px 0", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
         <p style={{ margin: "0 0 10px", color: "#333" }}>
-          Sign in to access your profile, 3 USDC wallets (Comment Earnings, Reputation Wallet, and
-          Tip Jar), and DM inbox settings.
+          Sign in to access your profile dashboard, 3 USDC wallets (Comment Earnings, Reputation
+          Wallet, and Tip Jar), Direct Messages, and notifications.
         </p>
         <button
           type="button"
@@ -242,7 +328,11 @@ const IndexCurrentUser: React.FC = () => {
   }
 
   if (loadingProfile || (!ready && !user)) {
-    return <div style={{ padding: "8px 0", fontSize: "12px", color: "#828282" }}>Loading profile...</div>;
+    return (
+      <div style={{ padding: "8px 0", fontSize: "12px", color: "#828282" }}>
+        Loading profile...
+      </div>
+    );
   }
 
   if (profileError) {
@@ -279,211 +369,428 @@ const IndexCurrentUser: React.FC = () => {
   }
 
   return (
-    <div>
-      <div>
-        <p>User: {user.username}</p>
-        <p>Created: {new Date(user.createdAt).toLocaleDateString()}</p>
-      </div>
-      <UsdcWalletsPanel />
+    <div style={{ fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
+      {/* 1. Profile Header & Quick Navigation Bar */}
       <div
         style={{
-          margin: "12px 0 16px",
-          padding: "12px",
-          backgroundColor: "#fff",
-          border: "1px solid #d9d9d9",
-          borderRadius: "6px",
-          fontSize: "12px",
-          fontFamily: "Verdana, Geneva, sans-serif",
+          ...sectionCardStyle,
+          marginTop: 0,
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
         }}
       >
-        <div style={{ fontWeight: 700, marginBottom: "8px" }}>
-          DM Inbox &amp; Email Alerts
-          {dmSavedMsg ? (
-            <span style={{ marginLeft: "8px", color: "#0d7a4f", fontWeight: 400, fontSize: "11px" }}>
-              ({dmSavedMsg})
-            </span>
-          ) : null}
+        <div>
+          <div style={{ fontSize: "15px", fontWeight: 700, color: "#111" }}>
+            {user.username}
+            <Og69Badge verified={user.og69Verified} />
+          </div>
+          <div style={{ fontSize: "11px", color: "#666", marginTop: "4px" }}>
+            Joined {new Date(user.createdAt).toLocaleDateString()} ·{" "}
+            {user.points ?? 0} karma · {user.submissions?.length ?? 0} submissions ·{" "}
+            {user.comments?.length ?? 0} comments
+          </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "11px" }}>
-          <label style={{ cursor: "pointer" }}>
-            <input
-              type="radio"
-              name="dmMode"
-              checked={dmMode === "open"}
-              onChange={() => setDmMode("open")}
-            />{" "}
-            Open inbox (anyone can DM me for free)
-          </label>
-          <label style={{ cursor: "pointer" }}>
-            <input
-              type="radio"
-              name="dmMode"
-              checked={dmMode === "reputation"}
-              onChange={() => setDmMode("reputation")}
-            />{" "}
-            Reputation-gated: require at least ${" "}
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={dmMinRep}
-              onChange={(e) => setDmMinRep(e.target.value)}
-              style={{ width: "64px", fontSize: "11px" }}
-            />{" "}
-            USDC in sender&apos;s Reputation Wallet
-          </label>
-          <label style={{ cursor: "pointer" }}>
-            <input
-              type="radio"
-              name="dmMode"
-              checked={dmMode === "paid"}
-              onChange={() => setDmMode("paid")}
-            />{" "}
-            Paid DM: charge ${" "}
-            <input
-              type="number"
-              min="0"
-              step="0.5"
-              value={dmPrice}
-              onChange={(e) => setDmPrice(e.target.value)}
-              style={{ width: "64px", fontSize: "11px" }}
-            />{" "}
-            USDC from sender&apos;s Tip Jar (sent to your chosen tip wallet)
-          </label>
-          <label style={{ cursor: "pointer", marginTop: "6px" }}>
-            <input
-              type="checkbox"
-              checked={emailNotifications}
-              onChange={(e) => setEmailNotifications(e.target.checked)}
-            />{" "}
-            Email me for new DMs, USDC tips, and bounty awards
-          </label>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "11px" }}>
+          <Link
+            to="/messages"
+            style={{
+              padding: "5px 10px",
+              backgroundColor: unreadDms > 0 ? "#ff6600" : "#053eff",
+              color: "#fff",
+              borderRadius: "4px",
+              textDecoration: "none",
+              fontWeight: 700,
+            }}
+          >
+            Direct Messages{unreadDms > 0 ? ` (${unreadDms})` : ""}
+          </Link>
+          <Link
+            to="/notifications"
+            style={{
+              padding: "5px 10px",
+              backgroundColor: "#f0f4f4",
+              color: "#111",
+              border: "1px solid #cfd8d8",
+              borderRadius: "4px",
+              textDecoration: "none",
+              fontWeight: unreadAlerts > 0 ? 700 : 400,
+            }}
+          >
+            Alerts{unreadAlerts > 0 ? ` (${unreadAlerts})` : ""}
+          </Link>
+          <Link
+            to={`/user/${encodeURIComponent(user.username)}`}
+            style={{
+              padding: "5px 10px",
+              backgroundColor: "#f0f4f4",
+              color: "#111",
+              border: "1px solid #cfd8d8",
+              borderRadius: "4px",
+              textDecoration: "none",
+            }}
+          >
+            Public Profile
+          </Link>
+          <Link
+            to="/leaders"
+            style={{
+              padding: "5px 10px",
+              backgroundColor: "#f0f4f4",
+              color: "#111",
+              border: "1px solid #cfd8d8",
+              borderRadius: "4px",
+              textDecoration: "none",
+            }}
+          >
+            Leaders
+          </Link>
+        </div>
+      </div>
+
+      {/* 2. Three USDC Wallets */}
+      <UsdcWalletsPanel />
+
+      {/* 3. Direct Messages Dashboard & Inbox Rules */}
+      <div style={sectionCardStyle}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "8px",
+            marginBottom: "10px",
+          }}
+        >
+          <strong style={{ fontSize: "13px" }}>
+            Direct Messages{unreadDms > 0 ? ` (${unreadDms} unread)` : ""}
+          </strong>
+          <Link to="/messages" style={{ fontSize: "11px", color: "#053eff", textDecoration: "underline" }}>
+            Open full inbox →
+          </Link>
+        </div>
+
+        <form
+          onSubmit={handleQuickDm}
+          style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}
+        >
+          <input
+            type="text"
+            value={quickDmUser}
+            onChange={(e) => setQuickDmUser(e.target.value)}
+            placeholder="Message a username..."
+            style={{ flex: "1 1 200px", maxWidth: "280px", fontSize: "11px", padding: "5px 8px" }}
+          />
+          <button type="submit" style={{ fontSize: "11px", padding: "5px 12px", cursor: "pointer" }}>
+            Start DM
+          </button>
+        </form>
+
+        {recentThreads.length === 0 ? (
+          <div style={{ fontSize: "11px", color: "#828282", marginBottom: "12px" }}>
+            No direct messages yet.
+          </div>
+        ) : (
+          <div
+            style={{
+              border: "1px solid #eaefef",
+              borderRadius: "4px",
+              marginBottom: "12px",
+              overflow: "hidden",
+            }}
+          >
+            {recentThreads.map((t) => (
+              <div
+                key={t.peerUsername}
+                onClick={() => navigate(`/messages/${encodeURIComponent(t.peerUsername)}`)}
+                style={{
+                  padding: "7px 10px",
+                  borderBottom: "1px solid #f0f4f4",
+                  cursor: "pointer",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  backgroundColor: t.unreadCount > 0 ? "#fff7f0" : "#fff",
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <span>
+                    <strong>{t.peerUsername}</strong>
+                    <Og69Badge verified={t.peerOg69Verified} />
+                  </span>
+                  <span style={{ color: "#666", fontSize: "11px", marginLeft: "8px" }}>
+                    {t.lastFromMe ? "You: " : ""}
+                    {t.lastMessage.length > 70 ? `${t.lastMessage.slice(0, 70)}…` : t.lastMessage}
+                  </span>
+                </div>
+                <div style={{ fontSize: "10px", color: "#828282", whiteSpace: "nowrap" }}>
+                  {t.unreadCount > 0 ? (
+                    <span
+                      style={{
+                        backgroundColor: "#ff6600",
+                        color: "#fff",
+                        borderRadius: "10px",
+                        padding: "1px 6px",
+                        marginRight: "6px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {t.unreadCount}
+                    </span>
+                  ) : null}
+                  {timeSince(t.lastMessageAt)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ borderTop: "1px solid #eee", paddingTop: "10px" }}>
+          <div style={{ fontWeight: 700, marginBottom: "6px", fontSize: "12px" }}>
+            DM Inbox Policy &amp; Email Alerts
+            {dmSavedMsg ? (
+              <span style={{ marginLeft: "8px", color: "#0d7a4f", fontWeight: 400, fontSize: "11px" }}>
+                ({dmSavedMsg})
+              </span>
+            ) : null}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "11px" }}>
+            <label style={{ cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="dmMode"
+                checked={dmMode === "open"}
+                onChange={() => setDmMode("open")}
+              />{" "}
+              Open inbox (anyone can DM me for free)
+            </label>
+            <label style={{ cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="dmMode"
+                checked={dmMode === "reputation"}
+                onChange={() => setDmMode("reputation")}
+              />{" "}
+              Reputation-gated: require at least ${" "}
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={dmMinRep}
+                onChange={(e) => setDmMinRep(e.target.value)}
+                style={{ width: "64px", fontSize: "11px" }}
+              />{" "}
+              USDC in sender&apos;s Reputation Wallet
+            </label>
+            <label style={{ cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="dmMode"
+                checked={dmMode === "paid"}
+                onChange={() => setDmMode("paid")}
+              />{" "}
+              Paid DM: charge ${" "}
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={dmPrice}
+                onChange={(e) => setDmPrice(e.target.value)}
+                style={{ width: "64px", fontSize: "11px" }}
+              />{" "}
+              USDC from sender&apos;s Tip Jar (sent to your chosen tip wallet)
+            </label>
+            <label style={{ cursor: "pointer", marginTop: "4px" }}>
+              <input
+                type="checkbox"
+                checked={emailNotifications}
+                onChange={(e) => setEmailNotifications(e.target.checked)}
+              />{" "}
+              Email me for new DMs, USDC tips, and bounty awards
+            </label>
+            <div style={{ marginTop: "6px" }}>
+              <button
+                type="button"
+                onClick={() => void saveDmSettings()}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+              >
+                Save DM &amp; Alert Settings
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Account Settings (About & Email) */}
+      <div style={sectionCardStyle}>
+        <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "10px" }}>
+          Account Details
+        </div>
+
+        <div style={{ marginBottom: "12px" }}>
+          <div style={{ fontWeight: 600, fontSize: "11px", marginBottom: "4px", color: "#444" }}>
+            About{" "}
+            {aboutSavedMsg ? (
+              <span style={{ color: "#0d7a4f", fontWeight: 400 }}>({aboutSavedMsg})</span>
+            ) : null}
+          </div>
+          <textarea
+            value={aboutInput}
+            onChange={(e) => setAboutInput(e.target.value)}
+            rows={4}
+            placeholder="Tell TopNews about yourself..."
+            style={{
+              width: "100%",
+              maxWidth: "560px",
+              boxSizing: "border-box",
+              padding: "6px",
+              fontSize: "12px",
+              fontFamily: "Verdana, Geneva, sans-serif",
+            }}
+          />
           <div style={{ marginTop: "6px" }}>
             <button
               type="button"
-              onClick={() => void saveDmSettings()}
+              onClick={() => void updateUserField("about", aboutInput)}
               style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
             >
-              Save DM &amp; Alert Settings
+              {user.about ? "Update About" : "Save About"}
             </button>
           </div>
         </div>
-      </div>
-      <div>
-        <p>About:</p>
-        <p>{user.about ? user.about : ""}</p>
-        <textarea
-          value={aboutInput}
-          onChange={(e) => setAboutInput(e.target.value)}
-          rows={5}
-          cols={60}
-        />
-        <br />
-        <br />
-        <button onClick={() => void updateUserField("about", aboutInput)}>
-          {user.about ? "Update About" : "Add About"}
-        </button>
-      </div>
-      <br />
-      <div>
-        <p>Email:</p>
-        {changeEmail ? (
-          <div>
-            <input
-              type="email"
-              value={emailInput}
-              onChange={(e) => setEmailInput(e.target.value)}
-              placeholder={user.email || "Enter your email"}
-            />
-            <button onClick={() => void updateUserField("email", emailInput)}>
-              Save Email
-            </button>
-            {emailError && (
-              <div style={{ color: "#c00", fontSize: "11px", marginTop: "4px" }}>
-                {emailError}
-              </div>
-            )}
+
+        <div style={{ borderTop: "1px solid #eee", paddingTop: "10px" }}>
+          <div style={{ fontWeight: 600, fontSize: "11px", marginBottom: "4px", color: "#444" }}>
+            Email (required)
           </div>
-        ) : (
-          <p>{user.email || "No email provided"}</p>
-        )}
-        <button onClick={toggleEmailChange}>
-          {changeEmail ? "Cancel" : "Change Email"}
-        </button>
+          {changeEmail ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+              <input
+                type="email"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder={user.email || "Enter your email"}
+                style={{ fontSize: "12px", padding: "4px 6px", minWidth: "220px" }}
+              />
+              <button
+                type="button"
+                onClick={() => void updateUserField("email", emailInput)}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+              >
+                Save Email
+              </button>
+              <button
+                type="button"
+                onClick={toggleEmailChange}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+              >
+                Cancel
+              </button>
+              {emailError && (
+                <div style={{ color: "#c00", fontSize: "11px", width: "100%" }}>{emailError}</div>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <span>{user.email || "No email provided"}</span>
+              <button
+                type="button"
+                onClick={toggleEmailChange}
+                style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
+              >
+                Change Email
+              </button>
+            </div>
+          )}
+        </div>
       </div>
-      <br />
-      <div style={{ marginBottom: "10px" }}>
-        <p>Post a Job:</p>
-        <div>
-          <div>
-            <label>Category:</label>
-          </div>
-          <br />
-          <select
-            value={jobDetails.category || ""}
-            style={{ width: "-webkit-fill-available", marginBottom: "6px" }}
-            onChange={(e) =>
-              setJobDetails((prev) => ({ ...prev, category: e.target.value }))
-            }
+
+      {/* 5. Post a Job (clean collapsible section) */}
+      <div style={sectionCardStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <strong style={{ fontSize: "13px" }}>Post a Job</strong>
+          <button
+            type="button"
+            onClick={() => setShowJobForm((v) => !v)}
+            style={{ fontSize: "11px", padding: "3px 10px", cursor: "pointer" }}
           >
-            <option value="">Select a job category</option>
-            <option value="Crypto">Crypto</option>
-            <option value="AI">AI</option>
-            <option value="Memecoins">Memecoins</option>
-            <option value="DePIN">Podcasts</option>
-            <option value="NFT">NFT</option>
-            <option value="DeSci">DeSci</option>
-            <option value="Film">Film</option>
-            <option value="Gaming">Gaming</option>
-            <option value="awesome-news">Awesome News</option>
-            <option value="a-rich-mans-news">A Rich Mans News</option>
-            <option value="brutal-news">Brutal News</option>
-          </select>
+            {showJobForm ? "Hide" : "New Job Post"}
+          </button>
         </div>
-        <br />
-        <div>
-          <div>
-            <label>Title:</label>
+
+        {showJobForm && (
+          <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px", maxWidth: "560px" }}>
+            <label style={{ fontSize: "11px" }}>
+              Category
+              <select
+                value={jobDetails.category || ""}
+                style={{ display: "block", width: "100%", marginTop: "3px", padding: "4px 6px", fontSize: "12px" }}
+                onChange={(e) =>
+                  setJobDetails((prev) => ({ ...prev, category: e.target.value }))
+                }
+              >
+                <option value="">Select a job category</option>
+                <option value="Crypto">Crypto</option>
+                <option value="AI">AI</option>
+                <option value="Memecoins">Memecoins</option>
+                <option value="DePIN">Podcasts</option>
+                <option value="NFT">NFT</option>
+                <option value="DeSci">DeSci</option>
+                <option value="Film">Film</option>
+                <option value="Gaming">Gaming</option>
+                <option value="awesome-news">Awesome News</option>
+                <option value="a-rich-mans-news">A Rich Man&apos;s News</option>
+                <option value="brutal-news">Brutal News</option>
+              </select>
+            </label>
+            <label style={{ fontSize: "11px" }}>
+              Title
+              <input
+                type="text"
+                value={jobDetails.title}
+                style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: "3px", padding: "4px 6px", fontSize: "12px" }}
+                onChange={(e) =>
+                  setJobDetails((prev) => ({ ...prev, title: e.target.value }))
+                }
+              />
+            </label>
+            <label style={{ fontSize: "11px" }}>
+              URL
+              <input
+                type="text"
+                value={jobDetails.url}
+                style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: "3px", padding: "4px 6px", fontSize: "12px" }}
+                onChange={(e) =>
+                  setJobDetails((prev) => ({ ...prev, url: e.target.value }))
+                }
+              />
+            </label>
+            <label style={{ fontSize: "11px" }}>
+              Body
+              <textarea
+                rows={4}
+                value={jobDetails.body}
+                style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: "3px", padding: "4px 6px", fontSize: "12px" }}
+                onChange={(e) =>
+                  setJobDetails((prev) => ({ ...prev, body: e.target.value }))
+                }
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                onClick={() => void createJob()}
+                style={{ fontSize: "11px", padding: "5px 12px", cursor: "pointer" }}
+              >
+                Submit Job Post
+              </button>
+            </div>
           </div>
-          <br />
-          <input
-            type="text"
-            value={jobDetails.title}
-            style={{ width: "-webkit-fill-available", marginBottom: "6px" }}
-            onChange={(e) =>
-              setJobDetails((prev) => ({ ...prev, title: e.target.value }))
-            }
-          />
-        </div>
-        <div>
-          <div style={{ marginTop: "10px" }}>
-            <label>URL:</label>
-          </div>
-          <br />
-          <input
-            type="text"
-            style={{ width: "-webkit-fill-available", marginBottom: "6px" }}
-            value={jobDetails.url}
-            onChange={(e) =>
-              setJobDetails((prev) => ({ ...prev, url: e.target.value }))
-            }
-          />
-        </div>
-        <div>
-          <div style={{ marginTop: "10px" }}>
-            <label>Body:</label>
-          </div>
-          <br />
-          <textarea
-            value={jobDetails.body}
-            style={{ width: "-webkit-fill-available", marginBottom: "6px" }}
-            onChange={(e) =>
-              setJobDetails((prev) => ({ ...prev, body: e.target.value }))
-            }
-          />
-        </div>
-        <br />
-        <button onClick={() => void createJob()}>Submit Job Post</button>
+        )}
       </div>
     </div>
   );
