@@ -53,6 +53,7 @@ async function fetchFeedPage(
   categoryKey: string,
   mode: CategoryItemsListMode,
   signal?: AbortSignal,
+  accessToken?: string | null,
 ): Promise<FeedItem[]> {
   const base = getApiBase();
   const params = new URLSearchParams({
@@ -61,11 +62,15 @@ async function fetchFeedPage(
     page: String(Math.max(0, pageNum || 0)),
     limit: String(FEED_PAGE_SIZE),
   });
+  const authHeaders: Record<string, string> = accessToken
+    ? { Authorization: `Bearer ${accessToken}` }
+    : {};
 
   // Prefer cacheable GET endpoint (enables Vercel Edge CDN & browser caching).
   try {
     const getRes = await fetch(`${base}/items/feed?${params.toString()}`, {
       method: "GET",
+      headers: authHeaders,
       signal,
     });
     if (getRes.ok) {
@@ -83,7 +88,7 @@ async function fetchFeedPage(
       `${base}/${useTop100 ? "items/main/top/cat" : LEGACY_PUT_ENDPOINTS[mode]}`,
       {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify(
           useTop100
             ? { cat: categoryKey, limit: FEED_PAGE_SIZE }
@@ -104,11 +109,13 @@ async function fetchFeedPage(
 
 const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pathPrefixProp }) => {
   const feedKey = resolveCategoryFeedKey(categoryKey);
+  const isGatedCategory = feedKey === "a-rich-mans-news";
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
   const [currentPage, setCurrentPage] = useState(0);
 
   const cacheKey = `${mode}:${feedKey}:${currentPage}`;
   const [items, setItems] = useState<FeedItem[]>(() => {
+    if (isGatedCategory) return [];
     const hit = feedCache.get(cacheKey);
     return hit && Date.now() - hit.at < CLIENT_FEED_TTL_MS ? hit.items : [];
   });
@@ -124,7 +131,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   useEffect(() => {
     const controller = new AbortController();
     const key = `${mode}:${feedKey}:${currentPage}`;
-    const cached = feedCache.get(key);
+    const cached = isGatedCategory ? undefined : feedCache.get(key);
     const hasFreshCache = cached && Date.now() - cached.at < CLIENT_FEED_TTL_MS;
 
     if (cached) {
@@ -140,9 +147,12 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
     void (async () => {
       try {
-        const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal);
+        const token = isGatedCategory && authenticated ? await getAccessToken() : null;
+        const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal, token);
         if (controller.signal.aborted) return;
-        feedCache.set(key, { items: data, at: Date.now() });
+        if (!isGatedCategory) {
+          feedCache.set(key, { items: data, at: Date.now() });
+        }
         startTransition(() => setItems(data));
       } catch {
         /* aborted */
@@ -152,7 +162,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     })();
 
     return () => controller.abort();
-  }, [feedKey, mode, currentPage]);
+  }, [feedKey, isGatedCategory, mode, currentPage, authenticated, getAccessToken]);
 
   const handleVote = async (id: string, isUpvote: boolean) => {
     if (!authenticated) {

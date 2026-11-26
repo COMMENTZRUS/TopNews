@@ -17,23 +17,28 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
   const basePathPrefix = pathPrefix ?? pathPrefixForCategoryKey(apiCategory);
   const [comments, setComments] = useState<LegacyComment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
-  const { login, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
 
   useEffect(() => {
     let cancelled = false;
-    void fetchRecentComments(apiCategory, pageNumber)
-      .then((list) => {
+    void (async () => {
+      try {
+        const token =
+          apiCategory === "a-rich-mans-news" && authenticated
+            ? await getAccessToken()
+            : null;
+        const list = await fetchRecentComments(apiCategory, pageNumber, token);
         if (!cancelled) setComments(list || []);
-      })
-      .catch((error) => {
+      } catch (error) {
         console.error("Error fetching comments:", error);
         if (!cancelled) setComments([]);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [pageNumber, apiCategory]);
+  }, [pageNumber, apiCategory, authenticated, getAccessToken]);
 
   const handleDeleteComment = async (id: string) => {
     setComments((prev) => prev.filter((comment) => comment._id !== id));
@@ -169,7 +174,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                         id={`${comment._id}&`}
                         rel="nofollow"
                         style={{ cursor: "pointer" }}
-                        to={`${basePathPrefix}/comments/selected/${comment._id}`}
+                        to={`${basePathPrefix}/comments/selected/${encodeURIComponent(comment._id)}`}
                         onClick={(e) => {
                           const viewer = username ?? localStorage.getItem("username");
                           if (!viewer || viewer === "null") {

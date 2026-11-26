@@ -45,12 +45,16 @@ const SelectedItemComments: React.FC<{
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
 
-  const { login, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
   const { itemComments, activeItemBounty, setActiveItemBounty } = usePopup();
 
   const loadComments = useCallback(async () => {
     try {
+      const token =
+        authenticated && Array.isArray(itemComments) && itemComments.length > 0
+          ? await getAccessToken()
+          : null;
       return await fetchItemThreadComments(
         undefined,
         routeItemId,
@@ -60,12 +64,13 @@ const SelectedItemComments: React.FC<{
           filter: threadFilter,
         },
         itemComments,
+        token,
       );
     } catch (error) {
       console.error("Error fetching comments:", error);
       return [];
     }
-  }, [routeItemId, threadSort, threadFilter, itemComments]);
+  }, [routeItemId, threadSort, threadFilter, itemComments, authenticated, getAccessToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -322,7 +327,7 @@ const SelectedItemComments: React.FC<{
                         <u>
                           <a
                             className="reply"
-                            href={`${prefix}/comments/selected/${comment._id}`}
+                            href={`${prefix}/comments/selected/${encodeURIComponent(comment._id)}`}
                             id={`${comment._id}&`}
                             rel="nofollow"
                             style={{ cursor: "pointer" }}

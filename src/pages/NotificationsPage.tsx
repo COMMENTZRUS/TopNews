@@ -145,7 +145,7 @@ export default function NotificationsPage() {
                             >
                               [{n.kind}]
                             </span>
-                            {n.link ? (
+                            {n.link && /^\/(?![/\\])/.test(n.link) ? (
                               <Link to={n.link} style={{ color: "#000", fontWeight: n.readAt ? 400 : 700 }}>
                                 {n.title}
                               </Link>

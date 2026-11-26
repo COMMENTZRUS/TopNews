@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   emitPanoramaVideoMilestone,
   fetchVideoPlayback,
+  sanitizePanoramaMediaUrl,
   type VideoPlaybackAdSlot,
   type VideoPlaybackManifest,
 } from "../lib/panoramaMarket";
@@ -182,7 +183,14 @@ export default function PanoramaCreatorVideo({
   }
 
   const isAd = phase === "ad" && activeSlot;
-  const sources = isAd && activeSlot.creative.sources?.length ? activeSlot.creative.sources : manifest.sources;
+  const rawSources =
+    isAd && activeSlot.creative.sources?.length ? activeSlot.creative.sources : manifest.sources;
+  const sources = rawSources
+    .map((s) => ({ src: sanitizePanoramaMediaUrl(s.src), type: s.type }))
+    .filter((s) => Boolean(s.src));
+  if (sources.length === 0) {
+    return null;
+  }
   const canSkip = isAd && adElapsedSec >= adPolicy.skipAfterSec;
 
   return (

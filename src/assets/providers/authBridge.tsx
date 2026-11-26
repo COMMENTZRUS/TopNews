@@ -216,7 +216,13 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       await actionsRef.current.logout();
     }
     try {
-      localStorage.setItem("username", "");
+      localStorage.removeItem("username");
+      localStorage.removeItem("SelectedUser");
+      localStorage.removeItem("selectedItem");
+      localStorage.removeItem("selectedJob");
+      localStorage.removeItem("selectedCommentIn");
+      localStorage.removeItem("tnCommentCategory");
+      localStorage.removeItem("tnItemPathPrefix");
       sessionStorage.removeItem("hasReloaded");
     } catch {
       /* ignore */

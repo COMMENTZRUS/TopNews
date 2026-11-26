@@ -16,20 +16,28 @@ function escapeHtml(raw) {
 
 export default async function handler(req, res) {
   const id = String(req.query?.id || "").trim();
-  const path = String(req.query?.path || "crypto").replace(/^\/+|\/+$/g, "");
+  const rawPath = String(req.query?.path || "crypto").replace(/^\/+|\/+$/g, "");
+  const path = /^[a-z0-9-]+(\/[a-z0-9-]+)?$/i.test(rawPath) ? rawPath : "crypto";
   const canonicalUrl = `${PUBLIC_ORIGIN}/${path}/item/${encodeURIComponent(id)}`;
 
   let title = "TopNews Network";
   let description = "Community-ranked crypto, AI, and internet news on TopNews Network.";
+  let isGated =
+    path.toLowerCase() === "a-rich-mans-news" ||
+    path.toLowerCase().endsWith("/a-rich-mans-news");
 
-  if (id) {
+  if (id && !isGated) {
     try {
       const apiRes = await fetch(`${API_ORIGIN}/items/${encodeURIComponent(id)}`, {
         signal: AbortSignal.timeout(2500),
       });
-      if (apiRes.ok) {
+      if (apiRes.status === 401 || apiRes.status === 403) {
+        isGated = true;
+      } else if (apiRes.ok) {
         const item = await apiRes.json();
-        if (item?.title) {
+        if (item?.category === "a-rich-mans-news") {
+          isGated = true;
+        } else if (item?.title) {
           const emoji = item.emoji ? `${item.emoji} ` : "";
           title = `${emoji}${item.title} — TopNews Network`;
           const pts = typeof item.points === "number" ? `${item.points} points` : "";
@@ -50,7 +58,11 @@ export default async function handler(req, res) {
   const safeImage = `${PUBLIC_ORIGIN}/tpp.png`;
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=3600");
+  res.setHeader("Content-Security-Policy", "default-src 'none'");
+  res.setHeader(
+    "Cache-Control",
+    isGated ? "private, no-store" : "public, s-maxage=300, stale-while-revalidate=3600",
+  );
   res.status(200).send(`<!doctype html>
 <html lang="en">
   <head>

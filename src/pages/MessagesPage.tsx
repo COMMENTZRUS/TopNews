@@ -150,6 +150,11 @@ export default function MessagesPage() {
         body: JSON.stringify({
           recipientUsername: activeThread.peer.username,
           body: draft.trim(),
+          maxFeeUsdc: activeThread.peer.threadAlreadyUnlocked
+            ? 0
+            : activeThread.peer.dmMode === "paid"
+              ? activeThread.peer.dmPriceUsdc
+              : 0,
         }),
       });
       const payload = (await res.json().catch(() => null)) as

@@ -21,9 +21,40 @@ export function getPanoramaMarketApi(): string {
   return String(raw).trim().replace(/\/$/, "");
 }
 
+function hasControlChars(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function sanitizePanoramaMediaUrl(raw: string | undefined | null): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || hasControlChars(trimmed)) return "";
+  if (/^\/(?![/\\])/.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return parsed.toString();
+  } catch {
+    /* invalid URL */
+  }
+  return "";
+}
+
 export function resolvePanoramaAssetUrl(assetUrl: string): string {
-  if (!assetUrl) return "";
-  if (/^https?:\/\//i.test(assetUrl)) return assetUrl;
+  if (typeof assetUrl !== "string") return "";
+  const trimmed = assetUrl.trim();
+  if (!trimmed || hasControlChars(trimmed)) return "";
+  if (/^https:\/\//i.test(trimmed)) return sanitizePanoramaMediaUrl(trimmed);
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("\\")
+  ) {
+    return "";
+  }
   const base = String(
     import.meta.env.VITE_PANORAMA_ASSET_ORIGIN ||
       import.meta.env.NEXT_PUBLIC_PANORAMA_ASSET_ORIGIN ||
@@ -31,8 +62,9 @@ export function resolvePanoramaAssetUrl(assetUrl: string): string {
   )
     .trim()
     .replace(/\/$/, "");
-  const path = assetUrl.startsWith("/") ? assetUrl : `/${assetUrl}`;
-  return base ? `${base}${path}` : assetUrl;
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  if (!/^\/(?![/\\])/.test(path)) return "";
+  return base ? sanitizePanoramaMediaUrl(`${base}${path}`) : path;
 }
 
 export async function fetchPanoramaDisplayAd(args: {

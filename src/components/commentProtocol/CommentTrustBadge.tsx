@@ -47,7 +47,9 @@ export function CommentTrustBadge({
     categoryTag ? `Category: ${categoryTag}` : null,
     hasActiveStake ? "Reputation staked on this comment" : null,
     isAgent ? "Agent comment" : null,
-    commentId ? `Proof: ${PASSPORT_BASE}/api/v1/comment/${commentId}/proof` : null,
+    commentId
+      ? `Proof: ${PASSPORT_BASE}/api/v1/comment/${encodeURIComponent(commentId)}/proof`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -82,7 +84,7 @@ export function CommentTrustBadge({
           <>
             {" "}
             <a
-              href={`${PASSPORT_BASE}/passport/${authorWallet}`}
+              href={`${PASSPORT_BASE}/passport/${encodeURIComponent(authorWallet)}`}
               target="_blank"
               rel="noopener noreferrer"
               title="Comment Reputation Passport"

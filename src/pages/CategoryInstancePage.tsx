@@ -40,7 +40,7 @@ type DuplicateItemHit = {
 };
 
 export default function CategoryInstancePage() {
-  const { login, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -70,15 +70,23 @@ export default function CategoryInstancePage() {
     if (shouldFetchTitle) setFetchingTitle(true);
     setUrlMetaNotice(null);
     try {
+      const token = authenticated ? await getAccessToken() : null;
       const params = new URLSearchParams({
         url: trimmed,
         fetchTitle: shouldFetchTitle ? "1" : "0",
       });
       const res = await fetch(`${getApiBase()}/items/url-meta?${params.toString()}`, {
         method: "GET",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       if (!res.ok) {
-        if (shouldFetchTitle) setUrlMetaNotice("Could not fetch page title.");
+        if (shouldFetchTitle) {
+          setUrlMetaNotice(
+            res.status === 401
+              ? "Sign in to fetch page title."
+              : "Could not fetch page title.",
+          );
+        }
         return;
       }
       const data = (await res.json()) as {

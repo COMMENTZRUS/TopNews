@@ -57,6 +57,46 @@ const SOLANA_RPC =
   (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim() ||
   "https://api.mainnet-beta.solana.com";
 
+const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+
+function validateCheckoutRedirectUrl(
+  rawUrl: string,
+  mode: string | undefined,
+  configuredOnrampUrl: string | null | undefined,
+): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid credit card checkout URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Checkout URL must use HTTPS.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isStripeHost = host === "checkout.stripe.com" || host.endsWith(".stripe.com");
+  let isAllowedOnramp = false;
+  if (mode === "onramp" && configuredOnrampUrl) {
+    try {
+      const allowedOnramp = new URL(configuredOnrampUrl);
+      if (
+        allowedOnramp.protocol === "https:" &&
+        parsed.origin === allowedOnramp.origin &&
+        parsed.pathname === allowedOnramp.pathname
+      ) {
+        isAllowedOnramp = true;
+      }
+    } catch {
+      isAllowedOnramp = false;
+    }
+  }
+  if (!isStripeHost && !isAllowedOnramp) {
+    throw new Error("Untrusted credit card checkout redirect host.");
+  }
+  return parsed.toString();
+}
+
 export const UsdcWalletsPanel: React.FC = () => {
   const { authenticated, login, linkWallet, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
@@ -241,6 +281,9 @@ export const UsdcWalletsPanel: React.FC = () => {
         if (!treasury) {
           throw new Error("Solana USDC treasury address is not configured yet.");
         }
+        if (data.config.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
+          throw new Error("Invalid Solana USDC mint configured on server.");
+        }
         const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0];
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
@@ -256,7 +299,7 @@ export const UsdcWalletsPanel: React.FC = () => {
         const connection = new Connection(SOLANA_RPC, "confirmed");
         const fromPk = new PublicKey(fromAddress);
         const toPk = new PublicKey(treasury);
-        const mintPk = new PublicKey(data.config.solanaUsdcMint);
+        const mintPk = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
 
         const fromAta = await splToken.getAssociatedTokenAddress(mintPk, fromPk);
         const toAta = await splToken.getAssociatedTokenAddress(mintPk, toPk);
@@ -285,6 +328,14 @@ export const UsdcWalletsPanel: React.FC = () => {
         if (!treasury) {
           throw new Error("Ethereum USDC treasury address is not configured yet.");
         }
+        if (!/^0x[a-fA-F0-9]{40}$/.test(treasury)) {
+          throw new Error("Invalid Ethereum USDC treasury address.");
+        }
+        if (
+          data.config.ethereumUsdcContract.toLowerCase() !== CANONICAL_ETHEREUM_USDC_CONTRACT
+        ) {
+          throw new Error("Invalid Ethereum USDC contract configured on server.");
+        }
         const ethProvider = (
           window as unknown as {
             ethereum?: {
@@ -303,6 +354,28 @@ export const UsdcWalletsPanel: React.FC = () => {
         const from = accounts?.[0];
         if (!from) throw new Error("No Ethereum account connected.");
 
+        const currentChainId = String(
+          (await ethProvider.request({ method: "eth_chainId" })) ?? "",
+        ).toLowerCase();
+        if (currentChainId !== "0x1") {
+          try {
+            await ethProvider.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: "0x1" }],
+            });
+          } catch {
+            throw new Error(
+              "Please switch your Ethereum wallet to Ethereum Mainnet (chain 0x1) to send USDC.",
+            );
+          }
+          const switchedChainId = String(
+            (await ethProvider.request({ method: "eth_chainId" })) ?? "",
+          ).toLowerCase();
+          if (switchedChainId !== "0x1") {
+            throw new Error("Ethereum Mainnet (chain 0x1) is required to send USDC.");
+          }
+        }
+
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
         const toPadded = treasury.toLowerCase().replace(/^0x/, "").padStart(64, "0");
         const amtPadded = microUsdc.toString(16).padStart(64, "0");
@@ -314,7 +387,7 @@ export const UsdcWalletsPanel: React.FC = () => {
           params: [
             {
               from,
-              to: data.config.ethereumUsdcContract,
+              to: CANONICAL_ETHEREUM_USDC_CONTRACT,
               data: callData,
             },
           ],
@@ -374,13 +447,19 @@ export const UsdcWalletsPanel: React.FC = () => {
       });
       const payload = (await res.json().catch(() => null)) as {
         checkoutUrl?: string;
+        mode?: string;
         message?: string | string[];
       } | null;
       if (!res.ok || !payload?.checkoutUrl) {
         const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
         throw new Error(msg || "Credit card checkout is not available right now.");
       }
-      window.location.href = payload.checkoutUrl;
+      const safeCheckoutUrl = validateCheckoutRedirectUrl(
+        payload.checkoutUrl,
+        payload.mode,
+        data?.config?.cardOnrampUrl,
+      );
+      window.location.href = safeCheckoutUrl;
     } catch (err) {
       setFundError(err instanceof Error ? err.message : "Unable to start card checkout.");
     } finally {

@@ -17,7 +17,7 @@ interface JobItem {
 }
 
 const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
-  const { login, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken } = usePrivy();
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [currentPage, setCurrentPage] = useState(0);
 
@@ -34,14 +34,22 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
         page: String(currentPage),
       });
       try {
+        const token =
+          categoryKey === "a-rich-mans-news" && authenticated
+            ? await getAccessToken()
+            : null;
+        const authHeaders: Record<string, string> = token
+          ? { Authorization: `Bearer ${token}` }
+          : {};
         let res = await fetch(`${base}/jobs/feed?${params.toString()}`, {
           method: "GET",
+          headers: authHeaders,
           signal: controller.signal,
         });
         if (!res.ok) {
           res = await fetch(`${base}/jobs/jobs/newest/pages/cat`, {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...authHeaders },
             body: JSON.stringify({ pageNumber: currentPage, cat: categoryKey }),
             signal: controller.signal,
           });
@@ -56,7 +64,7 @@ const CategoryJobsFeed: React.FC<Props> = ({ categoryKey, pathPrefix }) => {
       }
     })();
     return () => controller.abort();
-  }, [categoryKey, currentPage]);
+  }, [categoryKey, currentPage, authenticated, getAccessToken]);
 
   const deleteJob = async (id: string) => {
     const token = await getAccessToken();
