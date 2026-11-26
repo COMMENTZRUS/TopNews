@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { prefetchCategoryRoute } from "../lib/feedPrefetch";
 
 const hubLogoSlotBase: CSSProperties = {
   display: "flex",
@@ -319,6 +320,9 @@ export function HubCategoryNavigation({
                 className="tn-hub-link"
                 style={{ color: item.color }}
                 to={item.to}
+                onPointerEnter={() => prefetchCategoryRoute(item.to)}
+                onFocus={() => prefetchCategoryRoute(item.to)}
+                onTouchStart={() => prefetchCategoryRoute(item.to)}
               >
                 <u>{item.label}</u>
               </Link>
@@ -334,6 +338,9 @@ export function HubCategoryNavigation({
             to="/awesome-news"
             title="Awesome News"
             aria-label="Awesome News"
+            onPointerEnter={() => prefetchCategoryRoute("/awesome-news")}
+            onFocus={() => prefetchCategoryRoute("/awesome-news")}
+            onTouchStart={() => prefetchCategoryRoute("/awesome-news")}
           >
             🤩
           </Link>
@@ -350,6 +357,9 @@ export function HubCategoryNavigation({
             to="/brutal-news"
             title="Brutal News"
             aria-label="Brutal News"
+            onPointerEnter={() => prefetchCategoryRoute("/brutal-news")}
+            onFocus={() => prefetchCategoryRoute("/brutal-news")}
+            onTouchStart={() => prefetchCategoryRoute("/brutal-news")}
           >
             😬
           </Link>

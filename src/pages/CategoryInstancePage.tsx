@@ -3,10 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import HeaderMain from "./header";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
-import CategoryJobSubmitForm from "../components/category/CategoryJobSubmitForm";
-import CategoryJobsFeed from "../components/category/CategoryJobsFeed";
-import HubCategoryCommentItems from "../components/hub/HubCategoryCommentItems";
 import { getApiBase } from "../lib/apiBase";
+import { invalidateCachedFeed, prefetchCategoryRoute } from "../lib/feedPrefetch";
 import {
   hubBarBackground,
   matchCategoryInstance,
@@ -16,6 +14,9 @@ import {
 import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 
+const CategoryJobSubmitForm = lazy(() => import("../components/category/CategoryJobSubmitForm"));
+const CategoryJobsFeed = lazy(() => import("../components/category/CategoryJobsFeed"));
+const HubCategoryCommentItems = lazy(() => import("../components/hub/HubCategoryCommentItems"));
 const SubmitEmojiRow = lazy(() =>
   import("../components/SubmitEmojiRow").then((m) => ({ default: m.SubmitEmojiRow })),
 );
@@ -217,6 +218,8 @@ export default function CategoryInstancePage() {
       setUrlMetaNotice(null);
       setShowBountyForm(false);
       setBountyAmountDraft("");
+      invalidateCachedFeed("main", categoryKey, 0);
+      invalidateCachedFeed("newest", categoryKey, 0);
       navigate(pathPrefix);
     } finally {
       setSubmitting(false);
@@ -406,7 +409,9 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <HubCategoryCommentItems feedKey={categoryKey} pathPrefix={pathPrefix} />
+              <Suspense fallback={<div style={{ padding: "12px 8px", fontSize: "12px", color: "#666" }}>Loading comments...</div>}>
+                <HubCategoryCommentItems feedKey={categoryKey} pathPrefix={pathPrefix} />
+              </Suspense>
             </td>
           </tr>
         </tbody>
@@ -416,7 +421,9 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryJobsFeed categoryKey={categoryKey} pathPrefix={pathPrefix} />
+              <Suspense fallback={<div style={{ padding: "12px 8px", fontSize: "12px", color: "#666" }}>Loading jobs...</div>}>
+                <CategoryJobsFeed categoryKey={categoryKey} pathPrefix={pathPrefix} />
+              </Suspense>
             </td>
           </tr>
         </tbody>
@@ -426,11 +433,13 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-              <CategoryJobSubmitForm
-                pathPrefix={pathPrefix}
-                categoryKey={categoryKey}
-                instanceTitle={title}
-              />
+              <Suspense fallback={<div style={{ padding: "12px 8px", fontSize: "12px", color: "#666" }}>Loading...</div>}>
+                <CategoryJobSubmitForm
+                  pathPrefix={pathPrefix}
+                  categoryKey={categoryKey}
+                  instanceTitle={title}
+                />
+              </Suspense>
             </td>
           </tr>
         </tbody>
@@ -514,6 +523,16 @@ export default function CategoryInstancePage() {
                                 to={`${pathPrefix}/${item}`}
                                 style={{ color: "white" }}
                                 rel={item === "submit" ? "nofollow" : undefined}
+                                onPointerEnter={() => {
+                                  if (item === "new" || item === "ask" || item === "show") {
+                                    prefetchCategoryRoute(`${pathPrefix}/${item}`);
+                                  }
+                                }}
+                                onFocus={() => {
+                                  if (item === "new" || item === "ask" || item === "show") {
+                                    prefetchCategoryRoute(`${pathPrefix}/${item}`);
+                                  }
+                                }}
                               >
                                 {item}
                               </Link>

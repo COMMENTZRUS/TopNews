@@ -292,24 +292,61 @@ export const UsdcWalletsPanel: React.FC = () => {
           throw new Error("Connect or link a Solana wallet to send USDC.");
         }
 
-        const [{ Connection, PublicKey, Transaction }, splToken] = await Promise.all([
-          import("@solana/web3.js"),
-          import("@solana/spl-token"),
-        ]);
+        const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
+          "@solana/web3.js"
+        );
         const connection = new Connection(SOLANA_RPC, "confirmed");
         const fromPk = new PublicKey(fromAddress);
         const toPk = new PublicKey(treasury);
         const mintPk = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
+        const tokenProgramId = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+        const ataProgramId = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+        const systemProgramId = new PublicKey("11111111111111111111111111111111");
 
-        const fromAta = await splToken.getAssociatedTokenAddress(mintPk, fromPk);
-        const toAta = await splToken.getAssociatedTokenAddress(mintPk, toPk);
+        const [fromAta] = PublicKey.findProgramAddressSync(
+          [fromPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
+          ataProgramId,
+        );
+        const [toAta] = PublicKey.findProgramAddressSync(
+          [toPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
+          ataProgramId,
+        );
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
 
+        // Associated Token Account Program opcode 1 = CreateIdempotent
+        const createToAtaIx = new TransactionInstruction({
+          programId: ataProgramId,
+          keys: [
+            { pubkey: fromPk, isSigner: true, isWritable: true },
+            { pubkey: toAta, isSigner: false, isWritable: true },
+            { pubkey: toPk, isSigner: false, isWritable: false },
+            { pubkey: mintPk, isSigner: false, isWritable: false },
+            { pubkey: systemProgramId, isSigner: false, isWritable: false },
+            { pubkey: tokenProgramId, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from([1]),
+        });
+
+        // SPL Token Program opcode 3 = Transfer (u64 LE amount)
+        const transferData = Buffer.alloc(9);
+        transferData[0] = 3;
+        let rem = microUsdc;
+        for (let i = 0; i < 8; i++) {
+          transferData[1 + i] = Number(rem & 0xffn);
+          rem >>= 8n;
+        }
+        const transferIx = new TransactionInstruction({
+          programId: tokenProgramId,
+          keys: [
+            { pubkey: fromAta, isSigner: false, isWritable: true },
+            { pubkey: toAta, isSigner: false, isWritable: true },
+            { pubkey: fromPk, isSigner: true, isWritable: false },
+          ],
+          data: transferData,
+        });
+
         const tx = new Transaction();
-        tx.add(
-          splToken.createAssociatedTokenAccountIdempotentInstruction(fromPk, toAta, toPk, mintPk),
-          splToken.createTransferInstruction(fromAta, toAta, fromPk, microUsdc),
-        );
+        tx.add(createToAtaIx, transferIx);
         const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
         tx.recentBlockhash = blockhash;
         tx.feePayer = fromPk;

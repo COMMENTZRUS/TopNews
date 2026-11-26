@@ -105,13 +105,53 @@ function readCachedUsername(): string | null {
   }
 }
 
+function isImmediateAuthRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  const p = window.location.pathname || "/";
+  return (
+    p.startsWith("/a-rich-mans-news") ||
+    p.startsWith("/profile") ||
+    p.startsWith("/messages") ||
+    p.startsWith("/notifications") ||
+    p.startsWith("/admin") ||
+    p.startsWith("/crypto-profile-jobs")
+  );
+}
+
 const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
 
 export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const privyAppId = getResolvedPrivyAppId();
-  const [privyEnabled, setPrivyEnabled] = useState<boolean>(() =>
-    Boolean(privyAppId) && hasStoredPrivySession(),
+  const hasStoredSession = Boolean(privyAppId) && hasStoredPrivySession();
+  const [privyEnabled, setPrivyEnabled] = useState<boolean>(
+    () => hasStoredSession && isImmediateAuthRoute(),
   );
+
+  // On public read feeds (e.g. /crypto), defer hydrating the heavy Privy + Solana SDK until
+  // after first paint so headlines render immediately without main-thread / bandwidth contention.
+  useEffect(() => {
+    if (!hasStoredSession || privyEnabled) return;
+    let cancelled = false;
+    const enable = () => {
+      if (!cancelled) setPrivyEnabled(true);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(enable, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(enable, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasStoredSession, privyEnabled]);
   const [ready, setReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [user, setUser] = useState<AuthUserLike | null>(null);
