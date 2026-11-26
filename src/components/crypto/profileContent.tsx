@@ -450,8 +450,8 @@ const IndexCurrentUser: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Three USDC Wallets */}
-      <UsdcWalletsPanel />
+      {/* 2. Three USDC Wallets & Karma */}
+      <UsdcWalletsPanel karma={user.points ?? 0} />
 
       {/* 3. Direct Messages Dashboard & Inbox Rules */}
       <div style={sectionCardStyle}>

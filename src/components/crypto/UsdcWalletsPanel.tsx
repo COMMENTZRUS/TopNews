@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
@@ -40,6 +41,7 @@ interface WithdrawalEntry {
 
 interface WalletsMePayload {
   username: string;
+  karma?: number;
   commentEarningsUsdc: number;
   reputationUsdc: number;
   tipJarUsdc: number;
@@ -97,7 +99,7 @@ function validateCheckoutRedirectUrl(
   return parsed.toString();
 }
 
-export const UsdcWalletsPanel: React.FC = () => {
+export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const { authenticated, login, linkWallet, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
   const { wallets } = useWallets();
@@ -595,13 +597,20 @@ export const UsdcWalletsPanel: React.FC = () => {
   const activeTreasury =
     fundChain === "solana" ? data.config.solanaTreasury : data.config.ethereumTreasury;
 
+  const karmaScore =
+    typeof data.karma === "number"
+      ? data.karma
+      : typeof karma === "number"
+        ? karma
+        : 0;
+
   const cardStyle: React.CSSProperties = {
     backgroundColor: "#ffffff",
     border: "1px solid #d9d9d9",
     borderRadius: "6px",
     padding: "12px",
-    flex: "1 1 200px",
-    minWidth: "190px",
+    flex: "1 1 175px",
+    minWidth: "165px",
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
@@ -621,10 +630,10 @@ export const UsdcWalletsPanel: React.FC = () => {
       }}
     >
       <div style={{ fontWeight: 700, fontSize: "13px", color: "#111", marginBottom: "10px" }}>
-        USDC Wallets
+        USDC Wallets &amp; Karma
       </div>
 
-      {/* 3 USDC Wallet Cards */}
+      {/* 3 USDC Wallet Cards + Karma Score */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
         {/* 1. Comment Earnings */}
         <div style={cardStyle}>
@@ -715,6 +724,39 @@ export const UsdcWalletsPanel: React.FC = () => {
             >
               {fundingWallet === "tip_jar" ? "Close" : "Fund Tip Jar"}
             </button>
+          </div>
+        </div>
+
+        {/* 4. Karma Score */}
+        <div style={cardStyle}>
+          <div>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "#222" }}>
+              4. Karma Score
+            </div>
+            <div style={{ fontSize: "20px", fontWeight: 700, color: "#6b21a8", margin: "6px 0 4px" }}>
+              {karmaScore.toLocaleString()}{" "}
+              <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>pts</span>
+            </div>
+            <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
+              Community points from upvotes on your stories &amp; comments. Non-monetary.
+            </div>
+          </div>
+          <div>
+            <Link
+              to="/leaders"
+              style={{
+                display: "inline-block",
+                fontSize: "11px",
+                padding: "4px 10px",
+                color: "#222",
+                backgroundColor: "#f0f4f4",
+                border: "1px solid #bbb",
+                borderRadius: "3px",
+                textDecoration: "none",
+              }}
+            >
+              Leaderboard
+            </Link>
           </div>
         </div>
       </div>
