@@ -64,6 +64,7 @@ const DeferredAdSlot: React.FC = () => {
     return (
       <div
         ref={hostRef}
+        className="panorama-film-sizer"
         aria-hidden
         style={{ width: "100%", height: `${PANORAMA_AD_HEIGHT_PX}px`, minHeight: `${PANORAMA_AD_HEIGHT_PX}px` }}
       />
@@ -74,6 +75,7 @@ const DeferredAdSlot: React.FC = () => {
     <Suspense
       fallback={
         <div
+          className="panorama-film-sizer"
           aria-hidden
           style={{ width: "100%", height: `${PANORAMA_AD_HEIGHT_PX}px`, minHeight: `${PANORAMA_AD_HEIGHT_PX}px` }}
         />

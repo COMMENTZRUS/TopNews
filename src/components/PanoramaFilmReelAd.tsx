@@ -77,11 +77,13 @@ function SideImageAd({
       rel="noreferrer noopener sponsored"
       style={{
         display: "block",
-        borderRadius: "3px",
+        borderRadius: "2px",
         overflow: "hidden",
-        border: "1px solid rgba(25, 20, 50, 0.22)",
+        border: "none",
         height: `${SLOT_HEIGHT_PX}px`,
-        background: "#f7f7fb",
+        width: "100%",
+        background: "transparent",
+        boxSizing: "border-box",
         pointerEvents: "auto",
       }}
     >
@@ -90,7 +92,13 @@ function SideImageAd({
         alt={alt}
         loading="lazy"
         decoding="async"
-        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        style={{
+          display: "block",
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          objectPosition: "center bottom",
+        }}
       />
     </a>
   );
@@ -244,22 +252,6 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
       >
         ›
       </button>
-      <div className="panorama-carousel-dots" aria-label="Ad carousel slides">
-        {slots.map((slot, i) => (
-          <button
-            key={`dot-${i}-${slot.src}`}
-            type="button"
-            className={
-              i === activeSlide
-                ? "panorama-carousel-dot panorama-carousel-dot--active"
-                : "panorama-carousel-dot"
-            }
-            aria-label={`Slide ${i + 1} of ${slots.length}`}
-            aria-pressed={i === activeSlide}
-            onClick={() => goToSlide(i)}
-          />
-        ))}
-      </div>
     </div>
   );
 });

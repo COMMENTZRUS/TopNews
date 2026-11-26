@@ -307,8 +307,7 @@ and (max-width : 750px) {
 }
 
 /* Panorama carousel controls (mobile-only; desktop keeps 4-across film strip) */
-.panorama-carousel-btn,
-.panorama-carousel-dots {
+.panorama-carousel-btn {
   display: none;
 }
 
@@ -532,23 +531,23 @@ and (max-width : 750px) {
     box-sizing: border-box;
   }
 
-  /* Panorama mobile 4-slide single-image GPU carousel */
+  /* Panorama mobile 4-slide single-image GPU carousel (full inner reel height, arrows only) */
   .panorama-film-sizer {
-    height: 184px !important;
-    min-height: 184px !important;
+    height: 196px !important;
+    min-height: 196px !important;
   }
 
   .panorama-film-strip {
-    height: 184px !important;
-    min-height: 184px !important;
-    padding: 12px 14px 24px !important;
+    height: 196px !important;
+    min-height: 196px !important;
+    padding: 10px 0 !important;
     pointer-events: auto !important;
   }
 
   .panorama-film-viewport {
     overflow: hidden;
     width: 100%;
-    height: 148px;
+    height: 100%;
     touch-action: pan-y;
     pointer-events: auto !important;
   }
@@ -558,7 +557,7 @@ and (max-width : 750px) {
     flex-direction: row !important;
     gap: 0 !important;
     width: 100%;
-    height: 148px;
+    height: 100%;
     pointer-events: auto !important;
     will-change: transform;
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -567,12 +566,17 @@ and (max-width : 750px) {
   .panorama-film-slide {
     flex: 0 0 100% !important;
     width: 100% !important;
+    height: 100% !important;
     box-sizing: border-box;
-    padding: 0 2px;
+    padding: 0;
   }
 
   .panorama-film-slide > a {
-    height: 148px !important;
+    height: 100% !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
   }
 
   .panorama-carousel-btn {
@@ -581,15 +585,15 @@ and (max-width : 750px) {
     justify-content: center;
     position: absolute;
     top: 50%;
-    transform: translateY(-56%);
+    transform: translateY(-50%);
     z-index: 4;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.35);
     background: rgba(20, 14, 45, 0.72);
     color: #fff;
-    font-size: 16px;
+    font-size: 17px;
     line-height: 1;
     cursor: pointer;
     padding: 0;
@@ -602,33 +606,5 @@ and (max-width : 750px) {
 
   .panorama-carousel-btn--next {
     right: 6px;
-  }
-
-  .panorama-carousel-dots {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 10px;
-    z-index: 4;
-    pointer-events: auto;
-  }
-
-  .panorama-carousel-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    border: none;
-    padding: 0;
-    background: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-  }
-
-  .panorama-carousel-dot--active {
-    background: #ffffff;
-    transform: scale(1.25);
   }
 }
