@@ -128,6 +128,7 @@ function isImmediateAuthRoute(): boolean {
   return (
     p.startsWith("/a-rich-mans-news") ||
     p.startsWith("/profile") ||
+    p.startsWith("/user/") ||
     p.startsWith("/messages") ||
     p.startsWith("/notifications") ||
     p.startsWith("/admin") ||

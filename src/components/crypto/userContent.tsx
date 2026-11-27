@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
+import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
+import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 
 interface User {
   id?: string;
@@ -32,11 +34,14 @@ interface UserCommentRow {
 }
 
 const IndexSelectedUser: React.FC = () => {
+  const { authenticated, linkWallet } = usePrivy();
+  const { username: viewerUsername } = useViewerSession();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [showComments, setShowComments] = useState(false);
   const [userComments, setUserComments] = useState<UserCommentRow[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const { id } = useParams<{ id: string }>();
 
   useEffect(() => {
@@ -67,7 +72,7 @@ const IndexSelectedUser: React.FC = () => {
       }
     })();
     return () => controller.abort();
-  }, [id]);
+  }, [id, refreshNonce]);
 
   const handleToggleComments = async () => {
     if (showComments) {
@@ -100,6 +105,11 @@ const IndexSelectedUser: React.FC = () => {
 
   const submissionCount = Array.isArray(user.submissions) ? user.submissions.length : 0;
   const commentCount = Array.isArray(user.comments) ? user.comments.length : 0;
+  const isOwnProfile = Boolean(
+    authenticated &&
+      viewerUsername &&
+      viewerUsername.trim().toLowerCase() === user.username.trim().toLowerCase(),
+  );
 
   return (
     <div>
@@ -110,6 +120,33 @@ const IndexSelectedUser: React.FC = () => {
             <td>
               {user.username}
               <Og69Badge verified={user.og69Verified} />
+              {isOwnProfile && (
+                <span style={{ marginLeft: "10px" }}>
+                  <button
+                    type="button"
+                    onClick={() => linkWallet("ethereum-and-solana")}
+                    style={{
+                      backgroundColor: "#053eff",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "4px",
+                      padding: "3px 9px",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      fontFamily: "Verdana, Geneva, sans-serif",
+                    }}
+                  >
+                    + Connect Wallet
+                  </button>{" "}
+                  <Link
+                    to="/profile"
+                    style={{ fontSize: "11px", color: "#053eff", textDecoration: "underline", marginLeft: "4px" }}
+                  >
+                    edit profile &amp; USDC wallets
+                  </Link>
+                </span>
+              )}
             </td>
           </tr>
           <tr>
@@ -173,6 +210,12 @@ const IndexSelectedUser: React.FC = () => {
           </tr>
         </tbody>
       </table>
+      {isOwnProfile && (
+        <ConnectedWalletsPanel
+          og69Verified={user.og69Verified}
+          onOg69Updated={() => setRefreshNonce((n) => n + 1)}
+        />
+      )}
       {showComments ? (
         <div style={{ marginTop: "14px", paddingLeft: "4px" }}>
           {commentsLoading ? (
