@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   usePrivy,
   useSignMessage,
@@ -125,7 +126,22 @@ export function InlineReplyBox({
         >
           cancel
         </button>
-        {error ? <span style={{ fontSize: 11, color: "#c00" }}>{error}</span> : null}
+        {error ? (
+          <span style={{ fontSize: 11, color: "#c00" }}>
+            {error}
+            {/human verification required/i.test(error) ? (
+              <>
+                {" "}
+                <Link
+                  to="/profile?verifyHuman=1#usdc-wallets"
+                  style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
+                >
+                  Add $1.00 USDC on Profile →
+                </Link>
+              </>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </div>
   );

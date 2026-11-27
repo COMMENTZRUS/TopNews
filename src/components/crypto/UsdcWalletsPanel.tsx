@@ -54,6 +54,14 @@ interface WalletsMePayload {
     solanaUsdc: number;
     ethereumUsdc: number;
   };
+  humanVerification?: {
+    verified: boolean;
+    commentCount: number;
+    freeCommentLimit: number;
+    remainingFreeComments: number;
+    depositedUsdc: number;
+    requiredDepositUsdc: number;
+  };
   tipDestination: WalletBucket;
   config: WalletConfig;
   ledger: LedgerEntry[];
@@ -601,6 +609,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     }
   };
 
+  // Auto-open the $1 USDC funding drawer when redirected from the 100-comment human verification gate
+  useEffect(() => {
+    if (typeof window === "undefined" || !data) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("verifyHuman") === "1" && !data.humanVerification?.verified) {
+      setFundingWallet("reputation");
+      setFundAmount("1");
+      setShowWithdraw(false);
+    }
+  }, [data]);
+
   if (!authenticated) return null;
   if (loading) {
     return (
@@ -702,6 +721,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
 
   return (
     <div
+      id="usdc-wallets"
       style={{
         margin: "16px 0",
         padding: "14px",
@@ -711,8 +731,69 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         fontFamily: "Verdana, Geneva, sans-serif",
       }}
     >
-      <div style={{ fontWeight: 700, fontSize: "13px", color: "#111", marginBottom: "10px" }}>
-        USDC Wallets &amp; Karma
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "8px",
+          marginBottom: "10px",
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: "13px", color: "#111" }}>
+          USDC Wallets &amp; Karma
+        </div>
+        {data.humanVerification && (
+          data.humanVerification.verified ? (
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                color: "#0d7a4f",
+                backgroundColor: "#e6f5ee",
+                border: "1px solid #a7dfc4",
+                borderRadius: "4px",
+                padding: "3px 8px",
+              }}
+            >
+              ✓ Human Verified (Unlimited Comments)
+            </span>
+          ) : (
+            <div style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "6px", fontSize: "10px", color: "#555" }}>
+              <span>
+                Human Verification:{" "}
+                <strong>
+                  {data.humanVerification.commentCount}/{data.humanVerification.freeCommentLimit}
+                </strong>{" "}
+                free comments used · Add <strong>$1.00 USDC</strong> for unlimited commenting
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFundingWallet("reputation");
+                  setFundAmount("1");
+                  setShowWithdraw(false);
+                  setFundError(null);
+                  setFundStatus(null);
+                }}
+                style={{
+                  backgroundColor: "#053eff",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "3px",
+                  padding: "3px 8px",
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                }}
+              >
+                Verify Human ($1 USDC)
+              </button>
+            </div>
+          )
+        )}
       </div>
 
       {/* 3 USDC Wallet Cards + Karma Score */}

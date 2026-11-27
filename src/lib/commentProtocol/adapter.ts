@@ -277,6 +277,33 @@ export async function fetchReplyComments(parentId: string): Promise<LegacyCommen
   }));
 }
 
+export class HumanVerificationRequiredError extends Error {
+  readonly code = "HUMAN_VERIFICATION_REQUIRED";
+  readonly verifyUrl: string;
+  readonly commentCount?: number;
+  readonly freeCommentLimit?: number;
+
+  constructor(
+    message: string,
+    opts?: { verifyUrl?: string; commentCount?: number; freeCommentLimit?: number },
+  ) {
+    super(message);
+    this.name = "HumanVerificationRequiredError";
+    this.verifyUrl = opts?.verifyUrl || "/profile?verifyHuman=1#usdc-wallets";
+    this.commentCount = opts?.commentCount;
+    this.freeCommentLimit = opts?.freeCommentLimit;
+  }
+}
+
+export function isHumanVerificationError(err: unknown): err is HumanVerificationRequiredError {
+  return (
+    err instanceof HumanVerificationRequiredError ||
+    (err instanceof Error &&
+      ((err as { code?: string }).code === "HUMAN_VERIFICATION_REQUIRED" ||
+        /human verification required/i.test(err.message)))
+  );
+}
+
 export async function postItemComment(input: {
   body: string;
   pathPrefix?: string;
@@ -291,6 +318,34 @@ export async function postItemComment(input: {
   const prefix = input.pathPrefix ?? getPathPrefix();
   const id = input.itemId ?? getItemId();
   const target = itemThreadTargetUrl(prefix, id);
+
+  // Enforce the 100-free-comment human verification gate ($1 USDC wallet deposit) before signing.
+  if (input.accessToken) {
+    const gateRes = await fetch(`${getApiBase()}/users/me/comment-gate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${input.accessToken}` },
+    }).catch(() => null);
+    if (gateRes && gateRes.status === 403) {
+      const gateErr = (await gateRes.json().catch(() => null)) as {
+        code?: string;
+        message?: string;
+        verifyUrl?: string;
+        commentCount?: number;
+        freeCommentLimit?: number;
+      } | null;
+      if (gateErr?.code === "HUMAN_VERIFICATION_REQUIRED") {
+        throw new HumanVerificationRequiredError(
+          gateErr.message ||
+            "Human verification required after your first 100 comments. Add at least $1.00 USDC to your wallet on your Profile page to continue commenting.",
+          {
+            verifyUrl: gateErr.verifyUrl,
+            commentCount: gateErr.commentCount,
+            freeCommentLimit: gateErr.freeCommentLimit,
+          },
+        );
+      }
+    }
+  }
 
   const unsigned = await buildUnsignedComment({
     author: input.walletAddress,
@@ -308,6 +363,15 @@ export async function postItemComment(input: {
     parentId: input.parentId ?? null,
     accessToken: input.accessToken,
   });
+
+  if (input.accessToken) {
+    void fetch(`${getApiBase()}/users/me/comment-gate/record`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${input.accessToken}` },
+    }).catch(() => {
+      /* counter update is best-effort */
+    });
+  }
 
   if (input.signTransaction) {
     void ensureOnChainProfile({

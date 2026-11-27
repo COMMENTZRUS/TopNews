@@ -182,6 +182,17 @@ const AINewsItem = () => {
                                 {postError ? (
                                   <span style={{ marginLeft: 8, color: "#c00", fontSize: "11px" }}>
                                     {postError}
+                                    {/human verification required/i.test(postError) ? (
+                                      <>
+                                        {" "}
+                                        <Link
+                                          to="/profile?verifyHuman=1#usdc-wallets"
+                                          style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
+                                        >
+                                          Add $1.00 USDC on Profile →
+                                        </Link>
+                                      </>
+                                    ) : null}
                                   </span>
                                 ) : null}
                               </td>

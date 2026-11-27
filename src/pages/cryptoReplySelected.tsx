@@ -14,6 +14,7 @@ function CryptoReplySelected() {
   const navigate = useNavigate();
   const [bodyInput, setBodyInput] = useState("");
   const [idInput, setIdInput] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
   const { id } = useParams<{ id: string }>();
 
   useEffect(() => {
@@ -26,31 +27,36 @@ function CryptoReplySelected() {
     null;
 
   const handleSubmitReply = async () => {
+    setReplyError(null);
     const username = await resolveUsername();
     if (!username || !solanaWallet?.address) {
       login();
       return;
     }
-    const token = await getAccessToken();
-    const pathPrefix = localStorage.getItem("tnItemPathPrefix") || "/crypto";
-    const itemId = localStorage.getItem("selectedItem") || "";
-    await postItemComment({
-      body: bodyInput,
-      pathPrefix,
-      itemId,
-      parentId: idInput,
-      walletAddress: solanaWallet.address,
-      accessToken: token,
-      signMessage: async (message, address) => {
-        const { signature } = await signMessage(
-          { message },
-          { address, uiOptions: { showWalletUIs: false } },
-        );
-        return signature;
-      },
-      signTransaction: solanaSignTransactionFromWallet(solanaWallet),
-    });
-    navigate(`${pathPrefix}/comments`);
+    try {
+      const token = await getAccessToken();
+      const pathPrefix = localStorage.getItem("tnItemPathPrefix") || "/crypto";
+      const itemId = localStorage.getItem("selectedItem") || "";
+      await postItemComment({
+        body: bodyInput,
+        pathPrefix,
+        itemId,
+        parentId: idInput,
+        walletAddress: solanaWallet.address,
+        accessToken: token,
+        signMessage: async (message, address) => {
+          const { signature } = await signMessage(
+            { message },
+            { address, uiOptions: { showWalletUIs: false } },
+          );
+          return signature;
+        },
+        signTransaction: solanaSignTransactionFromWallet(solanaWallet),
+      });
+      navigate(`${pathPrefix}/comments`);
+    } catch (err) {
+      setReplyError(err instanceof Error ? err.message : "Failed to post reply.");
+    }
   };
 
   return (
@@ -133,9 +139,25 @@ function CryptoReplySelected() {
                                 ></textarea>
                                 <br />
                                 <br />
-                                <button onClick={handleSubmitReply}>
+                                <button onClick={() => void handleSubmitReply()}>
                                   Reply
                                 </button>
+                                {replyError ? (
+                                  <span style={{ marginLeft: 8, color: "#c00", fontSize: "11px" }}>
+                                    {replyError}
+                                    {/human verification required/i.test(replyError) ? (
+                                      <>
+                                        {" "}
+                                        <Link
+                                          to="/profile?verifyHuman=1#usdc-wallets"
+                                          style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
+                                        >
+                                          Add $1.00 USDC on Profile →
+                                        </Link>
+                                      </>
+                                    ) : null}
+                                  </span>
+                                ) : null}
                               </td>
                             </tr>
                           </tbody>
