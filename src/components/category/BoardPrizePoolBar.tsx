@@ -168,9 +168,12 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const [donateErr, setDonateErr] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
-  const privySolWallet = wallets.find(
-    (w) => w.chainType === "solana" || (!String(w.address || w.walletAddress || "").startsWith("0x") && Boolean(w.address || w.walletAddress)),
-  );
+  const isSolWallet = (w: (typeof wallets)[number]) =>
+    w.chainType === "solana" ||
+    (!String(w.address || w.walletAddress || "").startsWith("0x") &&
+      Boolean(w.address || w.walletAddress));
+  const privySolWallet =
+    wallets.find((w) => isSolWallet(w) && !w.isEmbedded) ?? wallets.find(isSolWallet);
   const privyEthWallet = wallets.find(
     (w) => w.chainType === "ethereum" || String(w.address || w.walletAddress || "").startsWith("0x"),
   );
@@ -345,7 +348,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         let payerAddress: string | undefined = undefined;
         let useInjected = false;
-        if (injected && !solWallet?.isEmbedded) {
+        if (injected) {
           setDonateMsg(`Connecting ${foundInjected?.label || "Solana wallet"}...`);
           const connectedAddr =
             (await connectInjectedSolanaProvider(injected, false).catch(() => null)) ||

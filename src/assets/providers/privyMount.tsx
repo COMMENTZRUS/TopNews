@@ -8,14 +8,20 @@ import {
   type PrivyClientConfig,
 } from "@privy-io/react-auth";
 import {
+  defaultSolanaRpcsPlugin,
   toSolanaWalletConnectors,
   useCreateWallet as useCreateSolanaWallet,
   useSignMessage as usePrivySolanaSignMessage,
   useSignTransaction as usePrivySolanaSignTransaction,
   useWallets as usePrivySolanaWallets,
 } from "@privy-io/react-auth/solana";
+import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import type { AuthUserLike, PrivyBridgeSnapshot, WalletLike } from "./authBridge";
-import { connectInjectedSolanaProvider, getInjectedSolanaProvider } from "../../lib/solanaRpc";
+import {
+  connectInjectedSolanaProvider,
+  getInjectedSolanaProvider,
+  getSolanaRpcEndpoint,
+} from "../../lib/solanaRpc";
 
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -62,6 +68,16 @@ const privyClientConfig: PrivyClientConfig = {
     ],
   },
   loginMethods: ["email"],
+  plugins: [defaultSolanaRpcsPlugin()],
+  solana: {
+    rpcs: {
+      "solana:mainnet": {
+        rpc: createSolanaRpc(getSolanaRpcEndpoint()),
+        rpcSubscriptions: createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com"),
+        blockExplorerUrl: "https://solscan.io",
+      },
+    },
+  },
   externalWallets: {
     solana: {
       connectors: toSolanaWalletConnectors({ shouldAutoConnect: true }),
