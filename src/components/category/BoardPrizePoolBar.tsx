@@ -50,6 +50,7 @@ interface LeaderboardRow {
   og69Verified: boolean;
   reputationUsdc: number;
   score: number;
+  postCount?: number;
   commentCount: number;
   shareBps: number;
   projectedDailyMicroUsdc: string;
@@ -917,7 +918,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
                   {leaderboard.length === 0 ? (
                     <div style={{ color: "#777", padding: "10px 0" }}>
-                      No commenters ranked today on {boardTitle} yet — post a comment on any story to claim #1.
+                      No contributors ranked today on {boardTitle} yet — submit a headline or post a comment to claim #1.
                     </div>
                   ) : (
                     <div style={{ maxHeight: "240px", overflowY: "auto", backgroundColor: "#fff", border: "1px solid #e0e0d4", borderRadius: "3px" }}>
@@ -925,7 +926,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                         <thead>
                           <tr style={{ borderBottom: "1px solid #ddd", textAlign: "left", color: "#666", fontSize: "10px" }}>
                             <th>#</th>
-                            <th>Commenter</th>
+                            <th>Contributor</th>
                             <th style={{ textAlign: "right" }}>Score</th>
                             <th style={{ textAlign: "right" }}>Est. Daily</th>
                           </tr>
@@ -943,7 +944,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                                   {row.username}
                                 </Link>
                                 <Og69Badge verified={row.og69Verified} />{" "}
-                                <span style={{ fontSize: "10px", color: "#828282" }}>({row.commentCount})</span>
+                                <span style={{ fontSize: "10px", color: "#828282" }}>
+                                  ({row.postCount ? `${row.postCount}p · ` : ""}{row.commentCount}c)
+                                </span>
                               </td>
                               <td style={{ textAlign: "right" }}>{row.score}</td>
                               <td style={{ textAlign: "right", fontWeight: 700, color: "#0d7a4f" }}>
