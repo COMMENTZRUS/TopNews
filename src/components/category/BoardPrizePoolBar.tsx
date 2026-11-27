@@ -346,10 +346,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         let payerAddress: string | undefined = undefined;
         let useInjected = false;
         if (injected && !solWallet?.isEmbedded) {
+          setDonateMsg(`Connecting ${foundInjected?.label || "Solana wallet"}...`);
           const connectedAddr =
-            injectedSolAddress ||
+            (await connectInjectedSolanaProvider(injected, false).catch(() => null)) ||
             injected.publicKey?.toBase58() ||
-            (await connectInjectedSolanaProvider(injected, false)) ||
+            injectedSolAddress ||
             undefined;
           if (connectedAddr) {
             payerAddress = connectedAddr;
@@ -361,7 +362,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           payerAddress = fromAddress;
           if (!payerAddress || !signTx) {
             if (injected) {
-              const connectedAddr = (await connectInjectedSolanaProvider(injected, false)) || undefined;
+              setDonateMsg(`Connecting ${foundInjected?.label || "Solana wallet"}...`);
+              const connectedAddr =
+                (await connectInjectedSolanaProvider(injected, false).catch(() => null)) ||
+                injected.publicKey?.toBase58() ||
+                undefined;
               if (connectedAddr) {
                 payerAddress = connectedAddr;
                 setInjectedSolAddress(connectedAddr);
@@ -376,6 +381,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         }
         if (!payerAddress) throw new Error("Could not read Solana wallet address.");
 
+        setDonateMsg("Preparing Solana USDC transaction...");
         const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
           "@solana/web3.js"
         );
@@ -448,14 +454,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         tx.feePayer = fromPk;
 
         setDonateMsg("Approve the USDC prize pool donation in your Solana wallet...");
-        let sig: string;
+        let sig = "";
         if (useInjected && injected) {
-          if (injected.signTransaction) {
+          // Prefer signAndSendTransaction first (Phantom's recommended method & Side Panel compatible).
+          if (injected.signAndSendTransaction) {
+            const res = await injected.signAndSendTransaction(tx);
+            sig = typeof res === "string" ? res : String(res?.signature || "");
+          } else if (injected.signTransaction) {
             const signed = await injected.signTransaction(tx);
             sig = await connection.sendRawTransaction(signed.serialize());
-          } else if (injected.signAndSendTransaction) {
-            const res = await injected.signAndSendTransaction(tx);
-            sig = typeof res === "string" ? res : res.signature;
           } else {
             throw new Error("Connected Solana wallet does not support transaction signing.");
           }
@@ -464,6 +471,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           sig = await connection.sendRawTransaction(signed.serialize());
         } else {
           throw new Error("Solana wallet signer unavailable.");
+        }
+        if (!sig) {
+          throw new Error("Wallet did not return a Solana transaction signature.");
         }
 
         setManualTxHash(sig);
@@ -526,7 +536,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         );
       }
     } catch (err) {
-      setDonateErr(err instanceof Error ? err.message : "Donation failed.");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : typeof (err as { message?: unknown })?.message === "string"
+              ? String((err as { message?: unknown }).message)
+              : "Donation failed.";
+      setDonateErr(msg || "Donation failed.");
     } finally {
       setDonateBusy(false);
     }
