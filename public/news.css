@@ -306,6 +306,40 @@ and (max-width : 750px) {
   line-height: 1;
 }
 
+/* Minimalist menu-bar Prize Pool trigger centered at meridian between submit & TopNews */
+.tn-header-bar-left,
+.tn-header-bar-right {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.tn-header-bar-mid {
+  width: auto;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  padding: 0 8px;
+}
+
+.tn-pool-trigger {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+  margin: 0;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.tn-pool-trigger:hover,
+.tn-pool-trigger:focus-visible {
+  text-decoration: underline;
+  opacity: 0.9;
+  outline: none;
+}
+
 /* Panorama film-reel ad strip (desktop: full-width 4-across cinema frames; mobile <=640px: 1-up carousel) */
 :root {
   --panorama-slot-h: clamp(88px, 10.2vw, 180px);
@@ -486,6 +520,20 @@ and (max-width : 750px) {
   .pagetop {
     font-size: 12px !important;
     line-height: 1.35 !important;
+  }
+
+  .tn-header-bar-left {
+    width: auto;
+    white-space: normal;
+  }
+
+  .tn-header-bar-mid {
+    padding: 0 4px;
+  }
+
+  .tn-header-bar-right {
+    width: auto;
+    white-space: nowrap;
   }
 
   #container {

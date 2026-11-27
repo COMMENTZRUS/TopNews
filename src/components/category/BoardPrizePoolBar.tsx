@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
@@ -88,6 +89,16 @@ function fmtMicroUsdc(microStr: string | bigint): string {
   return `$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
 }
 
+/** Minimal menu-bar format: e.g. "15,000" or "24.25" or "0" */
+function fmtMinimalPoolAmount(microStr: string | bigint): string {
+  const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
+  const whole = raw / 1_000_000n;
+  const cents = (raw % 1_000_000n) / 10_000n;
+  const wholeFormatted = whole.toLocaleString("en-US");
+  if (cents === 0n) return wholeFormatted;
+  return `${wholeFormatted}.${cents.toString().padStart(2, "0")}`;
+}
+
 function parseUsdcMicro(input: string): bigint | null {
   const clean = input.trim().replace(/[$,\s]/g, "");
   if (!/^\d+(\.\d{1,6})?$/.test(clean)) return null;
@@ -127,13 +138,17 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const { wallets } = useWallets();
 
   const [data, setData] = useState<PoolDetailResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<"none" | "donate" | "leaderboard">(() => {
+  const [forbidden, setForbidden] = useState(false);
+  const [modalOpen, setModalOpen] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      if (params.get("donate") === "1") return "donate";
+      return params.get("donate") === "1";
     }
-    return "none";
+    return false;
   });
+  const [modalTab, setModalTab] = useState<"donate" | "leaderboard">("donate");
+  const [showManualVerify, setShowManualVerify] = useState(false);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
 
   const [donateChain, setDonateChain] = useState<PayoutChain>("solana");
   const [donateAmount, setDonateAmount] = useState("25");
@@ -153,8 +168,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       const res = await fetch(`${getApiBase()}/pools/${encodeURIComponent(categoryKey)}`, {
         headers,
       });
+      if (res.status === 401 || res.status === 403) {
+        setForbidden(true);
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as PoolDetailResponse;
+      setForbidden(false);
       setData(json);
     } catch {
       /* non-blocking: never disrupt feed rendering */
@@ -164,6 +184,21 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   useEffect(() => {
     void loadPool();
   }, [loadPool]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    if (modalTab === "donate") {
+      window.setTimeout(() => {
+        amountInputRef.current?.focus();
+        amountInputRef.current?.select();
+      }, 20);
+    }
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen, modalTab]);
 
   const verifyDonation = async (chain: PayoutChain, txHash: string) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -401,6 +436,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         })) as string;
 
         setManualTxHash(txHash);
+        setShowManualVerify(true);
         setDonateMsg(
           `Submitted Ethereum tx ${txHash.slice(0, 14)}… Once it reaches 12 confirmations (~2.5 min), click "Verify Tx" below to credit the pool.`,
         );
@@ -412,361 +448,504 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     }
   };
 
-  if (!data) return null;
+  if (forbidden) return null;
 
-  const { pool, leaderboard, recentDonations, me } = data;
-  const totalMicro = BigInt(pool.totalBalanceMicroUsdc || "0");
-  const dailyMicro = BigInt(pool.dailyPayoutMicroUsdc || "0");
-  const perSlotMicro = dailyMicro / BigInt(Math.max(1, pool.topN));
-  const dailyPct = (pool.dailyDistributionBps / 100).toFixed(
-    pool.dailyDistributionBps % 100 === 0 ? 0 : 2,
-  );
+  const pool = data?.pool ?? null;
+  const leaderboard = data?.leaderboard ?? [];
+  const recentDonations = data?.recentDonations ?? [];
+  const me = data?.me ?? null;
+
+  const totalMicro = BigInt(pool?.totalBalanceMicroUsdc || "0");
+  const dailyMicro = BigInt(pool?.dailyPayoutMicroUsdc || "0");
+  const topN = pool?.topN ?? 30;
+  const perSlotMicro = dailyMicro / BigInt(Math.max(1, topN));
+  const dailyBps = pool?.dailyDistributionBps ?? 100;
+  const dailyPct = (dailyBps / 100).toFixed(dailyBps % 100 === 0 ? 0 : 2);
   const reserveAddr =
-    donateChain === "solana" ? pool.solanaReserveAddress : pool.ethReserveAddress;
+    donateChain === "solana" ? pool?.solanaReserveAddress ?? null : pool?.ethReserveAddress ?? null;
+
+  const parsedInputMicro = parseUsdcMicro(donateAmount);
+  const poolShareBps = BigInt(pool?.poolShareBps ?? 9700);
+  const previewPoolMicro = parsedInputMicro ? (parsedInputMicro * poolShareBps) / 10_000n : null;
+  const previewFeeMicro =
+    parsedInputMicro && previewPoolMicro !== null ? parsedInputMicro - previewPoolMicro : null;
+
+  const minimalDisplay = fmtMinimalPoolAmount(totalMicro);
+
+  const openDonateModal = () => {
+    setDonateErr(null);
+    setDonateMsg(null);
+    setModalTab("donate");
+    setModalOpen(true);
+    if (!data) void loadPool();
+  };
 
   return (
-    <div
-      style={{
-        backgroundColor: "#eef3f3",
-        borderBottom: "1px solid #d5dede",
-        padding: "6px 10px",
-        fontFamily: "Verdana, Geneva, sans-serif",
-        fontSize: "11px",
-        color: "#222",
-      }}
-    >
-      {/* Compact single-row HN prize pool strip */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "8px",
-        }}
-      >
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-          <span style={{ fontWeight: 700, color: "#0d7a4f" }}>
-            💰 {fmtMicroUsdc(totalMicro)} USDC Prize Pool
-          </span>
-          <span style={{ color: "#555" }}>
-            · <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) →{" "}
-            <strong>Top {pool.topN}</strong> commenters
-          </span>
-          <span style={{ color: "#777", fontSize: "10px" }}>
-            (SOL {fmtMicroUsdc(pool.solanaBalanceMicroUsdc)} · ETH {fmtMicroUsdc(pool.ethBalanceMicroUsdc)})
-          </span>
-        </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
-          <button
-            type="button"
-            onClick={() => setActiveTab((t) => (t === "donate" ? "none" : "donate"))}
-            style={{
-              backgroundColor: "#0d7a4f",
-              color: "#fff",
-              border: "none",
-              borderRadius: "3px",
-              padding: "3px 9px",
-              fontSize: "11px",
-              fontWeight: 700,
-              cursor: "pointer",
-              fontFamily: "Verdana, Geneva, sans-serif",
-            }}
-          >
-            + Donate USDC
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab((t) => (t === "leaderboard" ? "none" : "leaderboard"))}
-            style={{
-              backgroundColor: "#fff",
-              color: "#222",
-              border: "1px solid #bbb",
-              borderRadius: "3px",
-              padding: "3px 8px",
-              fontSize: "11px",
-              fontWeight: 600,
-              cursor: "pointer",
-              fontFamily: "Verdana, Geneva, sans-serif",
-            }}
-          >
-            🏆 Top {pool.topN} ({leaderboard.length})
-          </button>
-          <Link
-            to="/pools"
-            style={{ fontSize: "10px", color: "#555", textDecoration: "underline", marginLeft: "2px" }}
-          >
-            all pools
-          </Link>
-        </div>
-      </div>
-
-      {/* Donate USDC Drawer */}
-      {activeTab === "donate" && (
-        <div
-          style={{
-            marginTop: "8px",
-            padding: "10px 12px",
-            backgroundColor: "#ffffff",
-            border: "1px solid #c5d1d1",
-            borderRadius: "4px",
-          }}
+    <>
+      <span className="pagetop" style={{ color: "white" }}>
+        <button
+          type="button"
+          className="tn-pool-trigger"
+          onClick={openDonateModal}
+          title={`${boardTitle} Prize Pool (${fmtMicroUsdc(totalMicro)} USDC · ${dailyPct}%/day → Top ${topN}). Click to donate.`}
+          aria-label={`${boardTitle} Prize Pool ${minimalDisplay} USDC. Click to donate.`}
         >
+          ( {minimalDisplay} ) +
+        </button>
+      </span>
+
+      {modalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${boardTitle} Prize Pool`}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setModalOpen(false);
+            }}
             style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 10000,
+              backgroundColor: "rgba(0, 0, 0, 0.48)",
               display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
               alignItems: "center",
-              gap: "8px",
-              marginBottom: "8px",
+              justifyContent: "center",
+              padding: "16px",
+              boxSizing: "border-box",
             }}
           >
-            <div>
-              <strong>Fund the {boardTitle} Prize Pool in USDC</strong>
-              <div style={{ fontSize: "10px", color: "#666", marginTop: "2px" }}>
-                <strong>97%</strong> goes directly to this board&apos;s Prize Pool reserve (1%/day to Top {pool.topN} commenters) ·{" "}
-                <strong>3%</strong> TopNews protocol fee. Activates at $1.00 USDC.
-              </div>
-            </div>
-            <div style={{ display: "inline-flex", gap: "4px" }}>
-              {(["solana", "ethereum"] as const).map((chain) => (
-                <button
-                  key={chain}
-                  type="button"
-                  onClick={() => {
-                    setDonateChain(chain);
-                    setDonateErr(null);
-                    setDonateMsg(null);
-                  }}
-                  style={{
-                    fontSize: "11px",
-                    padding: "4px 9px",
-                    cursor: "pointer",
-                    fontWeight: donateChain === chain ? 700 : 400,
-                    backgroundColor: donateChain === chain ? "#053eff" : "#f5f5f5",
-                    color: donateChain === chain ? "#fff" : "#222",
-                    border: "1px solid #ccc",
-                    borderRadius: "3px",
-                  }}
-                >
-                  {chain === "solana" ? "USDC (Solana)" : "USDC (Ethereum)"}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
-            {["5", "25", "100", "500"].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setDonateAmount(preset)}
-                style={{
-                  fontSize: "11px",
-                  padding: "3px 8px",
-                  cursor: "pointer",
-                  backgroundColor: donateAmount === preset ? "#e6f5ee" : "#f5f5f5",
-                  border: donateAmount === preset ? "1px solid #0d7a4f" : "1px solid #ccc",
-                  borderRadius: "3px",
-                  fontWeight: donateAmount === preset ? 700 : 400,
-                }}
-              >
-                ${preset}
-              </button>
-            ))}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={donateAmount}
-              onChange={(e) => setDonateAmount(e.target.value)}
-              placeholder="Amount USDC"
-              style={{ width: "86px", padding: "3px 6px", fontSize: "11px" }}
-            />
-            <button
-              type="button"
-              disabled={donateBusy}
-              onClick={() => void handleWalletDonate()}
-              style={{
-                backgroundColor: "#0d7a4f",
-                color: "#fff",
-                border: "none",
-                borderRadius: "3px",
-                padding: "4px 11px",
-                fontSize: "11px",
-                fontWeight: 700,
-                cursor: donateBusy ? "wait" : "pointer",
-              }}
-            >
-              {donateBusy
-                ? "Processing..."
-                : `Donate $${donateAmount || "0"} ${donateChain === "solana" ? "USDC-SOL" : "USDC-ETH"}`}
-            </button>
-          </div>
-
-          {reserveAddr && (
             <div
               style={{
-                backgroundColor: "#f7f9f9",
-                border: "1px solid #e0e6e6",
-                borderRadius: "3px",
-                padding: "7px 8px",
-                fontSize: "10px",
+                width: "100%",
+                maxWidth: "460px",
+                maxHeight: "90vh",
+                overflowY: "auto",
+                backgroundColor: "#f6f6ef",
+                border: "1px solid #d5d5ca",
+                borderRadius: "4px",
+                boxShadow: "0 12px 32px rgba(0, 0, 0, 0.28)",
+                padding: "14px 16px",
+                fontFamily: "Verdana, Geneva, sans-serif",
+                fontSize: "11px",
+                color: "#222",
+                textAlign: "left",
+                boxSizing: "border-box",
               }}
             >
-              <div style={{ marginBottom: "5px", wordBreak: "break-all" }}>
-                <strong>{donateChain === "solana" ? "Solana" : "Ethereum"} Prize Pool Reserve:</strong>{" "}
-                <code>{reserveAddr}</code>{" "}
+              {/* Modal header */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  paddingBottom: "8px",
+                  borderBottom: "1px solid #e0e0d4",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#111" }}>
+                    {boardTitle} Prize Pool{" "}
+                    <span style={{ color: "#0d7a4f" }}>( {minimalDisplay} USDC )</span>
+                  </div>
+                  <div style={{ fontSize: "10px", color: "#666", marginTop: "3px" }}>
+                    <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) split equally across{" "}
+                    <strong>Top {topN}</strong> commenters · 97% pool / 3% fee
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(reserveAddr);
-                    setCopiedAddr(true);
-                    setTimeout(() => setCopiedAddr(false), 1800);
+                  onClick={() => setModalOpen(false)}
+                  aria-label="Close prize pool popup"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    fontSize: "16px",
+                    lineHeight: 1,
+                    color: "#666",
+                    cursor: "pointer",
+                    padding: "2px 4px",
                   }}
-                  style={{ fontSize: "10px", padding: "1px 5px", cursor: "pointer" }}
                 >
-                  {copiedAddr ? "Copied!" : "Copy"}
+                  ×
                 </button>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-                <input
-                  type="text"
-                  value={manualTxHash}
-                  onChange={(e) => setManualTxHash(e.target.value)}
-                  placeholder={
-                    donateChain === "solana"
-                      ? "Already sent USDC-SOL? Paste tx signature to verify..."
-                      : "Already sent USDC-ETH? Paste 0x tx hash to verify..."
-                  }
-                  style={{ flex: "1 1 220px", fontSize: "11px", padding: "3px 6px" }}
-                />
-                <button
-                  type="button"
-                  disabled={donateBusy || !manualTxHash.trim()}
-                  onClick={() => {
-                    setDonateErr(null);
-                    setDonateMsg(null);
-                    setDonateBusy(true);
-                    void verifyDonation(donateChain, manualTxHash)
-                      .catch((err) =>
-                        setDonateErr(err instanceof Error ? err.message : "Verification failed."),
-                      )
-                      .finally(() => setDonateBusy(false));
-                  }}
-                  style={{ fontSize: "11px", padding: "3px 9px", cursor: "pointer" }}
+
+              {/* Compact tabs */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  marginTop: "10px",
+                  marginBottom: "10px",
+                }}
+              >
+                <div style={{ display: "inline-flex", gap: "6px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setModalTab("donate")}
+                    style={{
+                      fontSize: "11px",
+                      padding: "4px 10px",
+                      cursor: "pointer",
+                      fontWeight: modalTab === "donate" ? 700 : 400,
+                      backgroundColor: modalTab === "donate" ? "#111" : "#fff",
+                      color: modalTab === "donate" ? "#fff" : "#333",
+                      border: "1px solid #ccc",
+                      borderRadius: "3px",
+                      fontFamily: "Verdana, Geneva, sans-serif",
+                    }}
+                  >
+                    + Donate USDC
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalTab("leaderboard")}
+                    style={{
+                      fontSize: "11px",
+                      padding: "4px 10px",
+                      cursor: "pointer",
+                      fontWeight: modalTab === "leaderboard" ? 700 : 400,
+                      backgroundColor: modalTab === "leaderboard" ? "#111" : "#fff",
+                      color: modalTab === "leaderboard" ? "#fff" : "#333",
+                      border: "1px solid #ccc",
+                      borderRadius: "3px",
+                      fontFamily: "Verdana, Geneva, sans-serif",
+                    }}
+                  >
+                    Top {topN} ({leaderboard.length})
+                  </button>
+                </div>
+                <Link
+                  to="/pools"
+                  onClick={() => setModalOpen(false)}
+                  style={{ fontSize: "10px", color: "#555", textDecoration: "underline" }}
                 >
-                  Verify Tx
-                </button>
+                  all 27 pools →
+                </Link>
               </div>
-            </div>
-          )}
 
-          {donateMsg && <div style={{ marginTop: "6px", color: "#0d7a4f", fontWeight: 600 }}>{donateMsg}</div>}
-          {donateErr && <div style={{ marginTop: "6px", color: "#c00", fontWeight: 600 }}>{donateErr}</div>}
+              {/* Donate view */}
+              {modalTab === "donate" && (
+                <div>
+                  <div style={{ display: "flex", gap: "6px", marginBottom: "10px" }}>
+                    {(["solana", "ethereum"] as const).map((chain) => (
+                      <button
+                        key={chain}
+                        type="button"
+                        onClick={() => {
+                          setDonateChain(chain);
+                          setDonateErr(null);
+                          setDonateMsg(null);
+                        }}
+                        style={{
+                          flex: 1,
+                          fontSize: "11px",
+                          padding: "5px 8px",
+                          cursor: "pointer",
+                          fontWeight: donateChain === chain ? 700 : 400,
+                          backgroundColor: donateChain === chain ? "#053eff" : "#fff",
+                          color: donateChain === chain ? "#fff" : "#222",
+                          border: "1px solid #ccc",
+                          borderRadius: "3px",
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      >
+                        {chain === "solana" ? "USDC (Solana)" : "USDC (Ethereum)"}
+                      </button>
+                    ))}
+                  </div>
 
-          {recentDonations.length > 0 && (
-            <div style={{ marginTop: "8px", borderTop: "1px solid #eee", paddingTop: "6px", fontSize: "10px", color: "#666" }}>
-              <strong>Recent Verified Deposits:</strong>{" "}
-              {recentDonations.slice(0, 5).map((d, i) => (
-                <span key={d.id}>
-                  {i > 0 ? " · " : ""}+{fmtMicroUsdc(d.poolMicroUsdc)} ({d.chain === "solana" ? "SOL" : "ETH"})
-                  {d.donorUsername ? ` by ${d.donorUsername}` : ""}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Top 30 Commenters Leaderboard Drawer */}
-      {activeTab === "leaderboard" && (
-        <div
-          style={{
-            marginTop: "8px",
-            padding: "10px 12px",
-            backgroundColor: "#ffffff",
-            border: "1px solid #c5d1d1",
-            borderRadius: "4px",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              gap: "6px",
-              marginBottom: "6px",
-            }}
-          >
-            <strong>
-              Today&apos;s Top {pool.topN} Commenters ({fmtMicroUsdc(perSlotMicro)}/day per slot · paid 3:00 AM EST / Midnight PST)
-            </strong>
-            <span style={{ fontSize: "10px", color: "#666" }}>
-              {totalMicro < BigInt(pool.minActivationMicroUsdc || "1000000")
-                ? `Needs $1.00 USDC to activate (${fmtMicroUsdc(totalMicro)} / $1.00)`
-                : `${leaderboard.length}/${pool.topN} slots filled — unused slots stay in pool`}
-            </span>
-          </div>
-
-          {leaderboard.length === 0 ? (
-            <div style={{ color: "#777", padding: "6px 0" }}>
-              No commenters ranked today on {boardTitle} yet — post a comment on any story below to claim #1!
-            </div>
-          ) : (
-            <div style={{ maxHeight: "240px", overflowY: "auto" }}>
-              <table cellPadding={4} cellSpacing={0} style={{ width: "100%", fontSize: "11px", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid #ccc", textAlign: "left", color: "#666", fontSize: "10px" }}>
-                    <th>#</th>
-                    <th>Commenter</th>
-                    <th style={{ textAlign: "right" }}>Score</th>
-                    <th style={{ textAlign: "right" }}>Est. Daily</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leaderboard.map((row) => (
-                    <tr key={row.userId} style={{ borderBottom: "1px solid #f0f0f0" }}>
-                      <td style={{ fontWeight: 700, color: "#555" }}>{row.rank}</td>
-                      <td>
-                        <Link
-                          to={`/user/${encodeURIComponent(row.username)}`}
-                          style={{ color: "#000", fontWeight: 600 }}
+                  {/* Amount input + quick presets */}
+                  <div style={{ marginBottom: "8px" }}>
+                    <label
+                      htmlFor="tn-pool-donate-amount"
+                      style={{ display: "block", fontSize: "10px", color: "#555", marginBottom: "4px" }}
+                    >
+                      Donation amount (USDC)
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <input
+                        ref={amountInputRef}
+                        id="tn-pool-donate-amount"
+                        type="text"
+                        inputMode="decimal"
+                        value={donateAmount}
+                        onChange={(e) => setDonateAmount(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !donateBusy && data) {
+                            e.preventDefault();
+                            void handleWalletDonate();
+                          }
+                        }}
+                        placeholder="25"
+                        style={{
+                          flex: 1,
+                          padding: "6px 8px",
+                          fontSize: "13px",
+                          fontWeight: 700,
+                          border: "1px solid #bbb",
+                          borderRadius: "3px",
+                          backgroundColor: "#fff",
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      />
+                      {["5", "25", "100", "500"].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setDonateAmount(preset)}
+                          style={{
+                            fontSize: "11px",
+                            padding: "5px 7px",
+                            cursor: "pointer",
+                            backgroundColor: donateAmount === preset ? "#e6f5ee" : "#fff",
+                            border: donateAmount === preset ? "1px solid #0d7a4f" : "1px solid #ccc",
+                            borderRadius: "3px",
+                            fontWeight: donateAmount === preset ? 700 : 400,
+                            fontFamily: "Verdana, Geneva, sans-serif",
+                          }}
                         >
-                          {row.username}
-                        </Link>
-                        <Og69Badge verified={row.og69Verified} />{" "}
-                        <span style={{ fontSize: "10px", color: "#828282" }}>
-                          ({row.commentCount} {row.commentCount === 1 ? "comment" : "comments"})
-                        </span>
-                      </td>
-                      <td style={{ textAlign: "right" }}>{row.score}</td>
-                      <td style={{ textAlign: "right", fontWeight: 700, color: "#0d7a4f" }}>
-                        {fmtMicroUsdc(row.projectedDailyMicroUsdc)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                          ${preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-          <div style={{ marginTop: "8px", borderTop: "1px solid #eee", paddingTop: "6px", fontSize: "10px", color: "#666" }}>
-            {me && BigInt(me.globalAccruedMicroUsdc) > 0n ? (
-              <span>
-                You have <strong style={{ color: "#0d7a4f" }}>{fmtMicroUsdc(me.globalAccruedMicroUsdc)} USDC</strong> accrued across TopNews —{" "}
-              </span>
-            ) : null}
-            Collect daily prize pool payouts into your withdrawable{" "}
-            <Link to="/profile" style={{ color: "#053eff", textDecoration: "underline", fontWeight: 600 }}>
-              Profile → Comment Earnings Wallet
-            </Link>
-            .
-          </div>
-        </div>
-      )}
-    </div>
+                  {previewPoolMicro !== null && previewFeeMicro !== null && (
+                    <div
+                      style={{
+                        fontSize: "10px",
+                        color: "#555",
+                        backgroundColor: "#fff",
+                        border: "1px solid #e4e4da",
+                        borderRadius: "3px",
+                        padding: "6px 8px",
+                        marginBottom: "10px",
+                      }}
+                    >
+                      <strong>97% ({fmtMicroUsdc(previewPoolMicro)})</strong> → {boardTitle} Prize Pool reserve ·{" "}
+                      <strong>3% ({fmtMicroUsdc(previewFeeMicro)})</strong> → TopNews protocol fee
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={donateBusy || !data}
+                    onClick={() => void handleWalletDonate()}
+                    style={{
+                      width: "100%",
+                      backgroundColor: "#0d7a4f",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "3px",
+                      padding: "8px 12px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: donateBusy || !data ? "wait" : "pointer",
+                      fontFamily: "Verdana, Geneva, sans-serif",
+                    }}
+                  >
+                    {!data
+                      ? "Loading pool..."
+                      : donateBusy
+                        ? "Processing..."
+                        : `Donate $${donateAmount || "0"} ${donateChain === "solana" ? "USDC (Solana)" : "USDC (Ethereum)"}`}
+                  </button>
+
+                  {donateMsg && (
+                    <div style={{ marginTop: "8px", color: "#0d7a4f", fontWeight: 600, lineHeight: 1.4 }}>
+                      {donateMsg}
+                    </div>
+                  )}
+                  {donateErr && (
+                    <div style={{ marginTop: "8px", color: "#c00", fontWeight: 600, lineHeight: 1.4 }}>
+                      {donateErr}
+                    </div>
+                  )}
+
+                  {/* Optional manual transfer / tx hash verification */}
+                  {reserveAddr && (
+                    <div style={{ marginTop: "10px", borderTop: "1px solid #e0e0d4", paddingTop: "8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualVerify((v) => !v)}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          padding: 0,
+                          fontSize: "10px",
+                          color: "#555",
+                          textDecoration: "underline",
+                          cursor: "pointer",
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      >
+                        {showManualVerify ? "Hide manual transfer / tx verify" : "Send manually or verify existing tx hash"}
+                      </button>
+
+                      {showManualVerify && (
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            backgroundColor: "#fff",
+                            border: "1px solid #ddd",
+                            borderRadius: "3px",
+                            padding: "7px 8px",
+                            fontSize: "10px",
+                          }}
+                        >
+                          <div style={{ marginBottom: "6px", wordBreak: "break-all" }}>
+                            <strong>{donateChain === "solana" ? "Solana" : "Ethereum"} Reserve:</strong>{" "}
+                            <code>{reserveAddr}</code>{" "}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(reserveAddr);
+                                setCopiedAddr(true);
+                                setTimeout(() => setCopiedAddr(false), 1800);
+                              }}
+                              style={{ fontSize: "10px", padding: "1px 5px", cursor: "pointer" }}
+                            >
+                              {copiedAddr ? "Copied!" : "Copy"}
+                            </button>
+                          </div>
+                          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                            <input
+                              type="text"
+                              value={manualTxHash}
+                              onChange={(e) => setManualTxHash(e.target.value)}
+                              placeholder={
+                                donateChain === "solana"
+                                  ? "Paste Solana tx signature..."
+                                  : "Paste 0x Ethereum tx hash..."
+                              }
+                              style={{ flex: 1, fontSize: "11px", padding: "4px 6px" }}
+                            />
+                            <button
+                              type="button"
+                              disabled={donateBusy || !manualTxHash.trim()}
+                              onClick={() => {
+                                setDonateErr(null);
+                                setDonateMsg(null);
+                                setDonateBusy(true);
+                                void verifyDonation(donateChain, manualTxHash)
+                                  .catch((err) =>
+                                    setDonateErr(err instanceof Error ? err.message : "Verification failed."),
+                                  )
+                                  .finally(() => setDonateBusy(false));
+                              }}
+                              style={{ fontSize: "11px", padding: "4px 9px", cursor: "pointer" }}
+                            >
+                              Verify Tx
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {recentDonations.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        borderTop: "1px solid #e0e0d4",
+                        paddingTop: "6px",
+                        fontSize: "10px",
+                        color: "#666",
+                      }}
+                    >
+                      <strong>Recent donations:</strong>{" "}
+                      {recentDonations.slice(0, 4).map((d, i) => (
+                        <span key={d.id}>
+                          {i > 0 ? " · " : ""}+{fmtMicroUsdc(d.poolMicroUsdc)} ({d.chain === "solana" ? "SOL" : "ETH"})
+                          {d.donorUsername ? ` by ${d.donorUsername}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Top 30 Leaderboard view */}
+              {modalTab === "leaderboard" && (
+                <div>
+                  <div style={{ fontSize: "10px", color: "#555", marginBottom: "8px" }}>
+                    <strong>{fmtMicroUsdc(perSlotMicro)}/day</strong> per slot · paid 3:00 AM EST / Midnight PST ·{" "}
+                    {pool && totalMicro < BigInt(pool.minActivationMicroUsdc || "1000000")
+                      ? `activates at $1.00 USDC (${fmtMicroUsdc(totalMicro)} / $1.00)`
+                      : `${leaderboard.length}/${topN} slots filled`}
+                  </div>
+
+                  {leaderboard.length === 0 ? (
+                    <div style={{ color: "#777", padding: "10px 0" }}>
+                      No commenters ranked today on {boardTitle} yet — post a comment on any story to claim #1.
+                    </div>
+                  ) : (
+                    <div style={{ maxHeight: "240px", overflowY: "auto", backgroundColor: "#fff", border: "1px solid #e0e0d4", borderRadius: "3px" }}>
+                      <table cellPadding={5} cellSpacing={0} style={{ width: "100%", fontSize: "11px", borderCollapse: "collapse" }}>
+                        <thead>
+                          <tr style={{ borderBottom: "1px solid #ddd", textAlign: "left", color: "#666", fontSize: "10px" }}>
+                            <th>#</th>
+                            <th>Commenter</th>
+                            <th style={{ textAlign: "right" }}>Score</th>
+                            <th style={{ textAlign: "right" }}>Est. Daily</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {leaderboard.map((row) => (
+                            <tr key={row.userId} style={{ borderBottom: "1px solid #f2f2ec" }}>
+                              <td style={{ fontWeight: 700, color: "#555" }}>{row.rank}</td>
+                              <td>
+                                <Link
+                                  to={`/user/${encodeURIComponent(row.username)}`}
+                                  onClick={() => setModalOpen(false)}
+                                  style={{ color: "#000", fontWeight: 600 }}
+                                >
+                                  {row.username}
+                                </Link>
+                                <Og69Badge verified={row.og69Verified} />{" "}
+                                <span style={{ fontSize: "10px", color: "#828282" }}>({row.commentCount})</span>
+                              </td>
+                              <td style={{ textAlign: "right" }}>{row.score}</td>
+                              <td style={{ textAlign: "right", fontWeight: 700, color: "#0d7a4f" }}>
+                                {fmtMicroUsdc(row.projectedDailyMicroUsdc)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: "8px", fontSize: "10px", color: "#666" }}>
+                    {me && BigInt(me.globalAccruedMicroUsdc) > 0n ? (
+                      <span>
+                        You have <strong style={{ color: "#0d7a4f" }}>{fmtMicroUsdc(me.globalAccruedMicroUsdc)} USDC</strong>{" "}
+                        accrued —{" "}
+                      </span>
+                    ) : null}
+                    Collect payouts in{" "}
+                    <Link
+                      to="/profile"
+                      onClick={() => setModalOpen(false)}
+                      style={{ color: "#053eff", textDecoration: "underline", fontWeight: 600 }}
+                    >
+                      Profile → Comment Earnings
+                    </Link>
+                    .
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 };
 

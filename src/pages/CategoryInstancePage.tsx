@@ -510,7 +510,7 @@ export default function CategoryInstancePage() {
                 <table cellPadding="0" cellSpacing="0" width="100%" style={{ padding: "2px" }}>
                   <tbody>
                     <tr>
-                      <td style={{ lineHeight: "12pt", height: "18px" }}>
+                      <td className="tn-header-bar-left" style={{ lineHeight: "12pt", height: "18px" }}>
                         <span className="pagetop" style={{ color: "white" }}>
                           <b className="hnname" style={{ color: "white" }}>
                             <Link style={{ color: "white", marginLeft: "3px" }} to={pathPrefix}>
@@ -541,7 +541,12 @@ export default function CategoryInstancePage() {
                           ))}
                         </span>
                       </td>
-                      <td style={{ textAlign: "right", paddingRight: "4px" }}>
+                      <td className="tn-header-bar-mid">
+                        <Suspense fallback={null}>
+                          <BoardPrizePoolBar categoryKey={categoryKey} boardTitle={title} />
+                        </Suspense>
+                      </td>
+                      <td className="tn-header-bar-right" style={{ textAlign: "right", paddingRight: "4px" }}>
                         <span className="pagetop" style={{ color: "white", display: "block" }}>
                           <div id="log" style={{ cursor: "pointer" }} />
                           <HeaderMain />
@@ -550,13 +555,6 @@ export default function CategoryInstancePage() {
                     </tr>
                   </tbody>
                 </table>
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <Suspense fallback={null}>
-                  <BoardPrizePoolBar categoryKey={categoryKey} boardTitle={title} />
-                </Suspense>
               </td>
             </tr>
             <tr id="pagespace" style={{ height: "5px" }} />
