@@ -620,7 +620,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           aria-label={`${boardTitle} Prize Pool $${minimalDisplay} USDC. Click to donate.`}
         >
           ({" "}
-          <span aria-hidden style={{ marginRight: "1px" }}>
+          <span
+            aria-hidden
+            style={{
+              fontSize: "0.76em",
+              lineHeight: 1,
+              verticalAlign: "0.06em",
+              marginRight: "1px",
+            }}
+          >
             💲
           </span>
           {minimalDisplay} ) +
