@@ -4,11 +4,9 @@ import { Link } from "react-router-dom";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
+import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
 import { Og69Badge } from "../Og69Badge";
 
-const SOLANA_RPC =
-  (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim() ||
-  "https://api.mainnet-beta.solana.com";
 const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
@@ -159,9 +157,98 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const [donateAmount, setDonateAmount] = useState("25");
   const [manualTxHash, setManualTxHash] = useState("");
   const [donateBusy, setDonateBusy] = useState(false);
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [injectedSolAddress, setInjectedSolAddress] = useState<string | null>(null);
+  const [injectedEthAddress, setInjectedEthAddress] = useState<string | null>(null);
   const [donateMsg, setDonateMsg] = useState<string | null>(null);
   const [donateErr, setDonateErr] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
+
+  const privySolWallet = wallets.find(
+    (w) => w.chainType === "solana" || (!String(w.address || w.walletAddress || "").startsWith("0x") && Boolean(w.address || w.walletAddress)),
+  );
+  const privyEthWallet = wallets.find(
+    (w) => w.chainType === "ethereum" || String(w.address || w.walletAddress || "").startsWith("0x"),
+  );
+  const activeSolAddress =
+    injectedSolAddress || privySolWallet?.address || privySolWallet?.walletAddress || null;
+  const activeEthAddress =
+    injectedEthAddress || privyEthWallet?.address || privyEthWallet?.walletAddress || null;
+  const activeChainAddress = donateChain === "solana" ? activeSolAddress : activeEthAddress;
+
+  const shortAddr = (addr: string) =>
+    addr.length > 12 ? `${addr.slice(0, 4)}…${addr.slice(-4)}` : addr;
+
+  const handleConnectWalletInModal = async () => {
+    setDonateErr(null);
+    setDonateMsg(null);
+    setConnectBusy(true);
+    try {
+      if (donateChain === "solana") {
+        const win = window as unknown as {
+          phantom?: {
+            solana?: {
+              connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
+              publicKey?: { toBase58(): string };
+            };
+          };
+          solflare?: {
+            connect: () => Promise<boolean | { publicKey?: { toBase58(): string } }>;
+            publicKey?: { toBase58(): string };
+          };
+          solana?: {
+            connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
+            publicKey?: { toBase58(): string };
+          };
+        };
+        const injected = win.phantom?.solana ?? win.solflare ?? win.solana;
+        if (injected) {
+          const connRes = await injected.connect();
+          const addr =
+            (typeof connRes === "object" && connRes !== null && "publicKey" in connRes
+              ? connRes.publicKey?.toBase58()
+              : undefined) ?? injected.publicKey?.toBase58();
+          if (addr) {
+            setInjectedSolAddress(addr);
+            setDonateMsg(`Connected Solana wallet ${shortAddr(addr)}.`);
+            return;
+          }
+        }
+        if (authenticated) {
+          linkWallet("solana-only");
+        } else {
+          setDonateErr("Install Phantom or Solflare (or sign in to connect a Solana wallet).");
+        }
+      } else {
+        const ethProvider = (
+          window as unknown as {
+            ethereum?: {
+              request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+            };
+          }
+        ).ethereum;
+        if (ethProvider) {
+          const accounts = (await ethProvider.request({
+            method: "eth_requestAccounts",
+          })) as string[];
+          if (accounts?.[0]) {
+            setInjectedEthAddress(accounts[0]);
+            setDonateMsg(`Connected Ethereum wallet ${shortAddr(accounts[0])}.`);
+            return;
+          }
+        }
+        if (authenticated) {
+          linkWallet("ethereum-only");
+        } else {
+          setDonateErr("Install MetaMask or Coinbase Wallet (or sign in to connect an Ethereum wallet).");
+        }
+      }
+    } catch (err) {
+      setDonateErr(err instanceof Error ? err.message : "Could not connect wallet.");
+    } finally {
+      setConnectBusy(false);
+    }
+  };
 
   const loadPool = useCallback(async () => {
     try {
@@ -260,11 +347,12 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           throw new Error("Invalid Solana USDC mint configured on server.");
         }
 
-        const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0];
+        const solWallet = privySolWallet;
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
 
-        // Fallback to direct injected Phantom/Solflare when not signed in
+        // Prefer directly connected Phantom/Solflare when user connected it in this modal,
+        // or fall back to injected Phantom/Solflare when Privy Solana signer isn't present.
         const win = window as unknown as {
           phantom?: {
             solana?: {
@@ -275,6 +363,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               ) => Promise<{ signature: string } | string>;
             };
           };
+          solflare?: {
+            connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
+            publicKey?: { toBase58(): string };
+            signAndSendTransaction: (
+              tx: import("@solana/web3.js").Transaction,
+            ) => Promise<{ signature: string } | string>;
+          };
           solana?: {
             connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
             publicKey?: { toBase58(): string };
@@ -283,19 +378,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             ) => Promise<{ signature: string } | string>;
           };
         };
-        const injected = win.phantom?.solana ?? win.solana;
+        const injected = win.phantom?.solana ?? win.solflare ?? win.solana;
 
-        let payerAddress = fromAddress;
-        let useInjected = false;
-        if (!payerAddress || !signTx) {
+        let payerAddress = injectedSolAddress || fromAddress;
+        let useInjected = Boolean(injectedSolAddress && injected);
+        if (!useInjected && (!payerAddress || !signTx)) {
           if (injected) {
             const connRes = await injected.connect();
             payerAddress = connRes?.publicKey?.toBase58() ?? injected.publicKey?.toBase58();
+            if (payerAddress) setInjectedSolAddress(payerAddress);
             useInjected = true;
           } else {
-            if (authenticated) linkWallet();
+            if (authenticated) linkWallet("solana-only");
             throw new Error(
-              "Connect Phantom/Solflare or send USDC-SOL directly to the reserve address below and verify the signature.",
+              "Click Connect Wallet above to connect Phantom/Solflare, or send USDC-SOL manually below.",
             );
           }
         }
@@ -304,7 +400,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
           "@solana/web3.js"
         );
-        const connection = new Connection(SOLANA_RPC, "confirmed");
+        const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
         const fromPk = new PublicKey(payerAddress);
         const reservePk = new PublicKey(reserveAddr);
         const revenuePk = new PublicKey(revenueAddr || reserveAddr);
@@ -368,7 +464,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           tx.add(makeCreateAtaIx(reserveAta, reservePk), makeTransferIx(reserveAta, totalMicro));
         }
 
-        const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+        const { blockhash } = await connection.getLatestBlockhash("confirmed");
         tx.recentBlockhash = blockhash;
         tx.feePayer = fromPk;
 
@@ -386,10 +482,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         setManualTxHash(sig);
         setDonateMsg(`Sent Solana tx ${sig.slice(0, 12)}… waiting for finalization...`);
-        await connection.confirmTransaction(
-          { signature: sig, blockhash, lastValidBlockHeight },
-          "finalized",
-        );
+        await confirmSolanaSignatureHttp(connection, sig, "finalized");
         await verifyDonation("solana", sig);
       } else {
         const ethReserve = pool.ethReserveAddress;
@@ -559,7 +652,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                   </div>
                   <div style={{ fontSize: "10px", color: "#666", marginTop: "3px" }}>
                     <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) split equally across{" "}
-                    <strong>Top {topN}</strong> commenters · {poolPctLabel} pool / {feePctLabel} fee
+                    <strong>Top {topN}</strong> contributors · {poolPctLabel} pool / {feePctLabel} fee
                     {pool?.solanaSplitterPda && (pool.solanaVaultAta || pool.solanaSplitterPda) ? (
                       <>
                         {" · "}
@@ -693,6 +786,98 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                         {chain === "solana" ? "USDC (Solana)" : "USDC (Ethereum)"}
                       </button>
                     ))}
+                  </div>
+
+                  {/* Direct Connect Wallet bar right inside the prize pool popup */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      backgroundColor: "#fff",
+                      border: "1px solid #d5dede",
+                      borderRadius: "3px",
+                      padding: "6px 8px",
+                      marginBottom: "10px",
+                      fontSize: "11px",
+                    }}
+                  >
+                    {activeChainAddress ? (
+                      <>
+                        <span style={{ color: "#0d7a4f", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          ● Wallet: {shortAddr(activeChainAddress)}
+                        </span>
+                        <div style={{ display: "inline-flex", gap: "5px", flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            disabled={connectBusy}
+                            onClick={() => void handleConnectWalletInModal()}
+                            style={{
+                              fontSize: "10px",
+                              padding: "3px 7px",
+                              cursor: connectBusy ? "wait" : "pointer",
+                              backgroundColor: "#f6f6ef",
+                              color: "#222",
+                              border: "1px solid #bbb",
+                              borderRadius: "3px",
+                              fontWeight: 600,
+                              fontFamily: "Verdana, Geneva, sans-serif",
+                            }}
+                          >
+                            {connectBusy ? "Connecting..." : "Connect Wallet"}
+                          </button>
+                          {authenticated && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                linkWallet(donateChain === "solana" ? "solana-only" : "ethereum-only")
+                              }
+                              style={{
+                                fontSize: "10px",
+                                padding: "3px 7px",
+                                cursor: "pointer",
+                                backgroundColor: "#fff",
+                                color: "#053eff",
+                                border: "1px solid #b8c7ff",
+                                borderRadius: "3px",
+                                fontWeight: 600,
+                                fontFamily: "Verdana, Geneva, sans-serif",
+                              }}
+                            >
+                              + Link
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <span style={{ color: "#555", fontSize: "10px" }}>
+                          No {donateChain === "solana" ? "Solana" : "Ethereum"} wallet connected
+                        </span>
+                        <button
+                          type="button"
+                          disabled={connectBusy}
+                          onClick={() => void handleConnectWalletInModal()}
+                          style={{
+                            fontSize: "11px",
+                            padding: "4px 10px",
+                            cursor: connectBusy ? "wait" : "pointer",
+                            backgroundColor: "#111",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "3px",
+                            fontWeight: 700,
+                            fontFamily: "Verdana, Geneva, sans-serif",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {connectBusy
+                            ? "Connecting..."
+                            : `Connect ${donateChain === "solana" ? "Solana" : "Ethereum"} Wallet`}
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   {/* Amount input + quick presets */}

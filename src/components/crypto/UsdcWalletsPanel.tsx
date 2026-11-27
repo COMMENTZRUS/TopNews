@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
+import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
 
 type WalletBucket = "comment_earnings" | "reputation" | "tip_jar";
 type FundableWallet = "reputation" | "tip_jar";
@@ -89,10 +90,6 @@ function txExplorerHref(chain?: string | null, rawTxHash?: string | null): strin
   }
   return null;
 }
-
-const SOLANA_RPC =
-  (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim() ||
-  "https://api.mainnet-beta.solana.com";
 
 const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
@@ -339,7 +336,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
           "@solana/web3.js"
         );
-        const connection = new Connection(SOLANA_RPC, "confirmed");
+        const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
         const fromPk = new PublicKey(fromAddress);
         const toPk = new PublicKey(treasury);
         const mintPk = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
@@ -391,7 +388,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
 
         const tx = new Transaction();
         tx.add(createToAtaIx, transferIx);
-        const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+        const { blockhash } = await connection.getLatestBlockhash("confirmed");
         tx.recentBlockhash = blockhash;
         tx.feePayer = fromPk;
 
@@ -399,10 +396,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         const signed = await signTx(tx);
         const sig = await connection.sendRawTransaction(signed.serialize());
         setFundStatus("Confirming Solana USDC transaction...");
-        await connection.confirmTransaction(
-          { signature: sig, blockhash, lastValidBlockHeight },
-          "confirmed",
-        );
+        await confirmSolanaSignatureHttp(connection, sig, "confirmed");
         await verifyCryptoDeposit(fundingWallet, "solana", sig);
       } else {
         const treasury =
@@ -679,7 +673,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           } | null;
           if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
             const { Connection, Transaction } = await import("@solana/web3.js");
-            const connection = new Connection(SOLANA_RPC, "confirmed");
+            const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
             const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
             const tx = Transaction.from(raw);
             const signTx = solanaSignTransactionFromWallet(solWallet);
@@ -702,7 +696,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 "Connect Phantom or your Privy Solana wallet to claim directly from on-chain splitter vaults.",
               );
             }
-            await connection.confirmTransaction(sig, "confirmed");
+            await confirmSolanaSignatureHttp(connection, sig, "confirmed");
             const confRes = await fetch(`${getApiBase()}/pools/claim/splitter`, {
               method: "POST",
               headers: {

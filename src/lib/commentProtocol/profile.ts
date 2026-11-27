@@ -1,8 +1,6 @@
 import type { PublicKey, Transaction } from "@solana/web3.js";
 import { getCommentProtocolApiBase } from "./constants";
-
-const RPC =
-  import.meta.env.VITE_SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
+import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../solanaRpc";
 
 const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
 const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111";
@@ -170,9 +168,9 @@ export async function ensureOnChainProfile(input: {
   verifyPreparedProfileTransaction(tx, input.wallet, expectedPdaPk);
 
   const signed = await input.signTransaction(tx);
-  const connection = new Connection(RPC, "confirmed");
+  const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
   const sig = await connection.sendRawTransaction(signed.serialize());
-  await connection.confirmTransaction(sig, "confirmed");
+  await confirmSolanaSignatureHttp(connection, sig, "confirmed");
 
   if (input.accessToken) {
     await fetch(`${base}/api/v1/profile/prepare`, {
