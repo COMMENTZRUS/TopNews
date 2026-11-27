@@ -25,7 +25,7 @@ export async function confirmSolanaSignatureHttp(
   connection: {
     getSignatureStatuses: (
       signatures: string[],
-      config?: { searchTransactionHistory?: boolean },
+      config?: { searchTransactionHistory: boolean },
     ) => Promise<{
       value: Array<{
         err: unknown;
