@@ -619,7 +619,16 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           title={`${boardTitle} Prize Pool (${fmtMicroUsdc(totalMicro)} USDC · ${dailyPct}%/day → Top ${topN}). Click to donate.`}
           aria-label={`${boardTitle} Prize Pool $${minimalDisplay} USDC. Click to donate.`}
         >
-          ( ${minimalDisplay} ) +
+          ({" "}
+          <span
+            style={{
+              color: "#4ade80",
+              textShadow: "0 1px 1px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            $
+          </span>
+          {minimalDisplay} ) +
         </button>
       </span>
 
