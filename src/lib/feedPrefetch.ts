@@ -19,10 +19,10 @@ export type FeedItem = {
   bountyAwardedTx?: string | null;
 };
 
-export const FEED_PAGE_SIZE = 100;
+export const FEED_PAGE_SIZE = 60;
 export const CLIENT_FEED_FRESH_MS = 20_000;
 const CLIENT_FEED_STALE_MS = 10 * 60_000;
-const SESSION_STORAGE_PREFIX = "tn_feed_v1:";
+const SESSION_STORAGE_PREFIX = "tn_feed_v2:";
 const MAX_SESSION_ENTRIES = 8;
 
 const LEGACY_PUT_ENDPOINTS: Record<CategoryItemsListMode, string> = {
