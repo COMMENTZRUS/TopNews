@@ -23,7 +23,6 @@ const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PanoramaCreatorVideo = lazy(() => import("../PanoramaCreatorVideo"));
 /** Keep in sync with `PanoramaFilmReelAd` export. */
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
-const PANORAMA_AD_HEIGHT_PX = 158;
 const INITIAL_VISIBLE_COUNT = 30;
 
 const PANORAMA_CREATOR_VIDEO_ID = String(import.meta.env.VITE_PANORAMA_CREATOR_VIDEO_ID || "").trim();
@@ -66,7 +65,6 @@ const DeferredAdSlot: React.FC = () => {
         ref={hostRef}
         className="panorama-film-sizer"
         aria-hidden
-        style={{ width: "100%", height: `${PANORAMA_AD_HEIGHT_PX}px`, minHeight: `${PANORAMA_AD_HEIGHT_PX}px` }}
       />
     );
   }
@@ -77,7 +75,6 @@ const DeferredAdSlot: React.FC = () => {
         <div
           className="panorama-film-sizer"
           aria-hidden
-          style={{ width: "100%", height: `${PANORAMA_AD_HEIGHT_PX}px`, minHeight: `${PANORAMA_AD_HEIGHT_PX}px` }}
         />
       }
     >

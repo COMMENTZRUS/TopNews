@@ -306,16 +306,43 @@ and (max-width : 750px) {
   line-height: 1;
 }
 
-/* Panorama carousel controls (mobile-only; desktop keeps 4-across film strip) */
+/* Panorama film-reel ad strip (desktop: full-width 4-across cinema frames; mobile <=640px: 1-up carousel) */
+:root {
+  --panorama-slot-h: clamp(88px, 10.2vw, 180px);
+  --panorama-strip-h: calc(var(--panorama-slot-h) + 20px);
+}
+
 .panorama-carousel-btn {
   display: none;
+}
+
+.panorama-film-sizer {
+  width: 100%;
+  min-width: 0;
+  height: var(--panorama-strip-h);
+  min-height: var(--panorama-strip-h);
+}
+
+.panorama-film-strip {
+  width: 100%;
+  height: var(--panorama-strip-h);
+  min-height: var(--panorama-strip-h);
+  padding: 10px 14px;
 }
 
 .panorama-film-viewport {
   position: relative;
   z-index: 1;
   width: 100%;
+  height: 100%;
   min-width: 0;
+}
+
+.panorama-film-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  height: 100%;
 }
 
 @media only screen and (min-width: 641px) {
@@ -326,6 +353,21 @@ and (max-width : 750px) {
 
 .panorama-film-slide {
   min-width: 0;
+  height: 100%;
+}
+
+.panorama-film-slide > a {
+  height: 100%;
+  width: 100%;
+  background: #000;
+}
+
+.panorama-film-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center center;
 }
 
 /* Mobile responsiveness polish */
@@ -577,6 +619,11 @@ and (max-width : 750px) {
     border: none !important;
     border-radius: 0 !important;
     background: transparent !important;
+  }
+
+  .panorama-film-img {
+    object-fit: cover;
+    object-position: center bottom;
   }
 
   .panorama-carousel-btn {

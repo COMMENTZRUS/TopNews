@@ -13,13 +13,9 @@ import adReelBoat from "../assets/commentmemes/ad-reel/ad-boat.webp";
 import adReelArmy from "../assets/commentmemes/ad-reel/ad-army.webp";
 import adReelReporter from "../assets/commentmemes/ad-reel/ad-reporter.webp";
 
-const SLOT_HEIGHT_PX = 138;
 const FILM_BRIGHTNESS = 0.7;
 const SPROCKET_INSET_PX = 2;
 const SPROCKET_H_PX = 7;
-const FILM_V_PAD_PX = 10;
-const FILM_H_PAD_PX = 56;
-const FILM_STRIP_HEIGHT_PX = FILM_V_PAD_PX * 2 + SLOT_HEIGHT_PX;
 const SPROCKET_SQUARE_PX = 5;
 const SPROCKET_PATTERN_PERIOD_PX = 13;
 const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
@@ -80,25 +76,16 @@ function SideImageAd({
         borderRadius: "2px",
         overflow: "hidden",
         border: "none",
-        height: `${SLOT_HEIGHT_PX}px`,
-        width: "100%",
-        background: "transparent",
         boxSizing: "border-box",
         pointerEvents: "auto",
       }}
     >
       <img
+        className="panorama-film-img"
         src={src}
         alt={alt}
         loading="lazy"
         decoding="async"
-        style={{
-          display: "block",
-          width: "100%",
-          height: "100%",
-          objectFit: "cover",
-          objectPosition: "center bottom",
-        }}
       />
     </a>
   );
@@ -151,10 +138,6 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
     <div
       className="panorama-film-strip"
       style={{
-        width: "100%",
-        minHeight: `${FILM_STRIP_HEIGHT_PX}px`,
-        height: `${FILM_STRIP_HEIGHT_PX}px`,
-        padding: `${FILM_V_PAD_PX}px ${FILM_H_PAD_PX}px`,
         position: "relative",
         overflow: "hidden",
         boxSizing: "border-box",
@@ -216,9 +199,6 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
           style={{
             position: "relative",
             zIndex: 1,
-            display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gap: "18px",
             minWidth: 0,
             pointerEvents: "none",
             transform: `translate3d(-${activeSlide * 100}%, 0, 0)`,
@@ -375,10 +355,6 @@ export default function PanoramaFilmReelAd({
         className="panorama-film-sizer"
         aria-hidden
         style={{
-          width: "100%",
-          minWidth: 0,
-          height: `${FILM_STRIP_HEIGHT_PX}px`,
-          minHeight: `${FILM_STRIP_HEIGHT_PX}px`,
           margin: 0,
           padding: 0,
           lineHeight: 0,
@@ -395,7 +371,8 @@ export default function PanoramaFilmReelAd({
               position: "fixed",
               top: 0,
               left: 0,
-              width: "100vw",
+              right: 0,
+              width: "100%",
               zIndex: FILM_Z,
               boxSizing: "border-box",
               margin: 0,
