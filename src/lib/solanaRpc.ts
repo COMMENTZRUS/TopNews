@@ -46,7 +46,13 @@ export async function confirmSolanaSignatureHttp(
       const status = res?.value?.[0];
       if (status) {
         if (status.err) {
-          throw new Error(`Solana transaction failed on-chain: ${JSON.stringify(status.err)}`);
+          const rawErr = JSON.stringify(status.err);
+          if (rawErr.includes('"Custom":1')) {
+            throw new Error(
+              "Insufficient USDC balance in your Solana wallet for this donation amount.",
+            );
+          }
+          throw new Error(`Solana transaction failed on-chain: ${rawErr}`);
         }
         if (
           status.confirmationStatus === "finalized" ||
@@ -56,7 +62,11 @@ export async function confirmSolanaSignatureHttp(
         }
       }
     } catch (err) {
-      if (err instanceof Error && err.message.startsWith("Solana transaction failed on-chain:")) {
+      if (
+        err instanceof Error &&
+        (err.message.startsWith("Solana transaction failed on-chain:") ||
+          err.message.startsWith("Insufficient USDC balance"))
+      ) {
         throw err;
       }
     }

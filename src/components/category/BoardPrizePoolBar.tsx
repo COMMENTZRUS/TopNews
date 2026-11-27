@@ -437,19 +437,24 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         const tx = new Transaction();
         if (revenueAddr && revenueAddr !== reserveAddr && feeMicro > 0n) {
-          // Atomic 2-leg split in 1 tx: 97% -> Prize Pool Reserve + 3% -> TopNews Revenue
+          // Atomic 2-leg split in 1 tx: 96.5% -> Prize Pool Reserve + 3.5% -> TopNews Revenue
           const [revenueAta] = PublicKey.findProgramAddressSync(
             [revenuePk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
             ataProgramId,
           );
-          tx.add(
-            makeCreateAtaIx(reserveAta, reservePk),
-            makeTransferIx(reserveAta, poolMicro),
-            makeCreateAtaIx(revenueAta, revenuePk),
-            makeTransferIx(revenueAta, feeMicro),
-          );
+          const [reserveAtaInfo, revenueAtaInfo] = await connection
+            .getMultipleAccountsInfo([reserveAta, revenueAta], "confirmed")
+            .catch(() => [null, null]);
+          if (!reserveAtaInfo) tx.add(makeCreateAtaIx(reserveAta, reservePk));
+          tx.add(makeTransferIx(reserveAta, poolMicro));
+          if (!revenueAtaInfo) tx.add(makeCreateAtaIx(revenueAta, revenuePk));
+          tx.add(makeTransferIx(revenueAta, feeMicro));
         } else {
-          tx.add(makeCreateAtaIx(reserveAta, reservePk), makeTransferIx(reserveAta, totalMicro));
+          const reserveAtaInfo = await connection
+            .getAccountInfo(reserveAta, "confirmed")
+            .catch(() => null);
+          if (!reserveAtaInfo) tx.add(makeCreateAtaIx(reserveAta, reservePk));
+          tx.add(makeTransferIx(reserveAta, totalMicro));
         }
 
         const { blockhash } = await connection.getLatestBlockhash("confirmed");
