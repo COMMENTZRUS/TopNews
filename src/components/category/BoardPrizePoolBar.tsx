@@ -406,6 +406,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           ataProgramId,
         );
 
+        // Pre-flight check sender USDC balance BEFORE prompting Phantom so we never hand
+        // Phantom/Blowfish a failing InsufficientFunds transaction.
+        try {
+          const balRes = await connection.getTokenAccountBalance(fromAta, "confirmed");
+          const availMicro = BigInt(balRes?.value?.amount || "0");
+          if (availMicro < totalMicro) {
+            throw new Error(
+              `Insufficient USDC balance in ${shortAddr(payerAddress)} (available: ${fmtMicroUsdc(availMicro)} USDC, requested: ${fmtMicroUsdc(totalMicro)} USDC).`,
+            );
+          }
+        } catch (balErr) {
+          if (balErr instanceof Error && balErr.message.startsWith("Insufficient USDC balance")) {
+            throw balErr;
+          }
+        }
+
         const poolShareBps = BigInt(pool.poolShareBps || 9650);
         const poolMicro = (totalMicro * poolShareBps) / 10_000n;
         const feeMicro = totalMicro - poolMicro;
