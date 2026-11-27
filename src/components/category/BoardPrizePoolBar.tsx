@@ -92,13 +92,12 @@ function fmtMicroUsdc(microStr: string | bigint): string {
   return `$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
 }
 
-/** Minimal menu-bar format: e.g. "15,000" or "24.25" or "0" */
+/** Minimal menu-bar format with cents: e.g. "15,000.00", "965.33", or "0.00" */
 function fmtMinimalPoolAmount(microStr: string | bigint): string {
   const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
   const whole = raw / 1_000_000n;
   const cents = (raw % 1_000_000n) / 10_000n;
   const wholeFormatted = whole.toLocaleString("en-US");
-  if (cents === 0n) return wholeFormatted;
   return `${wholeFormatted}.${cents.toString().padStart(2, "0")}`;
 }
 
