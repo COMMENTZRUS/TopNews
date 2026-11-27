@@ -661,6 +661,80 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         login();
         return;
       }
+
+      // If on-chain Solana Multi-Splitter vaults have accrued payouts for this user,
+      // prefer trustless self-claim directly from their category splitter_vault PDAs.
+      const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0] ?? null;
+      const solAddr = solWallet?.address || solWallet?.walletAddress || "";
+      if (solAddr && typeof window !== "undefined") {
+        const prepRes = await fetch(
+          `${getApiBase()}/pools/claim/splitter?wallet=${encodeURIComponent(solAddr)}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        ).catch(() => null);
+        if (prepRes?.ok) {
+          const prep = (await prepRes.json().catch(() => null)) as {
+            enabled?: boolean;
+            serializedTxBase64?: string | null;
+            claimablePools?: Array<{ categoryKey: string; splitterPda: string }>;
+          } | null;
+          if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
+            const { Connection, Transaction } = await import("@solana/web3.js");
+            const connection = new Connection(SOLANA_RPC, "confirmed");
+            const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
+            const tx = Transaction.from(raw);
+            const signTx = solanaSignTransactionFromWallet(solWallet);
+            const win = window as unknown as {
+              phantom?: {
+                solana?: {
+                  signAndSendTransaction: (t: unknown) => Promise<{ signature: string } | string>;
+                };
+              };
+            };
+            let sig: string;
+            if (signTx) {
+              const signed = await signTx(tx);
+              sig = await connection.sendRawTransaction(signed.serialize());
+            } else if (win.phantom?.solana) {
+              const sent = await win.phantom.solana.signAndSendTransaction(tx);
+              sig = typeof sent === "string" ? sent : sent.signature;
+            } else {
+              throw new Error(
+                "Connect Phantom or your Privy Solana wallet to claim directly from on-chain splitter vaults.",
+              );
+            }
+            await connection.confirmTransaction(sig, "confirmed");
+            const confRes = await fetch(`${getApiBase()}/pools/claim/splitter`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                txSignature: sig,
+                walletAddress: solAddr,
+                splitterPdas: prep.claimablePools.map((p) => p.splitterPda),
+              }),
+            });
+            const conf = (await confRes.json().catch(() => null)) as {
+              claimedMicroUsdc?: string;
+              message?: string | string[];
+            } | null;
+            if (!confRes.ok) {
+              const msg = Array.isArray(conf?.message) ? conf?.message[0] : conf?.message;
+              throw new Error(msg || "On-chain withdraw succeeded, confirmation failed.");
+            }
+            const claimedUsdc = Number(BigInt(conf?.claimedMicroUsdc || "0")) / 1_000_000;
+            setCollectMsg(
+              `Withdrew ${formatUsdc(claimedUsdc)} USDC directly from ${prep.claimablePools.length} on-chain Solana splitter ${
+                prep.claimablePools.length === 1 ? "vault" : "vaults"
+              }!`,
+            );
+            await loadWallets();
+            return;
+          }
+        }
+      }
+
       const res = await fetch(`${getApiBase()}/pools/collect`, {
         method: "POST",
         headers: {

@@ -31,6 +31,10 @@ interface PoolSnapshot {
   totalProtocolFeeMicroUsdc: string;
   totalDistributedMicroUsdc: string;
   minActivationMicroUsdc: string;
+  solanaSplitterProgramId?: string | null;
+  solanaSplitterPda?: string | null;
+  solanaVaultAta?: string | null;
+  solanaSplitterVaultAta?: string | null;
   solanaReserveAddress: string | null;
   solanaRevenueAddress: string | null;
   solanaUsdcMint: string;
@@ -555,6 +559,25 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                   <div style={{ fontSize: "10px", color: "#666", marginTop: "3px" }}>
                     <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) split equally across{" "}
                     <strong>Top {topN}</strong> commenters · {poolPctLabel} pool / {feePctLabel} fee
+                    {pool?.solanaSplitterPda && (pool.solanaVaultAta || pool.solanaSplitterPda) ? (
+                      <>
+                        {" · "}
+                        <a
+                          href={`https://solscan.io/account/${encodeURIComponent(pool.solanaVaultAta || pool.solanaSplitterPda)}`}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          title={`Trustless Solana Multi-Splitter Reserve Vault for ${boardTitle}`}
+                          style={{
+                            color: "#0d7a4f",
+                            fontWeight: 700,
+                            textDecoration: "underline",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          🔒 On-Chain Vault ↗
+                        </a>
+                      </>
+                    ) : null}
                   </div>
                 </div>
                 <button

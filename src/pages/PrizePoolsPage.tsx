@@ -19,6 +19,8 @@ interface PoolRow {
   dailyPayoutMicroUsdc: string;
   totalDonatedMicroUsdc: string;
   totalDistributedMicroUsdc: string;
+  solanaSplitterPda?: string | null;
+  solanaVaultAta?: string | null;
 }
 
 interface PoolsListPayload {
@@ -176,7 +178,7 @@ export default function PrizePoolsPage() {
                         <tr style={{ textAlign: "left", background: "#eef3f3", borderBottom: "1px solid #ccc" }}>
                           <th>Board</th>
                           <th>Hub</th>
-                          <th style={{ textAlign: "right" }}>Prize Pool (97%)</th>
+                          <th style={{ textAlign: "right" }}>Prize Pool (96.5%)</th>
                           <th style={{ textAlign: "right" }}>1% Daily</th>
                           <th style={{ textAlign: "right" }}>SOL / ETH</th>
                           <th style={{ textAlign: "right" }}>Action</th>
@@ -202,6 +204,25 @@ export default function PrizePoolsPage() {
                                 />
                                 {p.label}
                               </Link>
+                              {p.solanaSplitterPda && (p.solanaVaultAta || p.solanaSplitterPda) ? (
+                                <>
+                                  {" "}
+                                  <a
+                                    href={`https://solscan.io/account/${encodeURIComponent(p.solanaVaultAta || p.solanaSplitterPda)}`}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                    title={`On-chain Solana Reserve Vault for ${p.label}`}
+                                    style={{
+                                      fontSize: "9px",
+                                      color: "#0d7a4f",
+                                      fontWeight: 700,
+                                      textDecoration: "underline",
+                                    }}
+                                  >
+                                    🔒 Vault ↗
+                                  </a>
+                                </>
+                              ) : null}
                             </td>
                             <td style={{ color: "#666", textTransform: "capitalize" }}>{p.hub}</td>
                             <td style={{ textAlign: "right", fontWeight: 700, color: "#0d7a4f" }}>
