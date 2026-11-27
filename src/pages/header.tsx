@@ -69,8 +69,50 @@ function HeaderMain() {
       |{" "}
       {authenticated && user ? (
         <>
-          <Link style={{ color: "white" }} to="/notifications">
-            alerts{unreadAlerts > 0 ? `(${unreadAlerts})` : ""}
+          <Link
+            to="/notifications"
+            title={
+              unreadAlerts > 0
+                ? `${unreadAlerts} unread notification${unreadAlerts === 1 ? "" : "s"}`
+                : "Notifications"
+            }
+            aria-label={
+              unreadAlerts > 0
+                ? `Notifications (${unreadAlerts} unread)`
+                : "Notifications"
+            }
+            style={{
+              color: "white",
+              textDecoration: "none",
+              position: "relative",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              lineHeight: 1,
+              verticalAlign: "middle",
+              padding: "0 2px",
+            }}
+          >
+            <span aria-hidden="true" style={{ fontSize: "12px", lineHeight: 1 }}>
+              🔔
+            </span>
+            {unreadAlerts > 0 && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  top: "-2px",
+                  right: "-2px",
+                  width: "7px",
+                  height: "7px",
+                  borderRadius: "50%",
+                  backgroundColor: "#ff2d20",
+                  border: "1px solid #ffffff",
+                  boxSizing: "border-box",
+                  pointerEvents: "none",
+                }}
+              />
+            )}
           </Link>{" "}
           |{" "}
           <Link style={{ color: "white" }} to="/profile">
