@@ -112,8 +112,8 @@ export default function PrizePoolsPage() {
             <td style={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
               <div style={{ marginBottom: "12px", color: "#444", lineHeight: 1.5 }}>
                 Every one of TopNews&apos;s 27 discussion boards has its own dual-chain USDC Prize Pool (Solana &amp; Ethereum).{" "}
-                <strong>97%</strong> of every donation funds the board&apos;s prize pool reserve and{" "}
-                <strong>3%</strong> supports TopNews. Each pool distributes <strong>1% per day</strong> equally across the{" "}
+                <strong>96.5%</strong> of every donation funds the board&apos;s prize pool reserve and{" "}
+                <strong>3.5%</strong> supports TopNews. Each pool distributes <strong>1% per day</strong> equally across the{" "}
                 <strong>Top 30 commenters</strong> of the day (paid at 3:00 AM EST / Midnight PST).
               </div>
 

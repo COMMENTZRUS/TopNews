@@ -221,10 +221,10 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     }
     const poolCredited = json?.donation?.poolMicroUsdc
       ? fmtMicroUsdc(json.donation.poolMicroUsdc)
-      : "97%";
+      : "96.5%";
     const feeCredited = json?.donation?.protocolFeeMicroUsdc
       ? fmtMicroUsdc(json.donation.protocolFeeMicroUsdc)
-      : "3%";
+      : "3.5%";
     setDonateMsg(
       `Verified on-chain! Added ${poolCredited} USDC to the ${boardTitle} prize pool (${feeCredited} protocol fee).`,
     );
@@ -317,7 +317,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           ataProgramId,
         );
 
-        const poolShareBps = BigInt(pool.poolShareBps || 9700);
+        const poolShareBps = BigInt(pool.poolShareBps || 9650);
         const poolMicro = (totalMicro * poolShareBps) / 10_000n;
         const feeMicro = totalMicro - poolMicro;
 
@@ -465,7 +465,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     donateChain === "solana" ? pool?.solanaReserveAddress ?? null : pool?.ethReserveAddress ?? null;
 
   const parsedInputMicro = parseUsdcMicro(donateAmount);
-  const poolShareBps = BigInt(pool?.poolShareBps ?? 9700);
+  const poolShareBps = BigInt(pool?.poolShareBps ?? 9650);
+  const feePctLabel = `${((10_000 - Number(poolShareBps)) / 100).toFixed(1).replace(/\.0$/, "")}%`;
+  const poolPctLabel = `${(Number(poolShareBps) / 100).toFixed(1).replace(/\.0$/, "")}%`;
   const previewPoolMicro = parsedInputMicro ? (parsedInputMicro * poolShareBps) / 10_000n : null;
   const previewFeeMicro =
     parsedInputMicro && previewPoolMicro !== null ? parsedInputMicro - previewPoolMicro : null;
@@ -552,7 +554,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                   </div>
                   <div style={{ fontSize: "10px", color: "#666", marginTop: "3px" }}>
                     <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) split equally across{" "}
-                    <strong>Top {topN}</strong> commenters · 97% pool / 3% fee
+                    <strong>Top {topN}</strong> commenters · {poolPctLabel} pool / {feePctLabel} fee
                   </div>
                 </div>
                 <button
@@ -728,8 +730,8 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                         marginBottom: "10px",
                       }}
                     >
-                      <strong>97% ({fmtMicroUsdc(previewPoolMicro)})</strong> → {boardTitle} Prize Pool reserve ·{" "}
-                      <strong>3% ({fmtMicroUsdc(previewFeeMicro)})</strong> → TopNews protocol fee
+                      <strong>{poolPctLabel} ({fmtMicroUsdc(previewPoolMicro)})</strong> → {boardTitle} Prize Pool reserve ·{" "}
+                      <strong>{feePctLabel} ({fmtMicroUsdc(previewFeeMicro)})</strong> → TopNews protocol fee
                     </div>
                   )}
 

@@ -20,6 +20,15 @@ interface AdminOverview {
     totalPrizePoolDistributedUsdc?: number;
     uncollectedPrizeEarningsUsdc?: number;
   };
+  revenueLedger?: {
+    eventCount: number;
+    feeBps: number;
+    poolShareBps: number;
+    settledOnChainUsdc: number;
+    pendingSweepUsdc: number;
+    solanaRevenueUsdc: number;
+    ethereumRevenueUsdc: number;
+  };
   wallets?: {
     revenueSolanaAddress?: string | null;
     revenueEthereumAddress?: string | null;
@@ -223,7 +232,7 @@ export default function AdminPage() {
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
                       <div style={{ background: "#fff", border: "1px solid #a7dfc4", padding: "10px", borderRadius: "6px" }}>
-                        <div style={{ fontSize: "10px", color: "#0d7a4f" }}>Total Revenue (100% Rep + 3% Fees)</div>
+                        <div style={{ fontSize: "10px", color: "#0d7a4f" }}>Total Revenue (100% Rep + 3.5% Fees)</div>
                         <strong style={{ color: "#0d7a4f" }}>
                           ${(data.stats.totalRevenueUsdc ?? data.stats.totalReputationUsdc).toFixed(2)} USDC
                         </strong>
@@ -233,9 +242,22 @@ export default function AdminPage() {
                         <strong>${data.stats.totalReputationUsdc.toFixed(2)} USDC</strong>
                       </div>
                       <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
-                        <div style={{ fontSize: "10px", color: "#828282" }}>Prize Pool Fees (3% Revenue)</div>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Prize Pool Fees (3.5% Revenue)</div>
                         <strong>${(data.stats.prizePoolFeesUsdc ?? 0).toFixed(2)} USDC</strong>
                       </div>
+                      {data.revenueLedger && (
+                        <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                          <div style={{ fontSize: "10px", color: "#828282" }}>
+                            Ledger ({data.revenueLedger.eventCount} events)
+                          </div>
+                          <strong>
+                            ${data.revenueLedger.settledOnChainUsdc.toFixed(2)} settled
+                            {data.revenueLedger.pendingSweepUsdc > 0
+                              ? ` · $${data.revenueLedger.pendingSweepUsdc.toFixed(2)} pending`
+                              : ""}
+                          </strong>
+                        </div>
+                      )}
                       <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
                         <div style={{ fontSize: "10px", color: "#828282" }}>Users / OG69</div>
                         <strong>
@@ -288,7 +310,7 @@ export default function AdminPage() {
                     )}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
                       <div style={{ background: "#fff", border: "1px solid #b8c9ff", padding: "10px", borderRadius: "6px" }}>
-                        <div style={{ fontSize: "10px", color: "#053eff" }}>27-Board Prize Pools (97% Reserve)</div>
+                        <div style={{ fontSize: "10px", color: "#053eff" }}>27-Board Prize Pools (96.5% Reserve)</div>
                         <strong>${(data.stats.totalPrizePoolReserveUsdc ?? 0).toFixed(2)} USDC</strong>
                       </div>
                       <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
