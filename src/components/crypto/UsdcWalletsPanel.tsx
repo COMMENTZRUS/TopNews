@@ -50,6 +50,10 @@ interface WalletsMePayload {
   accruedPrizePoolMicroUsdc?: string;
   accruedPrizePoolUsdc?: number;
   accruedPrizePoolCount?: number;
+  reserveLiquidity?: {
+    solanaUsdc: number;
+    ethereumUsdc: number;
+  };
   tipDestination: WalletBucket;
   config: WalletConfig;
   ledger: LedgerEntry[];
@@ -58,6 +62,24 @@ interface WalletsMePayload {
 
 function formatUsdc(val: number): string {
   return `$${(Number.isFinite(val) ? val : 0).toFixed(2)}`;
+}
+
+function txExplorerHref(chain?: string | null, rawTxHash?: string | null): string | null {
+  const raw = (rawTxHash || "").trim();
+  if (!raw || raw.startsWith("stripe:")) return null;
+  if (raw.startsWith("sol:")) {
+    return `https://solscan.io/tx/${encodeURIComponent(raw.slice(4))}`;
+  }
+  if (raw.startsWith("eth:")) {
+    return `https://etherscan.io/tx/${encodeURIComponent(raw.slice(4))}`;
+  }
+  if (chain === "ethereum" || /^0x[a-fA-F0-9]{64}$/.test(raw)) {
+    return `https://etherscan.io/tx/${encodeURIComponent(raw)}`;
+  }
+  if (chain === "solana" || /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(raw)) {
+    return `https://solscan.io/tx/${encodeURIComponent(raw)}`;
+  }
+  return null;
 }
 
 const SOLANA_RPC =
@@ -1145,6 +1167,54 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             Available to withdraw: <strong>{formatUsdc(data.commentEarningsUsdc)} USDC</strong>.
             (Reputation Wallet and Tip Jar balances cannot be withdrawn.)
           </div>
+          {data.reserveLiquidity &&
+            (() => {
+              const chosenAvail =
+                withdrawChain === "solana"
+                  ? data.reserveLiquidity.solanaUsdc
+                  : data.reserveLiquidity.ethereumUsdc;
+              const altRail: UsdcChain = withdrawChain === "solana" ? "ethereum" : "solana";
+              const altAvail =
+                altRail === "solana"
+                  ? data.reserveLiquidity.solanaUsdc
+                  : data.reserveLiquidity.ethereumUsdc;
+              if (chosenAvail <= 0 && altAvail > 0) {
+                return (
+                  <div
+                    style={{
+                      marginBottom: "8px",
+                      padding: "6px 8px",
+                      backgroundColor: "#fff8e6",
+                      border: "1px solid #f0d58c",
+                      borderRadius: "4px",
+                      fontSize: "11px",
+                      color: "#6b4f00",
+                    }}
+                  >
+                    Liquid USDC reserves currently sit on{" "}
+                    <strong>{altRail === "solana" ? "Solana" : "Ethereum"}</strong> (
+                    {formatUsdc(altAvail)} available).{" "}
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawChain(altRail)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        color: "#053eff",
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      Switch to {altRail === "solana" ? "Solana USDC" : "Ethereum USDC"}
+                    </button>
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
           <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxWidth: "440px" }}>
             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
@@ -1241,26 +1311,99 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 fontSize: "11px",
               }}
             >
-              {data.ledger.map((row) => (
-                <div
-                  key={row.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                    padding: "4px 0",
-                    borderBottom: "1px solid #f0f0f0",
-                  }}
-                >
-                  <span>
-                    <strong>{row.wallet.replace("_", " ")}</strong> · {row.note || row.kind}
-                  </span>
-                  <span style={{ color: row.amountUsdc >= 0 ? "#0d7a4f" : "#b00", whiteSpace: "nowrap" }}>
-                    {row.amountUsdc >= 0 ? "+" : ""}
-                    {formatUsdc(row.amountUsdc)}
-                  </span>
+              {data.ledger.map((row) => {
+                const explorer = txExplorerHref(row.chain, row.txHash);
+                return (
+                  <div
+                    key={row.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "4px 0",
+                      borderBottom: "1px solid #f0f0f0",
+                    }}
+                  >
+                    <span>
+                      <strong>{row.wallet.replace("_", " ")}</strong> · {row.note || row.kind}
+                      {explorer ? (
+                        <>
+                          {" "}
+                          <a
+                            href={explorer}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            style={{ color: "#053eff", textDecoration: "underline", fontSize: "10px" }}
+                          >
+                            tx ↗
+                          </a>
+                        </>
+                      ) : null}
+                    </span>
+                    <span style={{ color: row.amountUsdc >= 0 ? "#0d7a4f" : "#b00", whiteSpace: "nowrap" }}>
+                      {row.amountUsdc >= 0 ? "+" : ""}
+                      {formatUsdc(row.amountUsdc)}
+                    </span>
+                  </div>
+                );
+              })}
+              {data.withdrawals.length > 0 && (
+                <div style={{ marginTop: "8px", paddingTop: "6px", borderTop: "1px solid #ddd" }}>
+                  <div style={{ fontWeight: 700, fontSize: "10px", color: "#555", marginBottom: "4px" }}>
+                    Withdrawal Requests
+                  </div>
+                  {data.withdrawals.map((w) => {
+                    const explorer = txExplorerHref(w.chain, w.payoutTxHash);
+                    return (
+                      <div
+                        key={w.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "8px",
+                          padding: "3px 0",
+                          borderBottom: "1px solid #f5f5f5",
+                          fontSize: "10px",
+                        }}
+                      >
+                        <span>
+                          <strong>{w.chain.toUpperCase()}</strong> → {w.destinationAddress.slice(0, 8)}…{" "}
+                          <span
+                            style={{
+                              color:
+                                w.status === "completed"
+                                  ? "#0d7a4f"
+                                  : w.status === "rejected"
+                                    ? "#c00"
+                                    : "#a66",
+                            }}
+                          >
+                            ({w.status})
+                          </span>
+                          {explorer ? (
+                            <>
+                              {" "}
+                              <a
+                                href={explorer}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                style={{ color: "#053eff", textDecoration: "underline" }}
+                              >
+                                tx ↗
+                              </a>
+                            </>
+                          ) : null}
+                        </span>
+                        <span style={{ whiteSpace: "nowrap", fontWeight: 600 }}>
+                          {formatUsdc(w.amountUsdc)}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+              )}
             </div>
           )}
         </div>
