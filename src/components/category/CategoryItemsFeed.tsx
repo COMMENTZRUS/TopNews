@@ -20,12 +20,9 @@ import { displayItemEmoji } from "../../lib/submitEmojis";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
-const PanoramaCreatorVideo = lazy(() => import("../PanoramaCreatorVideo"));
 /** Keep in sync with `PanoramaFilmReelAd` export. */
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 const INITIAL_VISIBLE_COUNT = 30;
-
-const PANORAMA_CREATOR_VIDEO_ID = String(import.meta.env.VITE_PANORAMA_CREATOR_VIDEO_ID || "").trim();
 
 export type { CategoryItemsListMode };
 
@@ -231,11 +228,6 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
   return (
     <div>
-      {mode === "main" && PANORAMA_CREATOR_VIDEO_ID && feedKey.toLowerCase() === "crypto" ? (
-        <Suspense fallback={null}>
-          <PanoramaCreatorVideo videoId={PANORAMA_CREATOR_VIDEO_ID} />
-        </Suspense>
-      ) : null}
       {loading && items.length === 0 ? (
         <div style={{ padding: "12px 16px", fontSize: "12px", color: "#666" }}>Loading stories...</div>
       ) : null}

@@ -1,11 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  emitPanoramaImpression,
-  fetchPanoramaDisplayAd,
-  resolvePanoramaAssetUrl,
-  type PanoramaDisplayDecision,
-} from "../lib/panoramaMarket";
 
 /** Optimized WebP ad-reel slots (~19–40 KB each vs 640–945 KB PNGs). */
 import adReelSword from "../assets/commentmemes/ad-reel/ad-sword.webp";
@@ -32,30 +26,6 @@ const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
   adReelReporter,
   adReelArmy,
 ];
-
-/** Deduplicate ad decision requests across multiple strips on the same page. */
-const decisionPromiseCache = new Map<string, Promise<PanoramaDisplayDecision | null>>();
-
-function getCachedDisplayAd(placementId: string, publisherId: string) {
-  const key = `${placementId}:${publisherId}`;
-  let pending = decisionPromiseCache.get(key);
-  if (!pending) {
-    pending = fetchPanoramaDisplayAd({ placementId, publisherId, adType: "static" });
-    decisionPromiseCache.set(key, pending);
-    window.setTimeout(() => decisionPromiseCache.delete(key), 60_000);
-  }
-  return pending;
-}
-
-function safeAdHref(raw: string | undefined): string {
-  if (!raw) return PSYOP_ANIME_HREF;
-  return /^https?:\/\//i.test(raw.trim()) ? raw.trim() : PSYOP_ANIME_HREF;
-}
-
-type PanoramaFilmReelAdProps = {
-  placementId?: string;
-  publisherId?: string;
-};
 
 function SideImageAd({
   href,
@@ -241,73 +211,20 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
  * Scroll positioning mutates `transform: translate3d(...)` directly on the portal DOM node
  * inside rAF so scrolling causes zero React re-renders.
  */
-export default function PanoramaFilmReelAd({
-  placementId = "catalog-topnews-network-display-300x250",
-  publisherId = "pub_topnews_network",
-}: PanoramaFilmReelAdProps) {
+export default function PanoramaFilmReelAd() {
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
   const rafId = useRef(0);
-  const impressionSentRef = useRef(false);
-  const [liveDecision, setLiveDecision] = useState<PanoramaDisplayDecision | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    void getCachedDisplayAd(placementId, publisherId).then((data) => {
-      if (!cancelled) setLiveDecision(data);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [placementId, publisherId]);
-
-  useEffect(() => {
-    impressionSentRef.current = false;
-  }, [liveDecision?.decisionId]);
-
-  useEffect(() => {
-    const el = sizerRef.current;
-    if (!el || !liveDecision?.campaignId || !liveDecision.creativeId || !liveDecision.decisionId) return;
-    if (impressionSentRef.current) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry?.isIntersecting || entry.intersectionRatio < 0.5) return;
-        if (impressionSentRef.current) return;
-        impressionSentRef.current = true;
-        void emitPanoramaImpression({
-          placementId,
-          publisherId,
-          campaignId: liveDecision.campaignId,
-          creativeId: liveDecision.creativeId,
-          decisionId: liveDecision.decisionId,
-          adType: (liveDecision.adType as "static" | "video" | "dynamic") || "static",
-          context: { viewabilityRatio: entry.intersectionRatio },
-        });
-        observer.disconnect();
-      },
-      { threshold: [0.5] },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [liveDecision, placementId, publisherId]);
-
-  const slots = useMemo<FilmSlot[]>(() => {
-    const fallbackSlots: FilmSlot[] = FILM_STRIP_IMAGE_URLS.map((src) => ({
-      href: PSYOP_ANIME_HREF,
-      src,
-      alt: "PsyopAnime sponsored creative",
-    }));
-    const liveUrl = liveDecision?.creative?.assetUrl
-      ? resolvePanoramaAssetUrl(liveDecision.creative.assetUrl)
-      : null;
-    if (!liveUrl) return fallbackSlots;
-    const liveHref = safeAdHref(liveDecision?.creative?.clickUrl);
-    const liveAlt = liveDecision?.creative?.title || "Sponsored Panorama display ad";
-    const liveSlot: FilmSlot = { href: liveHref, src: liveUrl, alt: liveAlt };
-    return [fallbackSlots[0], liveSlot, liveSlot, fallbackSlots[3]];
-  }, [liveDecision]);
+  const slots = useMemo<FilmSlot[]>(
+    () =>
+      FILM_STRIP_IMAGE_URLS.map((src) => ({
+        href: PSYOP_ANIME_HREF,
+        src,
+        alt: "PsyopAnime sponsored creative",
+      })),
+    [],
+  );
 
   const syncPosition = useCallback(() => {
     const sizer = sizerRef.current;
