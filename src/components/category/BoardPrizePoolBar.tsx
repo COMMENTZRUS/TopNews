@@ -4,7 +4,12 @@ import { Link } from "react-router-dom";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
-import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
+import {
+  confirmSolanaSignatureHttp,
+  connectInjectedSolanaProvider,
+  getInjectedSolanaProvider,
+  getSolanaRpcEndpoint,
+} from "../../lib/solanaRpc";
 import { Og69Badge } from "../Og69Badge";
 
 const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -184,39 +189,21 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     setConnectBusy(true);
     try {
       if (donateChain === "solana") {
-        const win = window as unknown as {
-          phantom?: {
-            solana?: {
-              connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
-              publicKey?: { toBase58(): string };
-            };
-          };
-          solflare?: {
-            connect: () => Promise<boolean | { publicKey?: { toBase58(): string } }>;
-            publicKey?: { toBase58(): string };
-          };
-          solana?: {
-            connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
-            publicKey?: { toBase58(): string };
-          };
-        };
-        const injected = win.phantom?.solana ?? win.solflare ?? win.solana;
-        if (injected) {
-          const connRes = await injected.connect();
-          const addr =
-            (typeof connRes === "object" && connRes !== null && "publicKey" in connRes
-              ? connRes.publicKey?.toBase58()
-              : undefined) ?? injected.publicKey?.toBase58();
+        const found = getInjectedSolanaProvider();
+        if (found) {
+          const addr = await connectInjectedSolanaProvider(found.provider, false);
           if (addr) {
             setInjectedSolAddress(addr);
-            setDonateMsg(`Connected Solana wallet ${shortAddr(addr)}.`);
+            setDonateMsg(`Connected ${found.label} (${shortAddr(addr)}).`);
             return;
           }
         }
         if (authenticated) {
           linkWallet("solana-only");
         } else {
-          setDonateErr("Install Phantom or Solflare (or sign in to connect a Solana wallet).");
+          setDonateErr(
+            "Phantom / Solflare browser extension was not detected in this browser window. Unlock Phantom and refresh, or use manual transfer below.",
+          );
         }
       } else {
         const ethProvider = (
@@ -350,48 +337,41 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
 
-        // Prefer directly connected Phantom/Solflare when user connected it in this modal,
-        // or fall back to injected Phantom/Solflare when Privy Solana signer isn't present.
-        const win = window as unknown as {
-          phantom?: {
-            solana?: {
-              connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
-              publicKey?: { toBase58(): string };
-              signAndSendTransaction: (
-                tx: import("@solana/web3.js").Transaction,
-              ) => Promise<{ signature: string } | string>;
-            };
-          };
-          solflare?: {
-            connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
-            publicKey?: { toBase58(): string };
-            signAndSendTransaction: (
-              tx: import("@solana/web3.js").Transaction,
-            ) => Promise<{ signature: string } | string>;
-          };
-          solana?: {
-            connect: () => Promise<{ publicKey?: { toBase58(): string } }>;
-            publicKey?: { toBase58(): string };
-            signAndSendTransaction: (
-              tx: import("@solana/web3.js").Transaction,
-            ) => Promise<{ signature: string } | string>;
-          };
-        };
-        const injected = win.phantom?.solana ?? win.solflare ?? win.solana;
+        // Always prefer the installed browser Phantom/Solflare extension directly unless the user
+        // specifically has only a Privy embedded wallet — this avoids Privy's external connector
+        // ever redirecting to the Chrome Web Store on stale Wallet Standard sessions.
+        const foundInjected = getInjectedSolanaProvider();
+        const injected = foundInjected?.provider ?? null;
 
-        let payerAddress = injectedSolAddress || fromAddress;
-        let useInjected = Boolean(injectedSolAddress && injected);
-        if (!useInjected && (!payerAddress || !signTx)) {
-          if (injected) {
-            const connRes = await injected.connect();
-            payerAddress = connRes?.publicKey?.toBase58() ?? injected.publicKey?.toBase58();
-            if (payerAddress) setInjectedSolAddress(payerAddress);
+        let payerAddress: string | undefined = undefined;
+        let useInjected = false;
+        if (injected && !solWallet?.isEmbedded) {
+          const connectedAddr =
+            injectedSolAddress ||
+            injected.publicKey?.toBase58() ||
+            (await connectInjectedSolanaProvider(injected, false)) ||
+            undefined;
+          if (connectedAddr) {
+            payerAddress = connectedAddr;
+            setInjectedSolAddress(connectedAddr);
             useInjected = true;
-          } else {
-            if (authenticated) linkWallet("solana-only");
-            throw new Error(
-              "Click Connect Wallet above to connect Phantom/Solflare, or send USDC-SOL manually below.",
-            );
+          }
+        }
+        if (!useInjected) {
+          payerAddress = fromAddress;
+          if (!payerAddress || !signTx) {
+            if (injected) {
+              const connectedAddr = (await connectInjectedSolanaProvider(injected, false)) || undefined;
+              if (connectedAddr) {
+                payerAddress = connectedAddr;
+                setInjectedSolAddress(connectedAddr);
+                useInjected = true;
+              }
+            } else {
+              throw new Error(
+                "Phantom / Solflare extension was not detected in this browser window. Unlock your extension and refresh, or use manual transfer below.",
+              );
+            }
           }
         }
         if (!payerAddress) throw new Error("Could not read Solana wallet address.");
@@ -470,8 +450,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         setDonateMsg("Approve the USDC prize pool donation in your Solana wallet...");
         let sig: string;
         if (useInjected && injected) {
-          const res = await injected.signAndSendTransaction(tx);
-          sig = typeof res === "string" ? res : res.signature;
+          if (injected.signTransaction) {
+            const signed = await injected.signTransaction(tx);
+            sig = await connection.sendRawTransaction(signed.serialize());
+          } else if (injected.signAndSendTransaction) {
+            const res = await injected.signAndSendTransaction(tx);
+            sig = typeof res === "string" ? res : res.signature;
+          } else {
+            throw new Error("Connected Solana wallet does not support transaction signing.");
+          }
         } else if (signTx) {
           const signed = await signTx(tx);
           sig = await connection.sendRawTransaction(signed.serialize());

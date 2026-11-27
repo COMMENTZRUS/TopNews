@@ -66,3 +66,69 @@ export async function confirmSolanaSignatureHttp(
     `Timed out waiting for Solana confirmation. Signature: ${signature} — you can paste it into "Verify Tx" below.`,
   );
 }
+
+export interface InjectedSolanaProvider {
+  isPhantom?: boolean;
+  isSolflare?: boolean;
+  isBackpack?: boolean;
+  isConnected?: boolean;
+  publicKey?: { toBase58(): string };
+  connect: (opts?: { onlyIfTrusted?: boolean }) => Promise<boolean | { publicKey?: { toBase58(): string } }>;
+  signTransaction?: (
+    tx: import("@solana/web3.js").Transaction,
+  ) => Promise<import("@solana/web3.js").Transaction>;
+  signAndSendTransaction?: (
+    tx: import("@solana/web3.js").Transaction,
+  ) => Promise<{ signature: string } | string>;
+}
+
+/**
+ * Finds an installed browser Solana wallet provider directly (Phantom, Solflare, Backpack, etc.)
+ * without routing through Privy's external connector modal (which redirects to the Chrome Web Store
+ * if its lazy Wallet Standard session missed the initial page load).
+ */
+export function getInjectedSolanaProvider(): {
+  provider: InjectedSolanaProvider;
+  label: string;
+} | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    phantom?: { solana?: InjectedSolanaProvider };
+    solflare?: InjectedSolanaProvider;
+    backpack?: { solana?: InjectedSolanaProvider } & InjectedSolanaProvider;
+    solana?: InjectedSolanaProvider & { providers?: InjectedSolanaProvider[] };
+  };
+
+  if (win.phantom?.solana) {
+    return { provider: win.phantom.solana, label: "Phantom" };
+  }
+  if (win.solana?.isPhantom) {
+    return { provider: win.solana, label: "Phantom" };
+  }
+  const multiPhantom = win.solana?.providers?.find((p) => p?.isPhantom);
+  if (multiPhantom) {
+    return { provider: multiPhantom, label: "Phantom" };
+  }
+  if (win.solflare) {
+    return { provider: win.solflare, label: "Solflare" };
+  }
+  if (win.backpack?.solana) {
+    return { provider: win.backpack.solana, label: "Backpack" };
+  }
+  if (win.solana) {
+    return { provider: win.solana, label: "Solana Wallet" };
+  }
+  return null;
+}
+
+export async function connectInjectedSolanaProvider(
+  provider: InjectedSolanaProvider,
+  onlyIfTrusted = false,
+): Promise<string | null> {
+  const res = await provider.connect(onlyIfTrusted ? { onlyIfTrusted: true } : undefined);
+  const fromRes =
+    typeof res === "object" && res !== null && "publicKey" in res
+      ? res.publicKey?.toBase58()
+      : undefined;
+  return fromRes ?? provider.publicKey?.toBase58() ?? null;
+}

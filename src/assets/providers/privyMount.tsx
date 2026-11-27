@@ -15,6 +15,7 @@ import {
   useWallets as usePrivySolanaWallets,
 } from "@privy-io/react-auth/solana";
 import type { AuthUserLike, PrivyBridgeSnapshot, WalletLike } from "./authBridge";
+import { connectInjectedSolanaProvider, getInjectedSolanaProvider } from "../../lib/solanaRpc";
 
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -63,7 +64,7 @@ const privyClientConfig: PrivyClientConfig = {
   loginMethods: ["email"],
   externalWallets: {
     solana: {
-      connectors: toSolanaWalletConnectors(),
+      connectors: toSolanaWalletConnectors({ shouldAutoConnect: true }),
     },
   },
   embeddedWallets: {
@@ -162,6 +163,17 @@ function PrivyStateSync({
         connectorType,
         isEmbedded,
         signTransaction: async (tx) => {
+          if (!isEmbedded) {
+            const found = getInjectedSolanaProvider();
+            if (found?.provider?.signTransaction) {
+              const addr =
+                found.provider.publicKey?.toBase58() ||
+                (await connectInjectedSolanaProvider(found.provider, false).catch(() => null));
+              if (addr && addr === sw.address) {
+                return found.provider.signTransaction(tx);
+              }
+            }
+          }
           const { Transaction } = await import("@solana/web3.js");
           const rawBytes = tx.serialize({
             requireAllSignatures: false,
@@ -222,6 +234,20 @@ function PrivyStateSync({
             walletClientType: clientType,
             connectorType: acc.connectorType,
             isEmbedded,
+            ...(acc.chainType === "solana" && !isEmbedded
+              ? {
+                  signTransaction: async (tx) => {
+                    const found = getInjectedSolanaProvider();
+                    if (!found?.provider?.signTransaction) {
+                      throw new Error(
+                        "Phantom / Solflare extension was not detected in this browser window. Unlock your extension and refresh.",
+                      );
+                    }
+                    await connectInjectedSolanaProvider(found.provider, false);
+                    return found.provider.signTransaction(tx);
+                  },
+                }
+              : {}),
           });
         }
       }
