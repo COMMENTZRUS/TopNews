@@ -83,7 +83,8 @@ function PrivyStateSync({
   onSync: (snapshot: PrivyBridgeSnapshot) => void;
   onLoginComplete: () => void;
 }) {
-  const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = usePrivyNative();
+  const { ready, authenticated, user, login, logout, linkWallet, unlinkWallet, getAccessToken } =
+    usePrivyNative();
   const { wallets: evmWallets } = usePrivyEvmWallets();
   const { wallets: solanaWallets } = usePrivySolanaWallets();
   const { createWallet: createSolanaWallet } = useCreateSolanaWallet();
@@ -102,14 +103,64 @@ function PrivyStateSync({
   useEffect(() => {
     const mergedWallets: WalletLike[] = [];
     const seenAddresses = new Set<string>();
+    const normalizeSeenKey = (addr: string, chain: string) =>
+      chain === "ethereum" ? addr.toLowerCase() : addr;
+
+    const linkedAccounts = (
+      user as {
+        linkedAccounts?: Array<{
+          type?: string;
+          chainType?: string;
+          address?: string;
+          walletClientType?: string;
+          connectorType?: string;
+        }>;
+      } | null
+    )?.linkedAccounts;
+
+    const linkedMetaByKey = new Map<
+      string,
+      { walletClientType?: string; connectorType?: string }
+    >();
+    if (Array.isArray(linkedAccounts)) {
+      for (const acc of linkedAccounts) {
+        if (acc?.type === "wallet" && acc.address && acc.chainType) {
+          linkedMetaByKey.set(normalizeSeenKey(acc.address, acc.chainType), {
+            walletClientType: acc.walletClientType,
+            connectorType: acc.connectorType,
+          });
+        }
+      }
+    }
 
     for (const sw of solanaWallets) {
-      if (!sw?.address || seenAddresses.has(sw.address)) continue;
-      seenAddresses.add(sw.address);
+      if (!sw?.address) continue;
+      const key = normalizeSeenKey(sw.address, "solana");
+      if (seenAddresses.has(key)) continue;
+      seenAddresses.add(key);
+      const meta = linkedMetaByKey.get(key);
+      const swMeta = sw as unknown as {
+        standardWallet?: { name?: string };
+        walletClientType?: string;
+        connectorType?: string;
+      };
+      const clientType =
+        meta?.walletClientType ||
+        swMeta.walletClientType ||
+        swMeta.standardWallet?.name ||
+        "solana";
+      const connectorType = meta?.connectorType || swMeta.connectorType;
+      const isEmbedded =
+        clientType === "privy" ||
+        clientType === "privy-v2" ||
+        connectorType === "embedded";
       mergedWallets.push({
         address: sw.address,
         walletAddress: sw.address,
         chainType: "solana",
+        walletClientType: clientType,
+        connectorType,
+        isEmbedded,
         signTransaction: async (tx) => {
           const { Transaction } = await import("@solana/web3.js");
           const rawBytes = tx.serialize({
@@ -126,36 +177,54 @@ function PrivyStateSync({
       });
     }
 
-    // Fallback: include any linked Solana or Ethereum wallet from Privy user.linkedAccounts
-    const linkedAccounts = (
-      user as { linkedAccounts?: Array<{ type?: string; chainType?: string; address?: string }> } | null
-    )?.linkedAccounts;
+    for (const ew of evmWallets) {
+      if (!ew?.address) continue;
+      const key = normalizeSeenKey(ew.address, "ethereum");
+      if (seenAddresses.has(key)) continue;
+      seenAddresses.add(key);
+      const meta = linkedMetaByKey.get(key);
+      const clientType = meta?.walletClientType || ew.walletClientType || "ethereum";
+      const connectorType = meta?.connectorType || ew.connectorType;
+      const isEmbedded =
+        clientType === "privy" ||
+        clientType === "privy-v2" ||
+        connectorType === "embedded";
+      mergedWallets.push({
+        address: ew.address,
+        walletAddress: ew.address,
+        chainType: "ethereum",
+        walletClientType: clientType,
+        connectorType,
+        isEmbedded,
+      });
+    }
+
+    // Include every linked Solana or Ethereum wallet persisted on Privy user.linkedAccounts
     if (Array.isArray(linkedAccounts)) {
       for (const acc of linkedAccounts) {
         if (
           acc?.type === "wallet" &&
           (acc.chainType === "solana" || acc.chainType === "ethereum") &&
-          acc.address &&
-          !seenAddresses.has(acc.address)
+          acc.address
         ) {
-          seenAddresses.add(acc.address);
+          const key = normalizeSeenKey(acc.address, acc.chainType);
+          if (seenAddresses.has(key)) continue;
+          seenAddresses.add(key);
+          const clientType = acc.walletClientType || acc.chainType;
+          const isEmbedded =
+            clientType === "privy" ||
+            clientType === "privy-v2" ||
+            acc.connectorType === "embedded";
           mergedWallets.push({
             address: acc.address,
             walletAddress: acc.address,
             chainType: acc.chainType,
+            walletClientType: clientType,
+            connectorType: acc.connectorType,
+            isEmbedded,
           });
         }
       }
-    }
-
-    for (const ew of evmWallets) {
-      if (!ew?.address || seenAddresses.has(ew.address)) continue;
-      seenAddresses.add(ew.address);
-      mergedWallets.push({
-        address: ew.address,
-        walletAddress: ew.address,
-        chainType: "ethereum",
-      });
     }
 
     const firstSolanaAddress =
@@ -168,8 +237,17 @@ function PrivyStateSync({
       wallets: mergedWallets,
       login,
       logout,
-      linkWallet: () => {
-        linkWallet({ walletChainType: "ethereum-and-solana" });
+      linkWallet: (chainType) => {
+        const resolved =
+          chainType === "ethereum-only" ||
+          chainType === "solana-only" ||
+          chainType === "ethereum-and-solana"
+            ? chainType
+            : "ethereum-and-solana";
+        linkWallet({ walletChainType: resolved });
+      },
+      unlinkWallet: async (address: string) => {
+        await unlinkWallet(address);
       },
       getAccessToken,
       ensureSolanaWallet: async () => {
@@ -219,6 +297,7 @@ function PrivyStateSync({
     login,
     logout,
     linkWallet,
+    unlinkWallet,
     getAccessToken,
     signEvmMessage,
     signSolanaMessage,

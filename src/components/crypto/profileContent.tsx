@@ -6,6 +6,7 @@ import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
+import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 
 interface User {
@@ -49,7 +50,7 @@ const sectionCardStyle: React.CSSProperties = {
 
 const IndexCurrentUser: React.FC = () => {
   const navigate = useNavigate();
-  const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const { ready, authenticated, login, linkWallet, getAccessToken } = usePrivy();
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { setPopupOpen } = usePopup();
 
@@ -394,6 +395,23 @@ const IndexCurrentUser: React.FC = () => {
           </div>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "11px" }}>
+          <button
+            type="button"
+            onClick={() => linkWallet("ethereum-and-solana")}
+            style={{
+              padding: "5px 10px",
+              backgroundColor: "#0d7a4f",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              cursor: "pointer",
+              fontWeight: 700,
+              fontSize: "11px",
+              fontFamily: "Verdana, Geneva, sans-serif",
+            }}
+          >
+            + Connect Wallet
+          </button>
           <Link
             to="/messages"
             style={{
@@ -450,7 +468,13 @@ const IndexCurrentUser: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Three USDC Wallets & Karma */}
+      {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
+      <ConnectedWalletsPanel
+        og69Verified={user.og69Verified}
+        onOg69Updated={() => void loadProfile()}
+      />
+
+      {/* 3. Three USDC Wallets & Karma */}
       <UsdcWalletsPanel karma={user.points ?? 0} />
 
       {/* 3. Direct Messages Dashboard & Inbox Rules */}

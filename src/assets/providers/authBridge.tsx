@@ -14,17 +14,32 @@ import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
 
+export type LinkWalletChainFilter = "ethereum-and-solana" | "ethereum-only" | "solana-only";
+
+export interface LinkedAccountLike {
+  type?: string;
+  chainType?: string;
+  address?: string;
+  walletClientType?: string;
+  connectorType?: string;
+  verifiedAt?: string | Date | number;
+  latestVerifiedAt?: string | Date | number;
+}
+
 export interface AuthUserLike {
   id: string;
   email?: { address?: string };
   wallet?: { address?: string };
-  linkedAccounts?: Array<{ type?: string; chainType?: string; address?: string }>;
+  linkedAccounts?: LinkedAccountLike[];
 }
 
 export interface WalletLike {
   address?: string;
   walletAddress?: string;
   chainType?: string;
+  walletClientType?: string;
+  connectorType?: string;
+  isEmbedded?: boolean;
   signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>;
 }
 
@@ -40,7 +55,8 @@ export interface PrivyBridgeSnapshot {
   wallets: WalletLike[];
   login: () => void;
   logout: () => Promise<void>;
-  linkWallet: () => void;
+  linkWallet: (chainType?: LinkWalletChainFilter | unknown) => void;
+  unlinkWallet: (address: string) => Promise<void>;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
   ensureSolanaWallet: () => Promise<string | null>;
@@ -53,7 +69,8 @@ interface AuthBridgeContextValue {
   wallets: WalletLike[];
   login: () => void;
   logout: () => Promise<void>;
-  linkWallet: () => void;
+  linkWallet: (chainType?: LinkWalletChainFilter | unknown) => void;
+  unlinkWallet: (address: string) => Promise<void>;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
   ensureSolanaWallet: () => Promise<string | null>;
@@ -168,7 +185,8 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const actionsRef = useRef<{
     login: () => void;
     logout: () => Promise<void>;
-    linkWallet: () => void;
+    linkWallet: (chainType?: LinkWalletChainFilter | unknown) => void;
+    unlinkWallet: (address: string) => Promise<void>;
     getAccessToken: () => Promise<string | null>;
     signMessage: SignMessageFn;
     ensureSolanaWallet: () => Promise<string | null>;
@@ -176,6 +194,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     login: () => {},
     logout: async () => {},
     linkWallet: () => {},
+    unlinkWallet: async () => {
+      throw new Error("Wallet unlink unavailable while loading auth");
+    },
     getAccessToken: async () => null,
     signMessage: async () => {
       throw new Error("Wallet not connected");
@@ -193,6 +214,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       login: snapshot.login,
       logout: snapshot.logout,
       linkWallet: snapshot.linkWallet,
+      unlinkWallet: snapshot.unlinkWallet,
       getAccessToken: snapshot.getAccessToken,
       signMessage: snapshot.signMessage,
       ensureSolanaWallet: snapshot.ensureSolanaWallet,
@@ -200,10 +222,22 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setReady(snapshot.ready);
     setAuthenticated(snapshot.authenticated);
     setUser((prev) => {
+      const prevAccounts = prev?.linkedAccounts ?? [];
+      const nextAccounts = snapshot.user?.linkedAccounts ?? [];
+      const sameAccounts =
+        prevAccounts.length === nextAccounts.length &&
+        prevAccounts.every(
+          (a, i) =>
+            a.type === nextAccounts[i]?.type &&
+            a.address === nextAccounts[i]?.address &&
+            a.chainType === nextAccounts[i]?.chainType &&
+            a.walletClientType === nextAccounts[i]?.walletClientType,
+        );
       if (
         prev?.id === snapshot.user?.id &&
         prev?.email?.address === snapshot.user?.email?.address &&
-        prev?.wallet?.address === snapshot.user?.wallet?.address
+        prev?.wallet?.address === snapshot.user?.wallet?.address &&
+        sameAccounts
       ) {
         return prev;
       }
@@ -212,7 +246,13 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setWallets((prev) => {
       if (
         prev.length === snapshot.wallets.length &&
-        prev.every((w, i) => w.address === snapshot.wallets[i]?.address)
+        prev.every(
+          (w, i) =>
+            w.address === snapshot.wallets[i]?.address &&
+            w.chainType === snapshot.wallets[i]?.chainType &&
+            w.walletClientType === snapshot.wallets[i]?.walletClientType &&
+            w.isEmbedded === snapshot.wallets[i]?.isEmbedded,
+        )
       ) {
         return prev;
       }
@@ -277,10 +317,23 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setWallets([]);
   }, [privyEnabled, ready]);
 
-  const linkWallet = useCallback(() => {
-    if (!privyAppId || !privyEnabled || !ready) return;
-    actionsRef.current.linkWallet();
-  }, [privyAppId, privyEnabled, ready]);
+  const linkWallet = useCallback(
+    (chainType?: LinkWalletChainFilter | unknown) => {
+      if (!privyAppId || !privyEnabled || !ready) return;
+      actionsRef.current.linkWallet(chainType);
+    },
+    [privyAppId, privyEnabled, ready],
+  );
+
+  const unlinkWallet = useCallback(
+    async (address: string) => {
+      if (!privyAppId || !privyEnabled || !ready) {
+        throw new Error("Authentication not ready yet.");
+      }
+      await actionsRef.current.unlinkWallet(address);
+    },
+    [privyAppId, privyEnabled, ready],
+  );
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
     if (!privyEnabled || !ready) return null;
@@ -445,6 +498,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       login,
       logout,
       linkWallet,
+      unlinkWallet,
       getAccessToken,
       signMessage,
       ensureSolanaWallet,
@@ -469,6 +523,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       login,
       logout,
       linkWallet,
+      unlinkWallet,
       getAccessToken,
       signMessage,
       ensureSolanaWallet,
@@ -513,8 +568,9 @@ function useAuthBridge(): AuthBridgeContextValue {
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `usePrivy()`. */
 export function usePrivy() {
-  const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = useAuthBridge();
-  return { ready, authenticated, user, login, logout, linkWallet, getAccessToken };
+  const { ready, authenticated, user, login, logout, linkWallet, unlinkWallet, getAccessToken } =
+    useAuthBridge();
+  return { ready, authenticated, user, login, logout, linkWallet, unlinkWallet, getAccessToken };
 }
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `useWallets()`. */

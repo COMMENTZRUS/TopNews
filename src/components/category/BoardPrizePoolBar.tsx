@@ -622,13 +622,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                     Top {topN} ({leaderboard.length})
                   </button>
                 </div>
-                <Link
-                  to="/pools"
-                  onClick={() => setModalOpen(false)}
-                  style={{ fontSize: "10px", color: "#555", textDecoration: "underline" }}
-                >
-                  all 27 pools →
-                </Link>
+                <div style={{ display: "inline-flex", gap: "10px", alignItems: "center" }}>
+                  <Link
+                    to={`/leaders?board=${encodeURIComponent(categoryKey)}`}
+                    onClick={() => setModalOpen(false)}
+                    style={{ fontSize: "10px", color: "#053eff", textDecoration: "underline", fontWeight: 600 }}
+                  >
+                    leaderboard →
+                  </Link>
+                  <Link
+                    to="/pools"
+                    onClick={() => setModalOpen(false)}
+                    style={{ fontSize: "10px", color: "#555", textDecoration: "underline" }}
+                  >
+                    all 27 pools
+                  </Link>
+                </div>
               </div>
 
               {/* Donate view */}

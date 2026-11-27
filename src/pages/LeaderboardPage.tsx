@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import HeaderMain from "./header";
+import { usePrivy } from "../assets/providers/authBridge";
 import { getApiBase } from "../lib/apiBase";
 import { Og69Badge } from "../components/Og69Badge";
 
@@ -19,12 +20,83 @@ interface LeaderboardPayload {
   byTipsEarned: LeaderRow[];
 }
 
-type LeaderTab = "reputation" | "karma" | "tips";
+interface BoardLeaderEntry {
+  rank: number;
+  username: string;
+  og69Verified: boolean;
+  reputationUsdc: number;
+  score: number;
+  postCount: number;
+  commentCount: number;
+  projectedDailyMicroUsdc: string;
+}
+
+interface BoardLeaderboardRow {
+  categoryKey: string;
+  label: string;
+  pathPrefix: string;
+  accent: string;
+  hub: "main" | "denizen" | "degen";
+  poolBalanceMicroUsdc: string;
+  dailyPayoutMicroUsdc: string;
+  topN: number;
+  contributorCount: number;
+  top3: BoardLeaderEntry[];
+  leaders: BoardLeaderEntry[];
+}
+
+interface AllBoardLeaderboardsPayload {
+  window: "all" | "today";
+  epochDate: string;
+  boardCount: number;
+  totalBoardsInNetwork: number;
+  boards: BoardLeaderboardRow[];
+}
+
+type LeaderTab = "boards" | "reputation" | "karma" | "tips";
+type HubFilter = "all" | "main" | "denizen" | "degen";
+
+function fmtMicroUsdc(microStr: string | bigint): string {
+  const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
+  const whole = raw / 1_000_000n;
+  const frac = raw % 1_000_000n;
+  const cents = frac / 10_000n;
+  if (whole === 0n && cents === 0n && frac > 0n) {
+    return `$0.${frac.toString().padStart(6, "0").replace(/0+$/, "")}`;
+  }
+  return `$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
+}
 
 export default function LeaderboardPage() {
-  const [data, setData] = useState<LeaderboardPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<LeaderTab>("reputation");
+  const { authenticated, getAccessToken } = usePrivy();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const boardParam = (searchParams.get("board") || "").trim();
+  const windowParam: "all" | "today" = searchParams.get("window") === "today" ? "today" : "all";
+  const tabParam = searchParams.get("tab");
+
+  const [tab, setTab] = useState<LeaderTab>(() => {
+    if (boardParam) return "boards";
+    if (tabParam === "reputation" || tabParam === "karma" || tabParam === "tips") return tabParam;
+    return "boards";
+  });
+  const [hubFilter, setHubFilter] = useState<HubFilter>("all");
+  const [selectedBoardKey, setSelectedBoardKey] = useState<string>(boardParam || "all");
+  const [boardWindow, setBoardWindow] = useState<"all" | "today">(windowParam);
+
+  const [globalData, setGlobalData] = useState<LeaderboardPayload | null>(null);
+  const [globalLoading, setGlobalLoading] = useState(true);
+
+  const [boardsData, setBoardsData] = useState<AllBoardLeaderboardsPayload | null>(null);
+  const [boardsLoading, setBoardsLoading] = useState(true);
+
+  // Sync URL query params into local state when navigating from board popups
+  useEffect(() => {
+    if (boardParam) {
+      setTab("boards");
+      setSelectedBoardKey(boardParam);
+    }
+  }, [boardParam]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,20 +107,74 @@ export default function LeaderboardPage() {
         });
         if (!res.ok) return;
         const json = (await res.json()) as LeaderboardPayload;
-        if (!controller.signal.aborted) setData(json);
+        if (!controller.signal.aborted) setGlobalData(json);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setGlobalLoading(false);
       }
     })();
     return () => controller.abort();
   }, []);
 
-  const rows =
+  useEffect(() => {
+    const controller = new AbortController();
+    setBoardsLoading(true);
+    void (async () => {
+      try {
+        const headers: Record<string, string> = {};
+        if (authenticated) {
+          const token = await getAccessToken().catch(() => null);
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch(
+          `${getApiBase()}/pools/leaderboards?window=${encodeURIComponent(boardWindow)}`,
+          { headers, signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as AllBoardLeaderboardsPayload;
+        if (!controller.signal.aborted) setBoardsData(json);
+      } finally {
+        if (!controller.signal.aborted) setBoardsLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [authenticated, getAccessToken, boardWindow]);
+
+  const allBoards = useMemo(() => boardsData?.boards ?? [], [boardsData]);
+
+  const filteredBoards = useMemo(
+    () => allBoards.filter((b) => hubFilter === "all" || b.hub === hubFilter),
+    [allBoards, hubFilter],
+  );
+
+  const selectedBoard = useMemo(() => {
+    if (selectedBoardKey === "all") return null;
+    return allBoards.find((b) => b.categoryKey === selectedBoardKey) ?? null;
+  }, [allBoards, selectedBoardKey]);
+
+  const selectBoard = (key: string) => {
+    setSelectedBoardKey(key);
+    const next = new URLSearchParams(searchParams);
+    if (key === "all") next.delete("board");
+    else next.set("board", key);
+    if (boardWindow === "today") next.set("window", "today");
+    else next.delete("window");
+    setSearchParams(next, { replace: true });
+  };
+
+  const selectWindow = (nextWin: "all" | "today") => {
+    setBoardWindow(nextWin);
+    const next = new URLSearchParams(searchParams);
+    if (nextWin === "today") next.set("window", "today");
+    else next.delete("window");
+    setSearchParams(next, { replace: true });
+  };
+
+  const globalRows =
     tab === "reputation"
-      ? data?.byReputation ?? []
+      ? globalData?.byReputation ?? []
       : tab === "karma"
-        ? data?.byKarma ?? []
-        : data?.byTipsEarned ?? [];
+        ? globalData?.byKarma ?? []
+        : globalData?.byTipsEarned ?? [];
 
   return (
     <center>
@@ -62,10 +188,14 @@ export default function LeaderboardPage() {
                     <td style={{ lineHeight: "12pt", height: "18px" }}>
                       <span className="pagetop" style={{ color: "white" }}>
                         <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
-                          <Link style={{ color: "white" }} to="/leaders">
+                          <Link style={{ color: "white" }} to="/leaders" onClick={() => selectBoard("all")}>
                             Leaders
                           </Link>
                         </b>{" "}
+                        <Link style={{ color: "white" }} to="/pools">
+                          prize pools
+                        </Link>
+                        {" | "}
                         <Link style={{ color: "white" }} to="/top">
                           top
                         </Link>
@@ -87,59 +217,454 @@ export default function LeaderboardPage() {
           </tr>
           <tr>
             <td style={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
-              <div style={{ display: "flex", gap: "12px", marginBottom: "12px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={() => setTab("reputation")}
-                  style={{
-                    fontWeight: tab === "reputation" ? 700 : 400,
-                    textDecoration: tab === "reputation" ? "underline" : "none",
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    fontSize: "12px",
-                    padding: 0,
-                  }}
-                >
-                  Top Reputation ($USDC)
-                </button>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => setTab("karma")}
-                  style={{
-                    fontWeight: tab === "karma" ? 700 : 400,
-                    textDecoration: tab === "karma" ? "underline" : "none",
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    fontSize: "12px",
-                    padding: 0,
-                  }}
-                >
-                  Top Karma
-                </button>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => setTab("tips")}
-                  style={{
-                    fontWeight: tab === "tips" ? 700 : 400,
-                    textDecoration: tab === "tips" ? "underline" : "none",
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    fontSize: "12px",
-                    padding: 0,
-                  }}
-                >
-                  Most Tipped ($USDC)
-                </button>
+              {/* Primary Leaderboard Tabs */}
+              <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap", alignItems: "center" }}>
+                {(
+                  [
+                    ["boards", `27 Board Leaderboards`],
+                    ["reputation", "Top Reputation ($USDC)"],
+                    ["karma", "Top Karma"],
+                    ["tips", "Most Tipped ($USDC)"],
+                  ] as const
+                ).map(([key, label], idx) => (
+                  <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
+                    {idx > 0 ? <span style={{ color: "#bbb" }}>|</span> : null}
+                    <button
+                      type="button"
+                      onClick={() => setTab(key)}
+                      style={{
+                        fontWeight: tab === key ? 700 : 400,
+                        textDecoration: tab === key ? "underline" : "none",
+                        color: tab === key ? "#053eff" : "#222",
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        fontSize: "12px",
+                        padding: 0,
+                        fontFamily: "Verdana, Geneva, sans-serif",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  </span>
+                ))}
               </div>
 
-              {loading ? (
+              {tab === "boards" ? (
+                <div>
+                  {/* Hub filter + Timeframe toggle */}
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      marginBottom: "10px",
+                      paddingBottom: "8px",
+                      borderBottom: "1px solid #e0e8e8",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                      {(
+                        [
+                          ["all", `All Boards (${boardsData?.boardCount ?? 26})`],
+                          ["main", "Main"],
+                          ["denizen", "Denizen"],
+                          ["degen", "Degen"],
+                        ] as const
+                      ).map(([hub, label]) => (
+                        <button
+                          key={hub}
+                          type="button"
+                          onClick={() => {
+                            setHubFilter(hub);
+                            if (
+                              selectedBoardKey !== "all" &&
+                              hub !== "all" &&
+                              selectedBoard?.hub !== hub
+                            ) {
+                              selectBoard("all");
+                            }
+                          }}
+                          style={{
+                            fontSize: "11px",
+                            padding: "4px 9px",
+                            cursor: "pointer",
+                            borderRadius: "3px",
+                            border: "1px solid #cfd8d8",
+                            backgroundColor: hubFilter === hub ? "#053eff" : "#fff",
+                            color: hubFilter === hub ? "#fff" : "#222",
+                            fontWeight: hubFilter === hub ? 700 : 400,
+                            fontFamily: "Verdana, Geneva, sans-serif",
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: "inline-flex", gap: "4px", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => selectWindow("all")}
+                        style={{
+                          fontSize: "11px",
+                          padding: "4px 9px",
+                          cursor: "pointer",
+                          borderRadius: "3px",
+                          border: "1px solid #cfd8d8",
+                          backgroundColor: boardWindow === "all" ? "#111" : "#fff",
+                          color: boardWindow === "all" ? "#fff" : "#222",
+                          fontWeight: boardWindow === "all" ? 700 : 400,
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      >
+                        All-Time
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectWindow("today")}
+                        style={{
+                          fontSize: "11px",
+                          padding: "4px 9px",
+                          cursor: "pointer",
+                          borderRadius: "3px",
+                          border: "1px solid #cfd8d8",
+                          backgroundColor: boardWindow === "today" ? "#0d7a4f" : "#fff",
+                          color: boardWindow === "today" ? "#fff" : "#222",
+                          fontWeight: boardWindow === "today" ? 700 : 400,
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      >
+                        Today (Top 30 Pool)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Interactive 27-Board Quick Selector Pills */}
+                  {!boardsLoading && filteredBoards.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "5px",
+                        marginBottom: "14px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => selectBoard("all")}
+                        style={{
+                          fontSize: "10px",
+                          padding: "3px 8px",
+                          borderRadius: "3px",
+                          cursor: "pointer",
+                          border: selectedBoardKey === "all" ? "1px solid #111" : "1px solid #d5dede",
+                          backgroundColor: selectedBoardKey === "all" ? "#111" : "#fff",
+                          color: selectedBoardKey === "all" ? "#fff" : "#333",
+                          fontWeight: selectedBoardKey === "all" ? 700 : 400,
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      >
+                        Overview (All)
+                      </button>
+                      {filteredBoards.map((b) => {
+                        const isSelected = selectedBoardKey === b.categoryKey;
+                        return (
+                          <button
+                            key={b.categoryKey}
+                            type="button"
+                            onClick={() => selectBoard(b.categoryKey)}
+                            style={{
+                              fontSize: "10px",
+                              padding: "3px 8px",
+                              borderRadius: "3px",
+                              cursor: "pointer",
+                              border: isSelected ? `1px solid ${b.accent}` : "1px solid #d5dede",
+                              backgroundColor: isSelected ? b.accent : "#fff",
+                              color: isSelected
+                                ? b.accent === "#d1d10a"
+                                  ? "#111"
+                                  : "#fff"
+                                : "#222",
+                              fontWeight: isSelected ? 700 : 400,
+                              fontFamily: "Verdana, Geneva, sans-serif",
+                            }}
+                          >
+                            {b.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {boardsLoading ? (
+                    <div style={{ color: "#828282", padding: "8px 0" }}>
+                      Loading 27 board leaderboards...
+                    </div>
+                  ) : selectedBoard ? (
+                    /* Single Board Top-30 View */
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "10px",
+                          padding: "10px 12px",
+                          backgroundColor: "#fff",
+                          border: "1px solid #d5dede",
+                          borderLeft: `4px solid ${selectedBoard.accent}`,
+                          borderRadius: "4px",
+                          marginBottom: "12px",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: "14px", fontWeight: 700, color: "#111" }}>
+                            {selectedBoard.label} Leaderboard{" "}
+                            <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>
+                              ({boardWindow === "today" ? `Today · ${boardsData?.epochDate}` : "All-Time"})
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "11px", color: "#555", marginTop: "3px" }}>
+                            Prize Pool:{" "}
+                            <strong style={{ color: "#0d7a4f" }}>
+                              {fmtMicroUsdc(selectedBoard.poolBalanceMicroUsdc)} USDC
+                            </strong>{" "}
+                            · 1%/day ({fmtMicroUsdc(selectedBoard.dailyPayoutMicroUsdc)}/day) → Top{" "}
+                            {selectedBoard.topN} · {selectedBoard.contributorCount} ranked
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "11px" }}>
+                          <Link
+                            to={selectedBoard.pathPrefix}
+                            style={{ color: "#053eff", textDecoration: "underline", fontWeight: 600 }}
+                          >
+                            Visit {selectedBoard.label} →
+                          </Link>
+                          <Link
+                            to={`${selectedBoard.pathPrefix}?donate=1`}
+                            style={{
+                              padding: "4px 9px",
+                              backgroundColor: "#0d7a4f",
+                              color: "#fff",
+                              borderRadius: "3px",
+                              textDecoration: "none",
+                              fontWeight: 700,
+                            }}
+                          >
+                            + Donate
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => selectBoard("all")}
+                            style={{
+                              fontSize: "11px",
+                              padding: "3px 8px",
+                              cursor: "pointer",
+                              backgroundColor: "#f5f5f5",
+                              border: "1px solid #ccc",
+                              borderRadius: "3px",
+                            }}
+                          >
+                            ← All Boards
+                          </button>
+                        </div>
+                      </div>
+
+                      {selectedBoard.leaders.length === 0 ? (
+                        <div style={{ color: "#777", padding: "12px 0" }}>
+                          No ranked contributors on <strong>{selectedBoard.label}</strong>{" "}
+                          {boardWindow === "today" ? "today yet" : "yet"}.{" "}
+                          <Link
+                            to={selectedBoard.pathPrefix}
+                            style={{ color: "#053eff", textDecoration: "underline" }}
+                          >
+                            Be the first to post or comment →
+                          </Link>
+                        </div>
+                      ) : (
+                        <div style={{ overflowX: "auto" }}>
+                          <table
+                            cellPadding={6}
+                            cellSpacing={0}
+                            style={{
+                              width: "100%",
+                              backgroundColor: "#fff",
+                              border: "1px solid #e0e8e8",
+                              borderCollapse: "collapse",
+                              fontSize: "11px",
+                            }}
+                          >
+                            <thead>
+                              <tr style={{ textAlign: "left", color: "#666", borderBottom: "1px solid #d5dede", backgroundColor: "#f8fbfb" }}>
+                                <th>#</th>
+                                <th>User</th>
+                                <th style={{ textAlign: "right" }}>Board Score</th>
+                                <th style={{ textAlign: "right" }}>Comments</th>
+                                <th style={{ textAlign: "right" }}>Posts</th>
+                                <th style={{ textAlign: "right" }}>Reputation</th>
+                                <th style={{ textAlign: "right" }}>Est. Daily Pool</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {selectedBoard.leaders.map((u) => (
+                                <tr key={u.username} style={{ borderTop: "1px solid #eef3f3" }}>
+                                  <td style={{ color: "#666", fontWeight: u.rank <= 3 ? 700 : 400 }}>
+                                    {u.rank}.
+                                  </td>
+                                  <td>
+                                    <Link
+                                      to={`/user/${encodeURIComponent(u.username)}`}
+                                      style={{
+                                        color: "#000",
+                                        textDecoration: "none",
+                                        fontWeight: u.rank <= 3 ? 700 : 500,
+                                      }}
+                                    >
+                                      {u.username}
+                                    </Link>
+                                    <Og69Badge verified={u.og69Verified} />
+                                  </td>
+                                  <td style={{ textAlign: "right", fontWeight: 700 }}>{u.score}</td>
+                                  <td style={{ textAlign: "right", color: "#555" }}>{u.commentCount}</td>
+                                  <td style={{ textAlign: "right", color: "#555" }}>{u.postCount}</td>
+                                  <td style={{ textAlign: "right", color: "#053eff" }}>
+                                    ${u.reputationUsdc.toFixed(2)}
+                                  </td>
+                                  <td style={{ textAlign: "right", color: "#0d7a4f", fontWeight: 600 }}>
+                                    {fmtMicroUsdc(u.projectedDailyMicroUsdc)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    /* All 27 Discussion Boards Overview Table */
+                    <div style={{ overflowX: "auto" }}>
+                      <table
+                        cellPadding={6}
+                        cellSpacing={0}
+                        style={{
+                          width: "100%",
+                          backgroundColor: "#fff",
+                          border: "1px solid #e0e8e8",
+                          borderCollapse: "collapse",
+                          fontSize: "11px",
+                        }}
+                      >
+                        <thead>
+                          <tr style={{ textAlign: "left", color: "#666", borderBottom: "1px solid #d5dede", backgroundColor: "#f8fbfb" }}>
+                            <th>Discussion Board</th>
+                            <th>Hub</th>
+                            <th style={{ textAlign: "right" }}>Prize Pool</th>
+                            <th>#1 Leader</th>
+                            <th>#2 – #3</th>
+                            <th style={{ textAlign: "right" }}>Ranked</th>
+                            <th style={{ textAlign: "right" }}>Board Top 30</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredBoards.map((b) => {
+                            const first = b.top3[0];
+                            const runners = b.top3.slice(1, 3);
+                            return (
+                              <tr key={b.categoryKey} style={{ borderTop: "1px solid #eef3f3" }}>
+                                <td style={{ whiteSpace: "nowrap" }}>
+                                  <span
+                                    style={{
+                                      display: "inline-block",
+                                      width: "8px",
+                                      height: "8px",
+                                      borderRadius: "2px",
+                                      backgroundColor: b.accent,
+                                      marginRight: "6px",
+                                      verticalAlign: "middle",
+                                    }}
+                                  />
+                                  <Link
+                                    to={b.pathPrefix}
+                                    style={{ color: "#111", fontWeight: 700, textDecoration: "none" }}
+                                  >
+                                    {b.label}
+                                  </Link>
+                                </td>
+                                <td style={{ color: "#777", textTransform: "capitalize" }}>{b.hub}</td>
+                                <td style={{ textAlign: "right", color: "#0d7a4f", fontWeight: 600, whiteSpace: "nowrap" }}>
+                                  {fmtMicroUsdc(b.poolBalanceMicroUsdc)}
+                                </td>
+                                <td>
+                                  {first ? (
+                                    <span>
+                                      <Link
+                                        to={`/user/${encodeURIComponent(first.username)}`}
+                                        style={{ color: "#000", fontWeight: 700, textDecoration: "none" }}
+                                      >
+                                        {first.username}
+                                      </Link>
+                                      <Og69Badge verified={first.og69Verified} />{" "}
+                                      <span style={{ color: "#828282", fontSize: "10px" }}>
+                                        ({first.score} pts)
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: "#aaa" }}>—</span>
+                                  )}
+                                </td>
+                                <td style={{ color: "#555" }}>
+                                  {runners.length > 0 ? (
+                                    runners.map((r, idx) => (
+                                      <span key={r.username}>
+                                        {idx > 0 ? ", " : ""}
+                                        <Link
+                                          to={`/user/${encodeURIComponent(r.username)}`}
+                                          style={{ color: "#333", textDecoration: "none" }}
+                                        >
+                                          {r.username}
+                                        </Link>
+                                      </span>
+                                    ))
+                                  ) : (
+                                    <span style={{ color: "#aaa" }}>—</span>
+                                  )}
+                                </td>
+                                <td style={{ textAlign: "right", color: "#555" }}>
+                                  {b.contributorCount}
+                                </td>
+                                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => selectBoard(b.categoryKey)}
+                                    style={{
+                                      fontSize: "10px",
+                                      padding: "3px 8px",
+                                      cursor: "pointer",
+                                      backgroundColor: "#f0f4f4",
+                                      border: "1px solid #cfd8d8",
+                                      borderRadius: "3px",
+                                      fontWeight: 600,
+                                      fontFamily: "Verdana, Geneva, sans-serif",
+                                    }}
+                                  >
+                                    Top 30 →
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ) : globalLoading ? (
                 <div style={{ color: "#828282" }}>Loading leaderboard...</div>
-              ) : rows.length === 0 ? (
+              ) : globalRows.length === 0 ? (
                 <div style={{ color: "#828282" }}>No ranked users yet.</div>
               ) : (
                 <table cellPadding={4} cellSpacing={0} style={{ width: "100%", maxWidth: "680px" }}>
@@ -153,7 +678,7 @@ export default function LeaderboardPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((u, idx) => (
+                    {globalRows.map((u, idx) => (
                       <tr key={u.username} style={{ borderTop: "1px solid #e8eded" }}>
                         <td style={{ color: "#828282" }}>{idx + 1}.</td>
                         <td>
