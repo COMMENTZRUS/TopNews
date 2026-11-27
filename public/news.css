@@ -326,6 +326,7 @@ and (max-width : 750px) {
   border: none;
   color: #ffffff;
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
   padding: 0 4px;
   margin: 0;

@@ -587,10 +587,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           type="button"
           className="tn-pool-trigger"
           onClick={openDonateModal}
+          style={{ fontWeight: 700 }}
           title={`${boardTitle} Prize Pool (${fmtMicroUsdc(totalMicro)} USDC · ${dailyPct}%/day → Top ${topN}). Click to donate.`}
-          aria-label={`${boardTitle} Prize Pool ${minimalDisplay} USDC. Click to donate.`}
+          aria-label={`${boardTitle} Prize Pool $${minimalDisplay} USDC. Click to donate.`}
         >
-          ( {minimalDisplay} ) +
+          ( ${minimalDisplay} ) +
         </button>
       </span>
 
@@ -648,7 +649,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                 <div>
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "#111" }}>
                     {boardTitle} Prize Pool{" "}
-                    <span style={{ color: "#0d7a4f" }}>( {minimalDisplay} USDC )</span>
+                    <span style={{ color: "#0d7a4f" }}>( ${minimalDisplay} USDC )</span>
                   </div>
                   <div style={{ fontSize: "10px", color: "#666", marginTop: "3px" }}>
                     <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) split equally across{" "}
