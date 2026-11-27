@@ -154,7 +154,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const amountInputRef = useRef<HTMLInputElement | null>(null);
 
   const [donateChain, setDonateChain] = useState<PayoutChain>("solana");
-  const [donateAmount, setDonateAmount] = useState("25");
+  const [donateAmount, setDonateAmount] = useState("1,000");
   const [manualTxHash, setManualTxHash] = useState("");
   const [donateBusy, setDonateBusy] = useState(false);
   const [connectBusy, setConnectBusy] = useState(false);
@@ -902,9 +902,10 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                             void handleWalletDonate();
                           }
                         }}
-                        placeholder="25"
+                        placeholder="1,000"
                         style={{
                           flex: 1,
+                          minWidth: 0,
                           padding: "6px 8px",
                           fontSize: "13px",
                           fontWeight: 700,
@@ -914,25 +915,30 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                           fontFamily: "Verdana, Geneva, sans-serif",
                         }}
                       />
-                      {["5", "25", "100", "500"].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setDonateAmount(preset)}
-                          style={{
-                            fontSize: "11px",
-                            padding: "5px 7px",
-                            cursor: "pointer",
-                            backgroundColor: donateAmount === preset ? "#e6f5ee" : "#fff",
-                            border: donateAmount === preset ? "1px solid #0d7a4f" : "1px solid #ccc",
-                            borderRadius: "3px",
-                            fontWeight: donateAmount === preset ? 700 : 400,
-                            fontFamily: "Verdana, Geneva, sans-serif",
-                          }}
-                        >
-                          ${preset}
-                        </button>
-                      ))}
+                      {["1,000", "25,000", "100,000"].map((preset) => {
+                        const active =
+                          donateAmount.replace(/[$,\s]/g, "") === preset.replace(/[$,\s]/g, "");
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDonateAmount(preset)}
+                            style={{
+                              fontSize: "11px",
+                              padding: "5px 7px",
+                              cursor: "pointer",
+                              whiteSpace: "nowrap",
+                              backgroundColor: active ? "#e6f5ee" : "#fff",
+                              border: active ? "1px solid #0d7a4f" : "1px solid #ccc",
+                              borderRadius: "3px",
+                              fontWeight: active ? 700 : 400,
+                              fontFamily: "Verdana, Geneva, sans-serif",
+                            }}
+                          >
+                            ${preset}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
