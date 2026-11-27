@@ -1,7 +1,7 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-/** Optimized WebP ad-reel slots (~19–40 KB each vs 640–945 KB PNGs). */
+/** Full-resolution high-quality WebP ad-reel slots (~78–174 KB each vs 642–945 KB PNGs) for crisp Retina/desktop text. */
 import adReelSword from "../assets/commentmemes/ad-reel/ad-sword.webp";
 import adReelBoat from "../assets/commentmemes/ad-reel/ad-boat.webp";
 import adReelArmy from "../assets/commentmemes/ad-reel/ad-army.webp";
