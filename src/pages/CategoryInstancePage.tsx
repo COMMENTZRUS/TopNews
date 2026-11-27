@@ -17,6 +17,7 @@ import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 const CategoryJobSubmitForm = lazy(() => import("../components/category/CategoryJobSubmitForm"));
 const CategoryJobsFeed = lazy(() => import("../components/category/CategoryJobsFeed"));
 const HubCategoryCommentItems = lazy(() => import("../components/hub/HubCategoryCommentItems"));
+const BoardPrizePoolBar = lazy(() => import("../components/category/BoardPrizePoolBar"));
 const SubmitEmojiRow = lazy(() =>
   import("../components/SubmitEmojiRow").then((m) => ({ default: m.SubmitEmojiRow })),
 );
@@ -551,6 +552,13 @@ export default function CategoryInstancePage() {
                 </table>
               </td>
             </tr>
+            <tr>
+              <td>
+                <Suspense fallback={null}>
+                  <BoardPrizePoolBar categoryKey={categoryKey} boardTitle={title} />
+                </Suspense>
+              </td>
+            </tr>
             <tr id="pagespace" style={{ height: "5px" }} />
             <tr>
               <td>{body}</td>
@@ -573,6 +581,10 @@ export default function CategoryInstancePage() {
                   {" | "}
                   <Link to="/leaders" style={{ color: "#828282" }}>
                     Leaders
+                  </Link>
+                  {" | "}
+                  <Link to="/pools" style={{ color: "#828282" }}>
+                    Prize Pools
                   </Link>
                   {" | "}
                   <Link to="/search" style={{ color: "#828282" }}>

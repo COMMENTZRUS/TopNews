@@ -11,6 +11,8 @@ type UsdcChain = "solana" | "ethereum";
 interface WalletConfig {
   solanaTreasury: string | null;
   ethereumTreasury: string | null;
+  revenueSolanaTreasury?: string | null;
+  revenueEthereumTreasury?: string | null;
   solanaUsdcMint: string;
   ethereumUsdcContract: string;
   cardEnabled: boolean;
@@ -45,6 +47,9 @@ interface WalletsMePayload {
   commentEarningsUsdc: number;
   reputationUsdc: number;
   tipJarUsdc: number;
+  accruedPrizePoolMicroUsdc?: string;
+  accruedPrizePoolUsdc?: number;
+  accruedPrizePoolCount?: number;
   tipDestination: WalletBucket;
   config: WalletConfig;
   ledger: LedgerEntry[];
@@ -130,8 +135,11 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [withdrawSuccess, setWithdrawSuccess] = useState<string | null>(null);
 
-  // Collapsible ledger
+  // Collapsible ledger & prize pool collection
   const [showHistory, setShowHistory] = useState(false);
+  const [collectBusy, setCollectBusy] = useState(false);
+  const [collectMsg, setCollectMsg] = useState<string | null>(null);
+  const [collectErr, setCollectErr] = useState<string | null>(null);
 
   const loadWallets = useCallback(async () => {
     if (!authenticated) {
@@ -279,7 +287,11 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     setFundBusy(true);
     try {
       if (fundChain === "solana") {
-        const treasury = data.config.solanaTreasury;
+        // Reputation purchases go 100% to TopNews Revenue Privy Server Wallet; Tip Jar goes to Reserve wallet.
+        const treasury =
+          fundingWallet === "reputation"
+            ? data.config.revenueSolanaTreasury || data.config.solanaTreasury
+            : data.config.solanaTreasury;
         if (!treasury) {
           throw new Error("Solana USDC treasury address is not configured yet.");
         }
@@ -363,7 +375,10 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         );
         await verifyCryptoDeposit(fundingWallet, "solana", sig);
       } else {
-        const treasury = data.config.ethereumTreasury;
+        const treasury =
+          fundingWallet === "reputation"
+            ? data.config.revenueEthereumTreasury || data.config.ethereumTreasury
+            : data.config.ethereumTreasury;
         if (!treasury) {
           throw new Error("Ethereum USDC treasury address is not configured yet.");
         }
@@ -594,8 +609,53 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     );
   }
 
+  const handleCollectPrizeRewards = async () => {
+    if (collectBusy) return;
+    setCollectBusy(true);
+    setCollectMsg(null);
+    setCollectErr(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const res = await fetch(`${getApiBase()}/pools/collect`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        collectedUsdc?: number;
+        message?: string | string[];
+      } | null;
+      if (!res.ok) {
+        const msg = Array.isArray(json?.message) ? json?.message[0] : json?.message;
+        throw new Error(msg || `Could not collect prize pool rewards (${res.status})`);
+      }
+      setCollectMsg(`Collected ${formatUsdc(json?.collectedUsdc ?? 0)} USDC into Comment Earnings!`);
+      await loadWallets();
+    } catch (err) {
+      setCollectErr(err instanceof Error ? err.message : "Collection failed.");
+    } finally {
+      setCollectBusy(false);
+    }
+  };
+
   const activeTreasury =
-    fundChain === "solana" ? data.config.solanaTreasury : data.config.ethereumTreasury;
+    fundChain === "solana"
+      ? fundingWallet === "reputation"
+        ? data.config.revenueSolanaTreasury || data.config.solanaTreasury
+        : data.config.solanaTreasury
+      : fundingWallet === "reputation"
+        ? data.config.revenueEthereumTreasury || data.config.ethereumTreasury
+        : data.config.ethereumTreasury;
+
+  const accruedPrizeMicro = BigInt(data.accruedPrizePoolMicroUsdc || "0");
+  const accruedPrizeUsdc = Number(accruedPrizeMicro) / 1_000_000;
 
   const karmaScore =
     typeof data.karma === "number"
@@ -646,10 +706,54 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>USDC</span>
             </div>
             <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
-              Earned from tips. Can be withdrawn to your USDC wallet.
+              Earned from tips &amp; daily board prize pools. Can be withdrawn to your USDC wallet.
             </div>
+            {accruedPrizeMicro > 0n && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "5px 7px",
+                  backgroundColor: "#e6f5ee",
+                  border: "1px solid #a7dfc4",
+                  borderRadius: "4px",
+                  fontSize: "10px",
+                  color: "#0d7a4f",
+                }}
+              >
+                <strong>+{formatUsdc(accruedPrizeUsdc)} USDC</strong> daily prize pool rewards ready!
+              </div>
+            )}
+            {collectMsg && (
+              <div style={{ marginTop: "4px", fontSize: "10px", color: "#0d7a4f", fontWeight: 600 }}>
+                {collectMsg}
+              </div>
+            )}
+            {collectErr && (
+              <div style={{ marginTop: "4px", fontSize: "10px", color: "#c00" }}>
+                {collectErr}
+              </div>
+            )}
           </div>
-          <div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {accruedPrizeMicro >= 10_000n && (
+              <button
+                type="button"
+                disabled={collectBusy}
+                onClick={() => void handleCollectPrizeRewards()}
+                style={{
+                  fontSize: "11px",
+                  padding: "4px 9px",
+                  cursor: collectBusy ? "wait" : "pointer",
+                  backgroundColor: "#0d7a4f",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "3px",
+                  fontWeight: 700,
+                }}
+              >
+                {collectBusy ? "Collecting..." : "Collect Rewards"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

@@ -13,6 +13,18 @@ interface AdminOverview {
     totalTipJarUsdc: number;
     totalCommentEarningsUsdc: number;
     pendingWithdrawals: number;
+    prizePoolFeesUsdc?: number;
+    totalRevenueUsdc?: number;
+    totalPrizePoolReserveUsdc?: number;
+    totalPrizePoolDonatedUsdc?: number;
+    totalPrizePoolDistributedUsdc?: number;
+    uncollectedPrizeEarningsUsdc?: number;
+  };
+  wallets?: {
+    revenueSolanaAddress?: string | null;
+    revenueEthereumAddress?: string | null;
+    reserveSolanaAddress?: string | null;
+    reserveEthereumAddress?: string | null;
   };
   withdrawals: Array<{
     id: string;
@@ -43,6 +55,36 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [txDrafts, setTxDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [distMsg, setDistMsg] = useState<string | null>(null);
+
+  const runDailyDistribution = async () => {
+    setBusyId("distribute");
+    setDistMsg(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const res = await fetch(`${getApiBase()}/admin/pools/distribute`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = (await res.json().catch(() => null)) as {
+        epochDate?: string;
+        processed?: number;
+        results?: Array<{ status: string }>;
+      } | null;
+      if (res.ok && json) {
+        const distributed = (json.results ?? []).filter((r) => r.status === "distributed").length;
+        setDistMsg(
+          `Epoch ${json.epochDate || "today"}: checked ${json.processed ?? 0} funded pools, distributed ${distributed}.`,
+        );
+        await load();
+      } else {
+        setDistMsg(`Distribution failed (${res.status})`);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!authenticated) {
@@ -174,32 +216,106 @@ export default function AdminPage() {
                 <div style={{ color: "#c00" }}>{error}</div>
               ) : data ? (
                 <>
-                  {/* Platform Totals */}
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "18px" }}>
-                    <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
-                      <div style={{ fontSize: "10px", color: "#828282" }}>Users / OG69</div>
-                      <strong>
-                        {data.stats.userCount} / {data.stats.og69Holders} OG69
-                      </strong>
+                  {/* TopNews Revenue vs. User & Prize Pool Reserves */}
+                  <div style={{ marginBottom: "14px" }}>
+                    <div style={{ fontWeight: 700, fontSize: "12px", color: "#0d7a4f", marginBottom: "6px" }}>
+                      TopNews Revenue (Privy Revenue Wallets)
                     </div>
-                    <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
-                      <div style={{ fontSize: "10px", color: "#828282" }}>Reputation Pool</div>
-                      <strong>${data.stats.totalReputationUsdc.toFixed(2)} USDC</strong>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
+                      <div style={{ background: "#fff", border: "1px solid #a7dfc4", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#0d7a4f" }}>Total Revenue (100% Rep + 3% Fees)</div>
+                        <strong style={{ color: "#0d7a4f" }}>
+                          ${(data.stats.totalRevenueUsdc ?? data.stats.totalReputationUsdc).toFixed(2)} USDC
+                        </strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Reputation Purchases (100% Revenue)</div>
+                        <strong>${data.stats.totalReputationUsdc.toFixed(2)} USDC</strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Prize Pool Fees (3% Revenue)</div>
+                        <strong>${(data.stats.prizePoolFeesUsdc ?? 0).toFixed(2)} USDC</strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Users / OG69</div>
+                        <strong>
+                          {data.stats.userCount} / {data.stats.og69Holders} OG69
+                        </strong>
+                      </div>
                     </div>
-                    <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
-                      <div style={{ fontSize: "10px", color: "#828282" }}>Tip Jar Pool</div>
-                      <strong>${data.stats.totalTipJarUsdc.toFixed(2)} USDC</strong>
+                    {data.wallets && (
+                      <div style={{ fontSize: "10px", color: "#555", marginBottom: "12px", wordBreak: "break-all" }}>
+                        <strong>Revenue Wallets:</strong> SOL <code>{data.wallets.revenueSolanaAddress || "unset"}</code> · ETH{" "}
+                        <code>{data.wallets.revenueEthereumAddress || "unset"}</code>
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: "12px", color: "#053eff" }}>
+                        User &amp; Prize Pool Reserves (Privy Reserve Wallets — Non-Revenue)
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyId === "distribute"}
+                        onClick={() => void runDailyDistribution()}
+                        style={{
+                          fontSize: "11px",
+                          padding: "4px 10px",
+                          cursor: busyId === "distribute" ? "wait" : "pointer",
+                          backgroundColor: "#053eff",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: "3px",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {busyId === "distribute" ? "Distributing..." : "Run Daily 1% Pool Distribution"}
+                      </button>
                     </div>
-                    <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
-                      <div style={{ fontSize: "10px", color: "#828282" }}>Comment Earnings</div>
-                      <strong>${data.stats.totalCommentEarningsUsdc.toFixed(2)} USDC</strong>
+                    {distMsg && (
+                      <div style={{ fontSize: "11px", color: "#0d7a4f", marginBottom: "6px", fontWeight: 600 }}>
+                        {distMsg}
+                      </div>
+                    )}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
+                      <div style={{ background: "#fff", border: "1px solid #b8c9ff", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#053eff" }}>27-Board Prize Pools (97% Reserve)</div>
+                        <strong>${(data.stats.totalPrizePoolReserveUsdc ?? 0).toFixed(2)} USDC</strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Uncollected Prize Payouts</div>
+                        <strong>${(data.stats.uncollectedPrizeEarningsUsdc ?? 0).toFixed(2)} USDC</strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Tip Jar Pool</div>
+                        <strong>${data.stats.totalTipJarUsdc.toFixed(2)} USDC</strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Comment Earnings (Withdrawable)</div>
+                        <strong>${data.stats.totalCommentEarningsUsdc.toFixed(2)} USDC</strong>
+                      </div>
+                      <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
+                        <div style={{ fontSize: "10px", color: "#828282" }}>Pending Withdrawals</div>
+                        <strong style={{ color: data.stats.pendingWithdrawals > 0 ? "#c00" : "#0d7a4f" }}>
+                          {data.stats.pendingWithdrawals}
+                        </strong>
+                      </div>
                     </div>
-                    <div style={{ background: "#fff", border: "1px solid #ddd", padding: "10px", borderRadius: "6px" }}>
-                      <div style={{ fontSize: "10px", color: "#828282" }}>Pending Withdrawals</div>
-                      <strong style={{ color: data.stats.pendingWithdrawals > 0 ? "#c00" : "#0d7a4f" }}>
-                        {data.stats.pendingWithdrawals}
-                      </strong>
-                    </div>
+                    {data.wallets && (
+                      <div style={{ fontSize: "10px", color: "#555", wordBreak: "break-all" }}>
+                        <strong>Reserve Wallets:</strong> SOL <code>{data.wallets.reserveSolanaAddress || "unset"}</code> · ETH{" "}
+                        <code>{data.wallets.reserveEthereumAddress || "unset"}</code>
+                      </div>
+                    )}
                   </div>
 
                   {/* Withdrawals Table */}
