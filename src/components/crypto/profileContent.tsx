@@ -467,7 +467,7 @@ const IndexCurrentUser: React.FC = () => {
               fontWeight: unreadAlerts > 0 ? 700 : 400,
             }}
           >
-            Alerts{unreadAlerts > 0 ? ` (${unreadAlerts})` : ""}
+            Notifications{unreadAlerts > 0 ? ` (${unreadAlerts})` : ""}
           </Link>
           <Link
             to={`/user/${encodeURIComponent(user.username)}`}
@@ -623,7 +623,7 @@ const IndexCurrentUser: React.FC = () => {
 
         <div style={{ borderTop: "1px solid #eee", paddingTop: "10px" }}>
           <div style={{ fontWeight: 700, marginBottom: "6px", fontSize: "12px" }}>
-            DM Inbox Policy &amp; Email Alerts
+            DM Inbox Policy &amp; Email Notifications
             {dmSavedMsg ? (
               <span style={{ marginLeft: "8px", color: "#0d7a4f", fontWeight: 400, fontSize: "11px" }}>
                 ({dmSavedMsg})
@@ -690,7 +690,7 @@ const IndexCurrentUser: React.FC = () => {
                 onClick={() => void saveDmSettings()}
                 style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
               >
-                Save DM &amp; Alert Settings
+                Save DM &amp; Notification Settings
               </button>
             </div>
           </div>

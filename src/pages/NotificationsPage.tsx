@@ -106,7 +106,7 @@ export default function NotificationsPage() {
               ) : (
                 <>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                    <strong>Recent Alerts</strong>
+                    <strong>Recent Notifications</strong>
                     {items.some((i) => !i.readAt) && (
                       <button
                         type="button"
