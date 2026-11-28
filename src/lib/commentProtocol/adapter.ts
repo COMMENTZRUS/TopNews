@@ -320,12 +320,18 @@ export async function postItemComment(input: {
   const target = itemThreadTargetUrl(prefix, id);
 
   // Enforce the 100-free-comment human verification gate ($1 USDC wallet deposit) before signing.
+  // Fail closed on network errors or non-OK responses so the gate cannot be bypassed.
   if (input.accessToken) {
-    const gateRes = await fetch(`${getApiBase()}/users/me/comment-gate`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${input.accessToken}` },
-    }).catch(() => null);
-    if (gateRes && gateRes.status === 403) {
+    let gateRes: Response;
+    try {
+      gateRes = await fetch(`${getApiBase()}/users/me/comment-gate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${input.accessToken}` },
+      });
+    } catch {
+      throw new Error("Unable to verify comment eligibility right now. Please try again.");
+    }
+    if (gateRes.status === 403) {
       const gateErr = (await gateRes.json().catch(() => null)) as {
         code?: string;
         message?: string;
@@ -344,6 +350,14 @@ export async function postItemComment(input: {
           },
         );
       }
+      throw new Error(gateErr?.message || "Comment posting is not permitted for this account.");
+    }
+    if (!gateRes.ok) {
+      const gateErr = (await gateRes.json().catch(() => null)) as { message?: string } | null;
+      throw new Error(
+        gateErr?.message ||
+          `Unable to verify comment eligibility (${gateRes.status}). Please try again.`,
+      );
     }
   }
 

@@ -34,7 +34,6 @@ export function InlineReplyBox({
 
   const solanaWallet =
     wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
-    wallets[0] ??
     null;
 
   const handleSubmit = async () => {

@@ -3,7 +3,13 @@ import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
 import { getApiBase } from "../../lib/apiBase";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
-import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
+import {
+  CANONICAL_SOLANA_SPLITTER_PROGRAM_ID,
+  CANONICAL_SOLANA_USDC_MINT,
+  confirmSolanaSignatureHttp,
+  getSolanaRpcEndpoint,
+  verifyPreparedSplitterClaimTx,
+} from "../../lib/solanaRpc";
 
 type WalletBucket = "comment_earnings" | "reputation" | "tip_jar";
 type FundableWallet = "reputation" | "tip_jar";
@@ -14,6 +20,7 @@ interface WalletConfig {
   ethereumTreasury: string | null;
   revenueSolanaTreasury?: string | null;
   revenueEthereumTreasury?: string | null;
+  solanaSplitterProgramId?: string | null;
   solanaUsdcMint: string;
   ethereumUsdcContract: string;
   cardEnabled: boolean;
@@ -91,8 +98,14 @@ function txExplorerHref(chain?: string | null, rawTxHash?: string | null): strin
   return null;
 }
 
-const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+const APPROVED_CHECKOUT_HOSTS = new Set([
+  "checkout.stripe.com",
+  "buy.stripe.com",
+  "pay.coinbase.com",
+  "global.transak.com",
+  "buy.moonpay.com",
+]);
 
 function validateCheckoutRedirectUrl(
   rawUrl: string,
@@ -108,25 +121,32 @@ function validateCheckoutRedirectUrl(
   if (parsed.protocol !== "https:") {
     throw new Error("Checkout URL must use HTTPS.");
   }
-  const host = parsed.hostname.toLowerCase();
-  const isStripeHost = host === "checkout.stripe.com" || host.endsWith(".stripe.com");
-  let isAllowedOnramp = false;
-  if (mode === "onramp" && configuredOnrampUrl) {
-    try {
-      const allowedOnramp = new URL(configuredOnrampUrl);
-      if (
-        allowedOnramp.protocol === "https:" &&
-        parsed.origin === allowedOnramp.origin &&
-        parsed.pathname === allowedOnramp.pathname
-      ) {
-        isAllowedOnramp = true;
-      }
-    } catch {
-      isAllowedOnramp = false;
-    }
+  if (parsed.username || parsed.password) {
+    throw new Error("Checkout URL must not contain embedded credentials.");
   }
-  if (!isStripeHost && !isAllowedOnramp) {
+  const host = parsed.hostname.toLowerCase();
+  if (!APPROVED_CHECKOUT_HOSTS.has(host)) {
     throw new Error("Untrusted credit card checkout redirect host.");
+  }
+  if (mode === "onramp") {
+    if (!configuredOnrampUrl) {
+      throw new Error("Card onramp URL is not configured.");
+    }
+    let allowedOnramp: URL;
+    try {
+      allowedOnramp = new URL(configuredOnrampUrl);
+    } catch {
+      throw new Error("Invalid configured card onramp URL.");
+    }
+    if (
+      allowedOnramp.protocol !== "https:" ||
+      Boolean(allowedOnramp.username || allowedOnramp.password) ||
+      !APPROVED_CHECKOUT_HOSTS.has(allowedOnramp.hostname.toLowerCase()) ||
+      parsed.origin !== allowedOnramp.origin ||
+      parsed.pathname !== allowedOnramp.pathname
+    ) {
+      throw new Error("Untrusted credit card onramp redirect URL.");
+    }
   }
   return parsed.toString();
 }
@@ -325,7 +345,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         if (data.config.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
           throw new Error("Invalid Solana USDC mint configured on server.");
         }
-        const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0];
+        const solWallet = wallets.find((w) => w.chainType === "solana");
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
         if (!fromAddress || !signTx) {
@@ -658,7 +678,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
 
       // If on-chain Solana Multi-Splitter vaults have accrued payouts for this user,
       // prefer trustless self-claim directly from their category splitter_vault PDAs.
-      const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0] ?? null;
+      const solWallet = wallets.find((w) => w.chainType === "solana") ?? null;
       const solAddr = solWallet?.address || solWallet?.walletAddress || "";
       if (solAddr && typeof window !== "undefined") {
         const prepRes = await fetch(
@@ -668,18 +688,42 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         if (prepRes?.ok) {
           const prep = (await prepRes.json().catch(() => null)) as {
             enabled?: boolean;
+            programId?: string | null;
             serializedTxBase64?: string | null;
             claimablePools?: Array<{ categoryKey: string; splitterPda: string }>;
           } | null;
           if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
+            const configuredProgramId = data.config.solanaSplitterProgramId?.trim() || "";
+            const expectedSplitterProgramId =
+              configuredProgramId || CANONICAL_SOLANA_SPLITTER_PROGRAM_ID;
+            if (
+              expectedSplitterProgramId !== CANONICAL_SOLANA_SPLITTER_PROGRAM_ID &&
+              expectedSplitterProgramId !== configuredProgramId
+            ) {
+              throw new Error("Untrusted Solana splitter program ID.");
+            }
+            if (prep.programId && prep.programId.trim() !== expectedSplitterProgramId) {
+              throw new Error(
+                "Prepared splitter claim transaction returned an unexpected program ID.",
+              );
+            }
+
             const { Connection, Transaction } = await import("@solana/web3.js");
             const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
             const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
             const tx = Transaction.from(raw);
+            verifyPreparedSplitterClaimTx(
+              tx,
+              solAddr,
+              expectedSplitterProgramId,
+              prep.claimablePools.map((p) => p.splitterPda),
+            );
             const signTx = solanaSignTransactionFromWallet(solWallet);
             const win = window as unknown as {
               phantom?: {
                 solana?: {
+                  publicKey?: { toBase58(): string };
+                  connect?: () => Promise<boolean | { publicKey?: { toBase58(): string } }>;
                   signAndSendTransaction: (t: unknown) => Promise<{ signature: string } | string>;
                 };
               };
@@ -689,7 +733,23 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               const signed = await signTx(tx);
               sig = await connection.sendRawTransaction(signed.serialize());
             } else if (win.phantom?.solana) {
-              const sent = await win.phantom.solana.signAndSendTransaction(tx);
+              const phantom = win.phantom.solana;
+              let connectedAddr = phantom.publicKey?.toBase58() ?? null;
+              if (!connectedAddr && phantom.connect) {
+                const connRes = await phantom.connect();
+                connectedAddr =
+                  (typeof connRes === "object" && connRes !== null && "publicKey" in connRes
+                    ? connRes.publicKey?.toBase58()
+                    : undefined) ??
+                  phantom.publicKey?.toBase58() ??
+                  null;
+              }
+              if (!connectedAddr || connectedAddr !== solAddr) {
+                throw new Error(
+                  `Connected Phantom account (${connectedAddr ? `${connectedAddr.slice(0, 4)}…${connectedAddr.slice(-4)}` : "none"}) does not match expected Solana wallet (${solAddr.slice(0, 4)}…${solAddr.slice(-4)}). Switch accounts in Phantom and try again.`,
+                );
+              }
+              const sent = await phantom.signAndSendTransaction(tx);
               sig = typeof sent === "string" ? sent : sent.signature;
             } else {
               throw new Error(
