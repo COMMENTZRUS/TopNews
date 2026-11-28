@@ -238,14 +238,15 @@ function PrivyStateSync({
           const key = normalizeSeenKey(acc.address, acc.chainType);
           if (seenAddresses.has(key)) continue;
           seenAddresses.add(key);
+          const expectedAddr = acc.address;
           const clientType = acc.walletClientType || acc.chainType;
           const isEmbedded =
             clientType === "privy" ||
             clientType === "privy-v2" ||
             acc.connectorType === "embedded";
           mergedWallets.push({
-            address: acc.address,
-            walletAddress: acc.address,
+            address: expectedAddr,
+            walletAddress: expectedAddr,
             chainType: acc.chainType,
             walletClientType: clientType,
             connectorType: acc.connectorType,
@@ -259,7 +260,15 @@ function PrivyStateSync({
                         "Phantom / Solflare extension was not detected in this browser window. Unlock your extension and refresh.",
                       );
                     }
-                    await connectInjectedSolanaProvider(found.provider, false);
+                    const connectedAddr =
+                      (await connectInjectedSolanaProvider(found.provider, false)) ||
+                      found.provider.publicKey?.toBase58() ||
+                      null;
+                    if (!connectedAddr || connectedAddr !== expectedAddr) {
+                      throw new Error(
+                        `Connected ${found.label} account (${connectedAddr ? `${connectedAddr.slice(0, 4)}…${connectedAddr.slice(-4)}` : "none"}) does not match linked Solana wallet (${expectedAddr.slice(0, 4)}…${expectedAddr.slice(-4)}). Switch accounts in ${found.label} and try again.`,
+                      );
+                    }
                     return found.provider.signTransaction(tx);
                   },
                 }
@@ -308,13 +317,16 @@ function PrivyStateSync({
         const isEvmRequest = Boolean(requestedAddr && requestedAddr.startsWith("0x"));
 
         if (!isEvmRequest) {
-          const matchingSolana =
-            (requestedAddr
-              ? solanaWallets.find((w) => w.address === requestedAddr)
-              : undefined) ?? solanaWallets[0];
+          const matchingSolana = requestedAddr
+            ? solanaWallets.find((w) => w.address === requestedAddr)
+            : solanaWallets[0];
 
           if (!matchingSolana) {
-            throw new Error("Solana wallet not connected");
+            throw new Error(
+              requestedAddr
+                ? `Requested Solana wallet (${requestedAddr.slice(0, 4)}…${requestedAddr.slice(-4)}) is not connected.`
+                : "Solana wallet not connected",
+            );
           }
 
           const { signature } = await signSolanaMessage({

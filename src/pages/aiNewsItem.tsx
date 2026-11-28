@@ -31,7 +31,6 @@ const AINewsItem = () => {
 
   const solanaWallet =
     wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
-    wallets[0] ??
     null;
 
   const handleSubmitComment = async () => {

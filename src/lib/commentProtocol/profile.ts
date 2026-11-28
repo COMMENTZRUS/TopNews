@@ -1,14 +1,8 @@
 import type { PublicKey, Transaction } from "@solana/web3.js";
-import { getCommentProtocolApiBase } from "./constants";
+import { getCommentProtocolApiBase, getCommentProtocolProgramId } from "./constants";
 import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../solanaRpc";
 
-const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
 const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111";
-const DISALLOWED_TOKEN_PROGRAMS = new Set([
-  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
-]);
 
 const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
 const MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS = 5_000_000n;
@@ -35,16 +29,24 @@ function readU64LE(buf: Uint8Array, offset: number): bigint {
 }
 
 /**
- * Sanity-check server-prepared on-chain profile creation tx before signing:
- * ensure feePayer matches connected wallet, no SOL transfers or SPL token instructions
- * or excessive priority fees are smuggled into the tx, and that a program instruction
- * actually references the expected profile PDA.
+ * Strictly validate server-prepared on-chain profile creation tx before signing:
+ * - feePayer matches connected wallet
+ * - strict program allowlist (Comment Protocol program ID + ComputeBudget only)
+ * - at most 1 (and at least 1) non-ComputeBudget profile instruction
+ * - priority fees capped <= 0.01 SOL
+ * - profile instruction references both expectedProfilePda and wallet signer
  */
 function verifyPreparedProfileTransaction(
   tx: Transaction,
   wallet: string,
   expectedProfilePda: PublicKey,
+  allowedCommentProtocolProgramId: string | null,
 ): void {
+  if (!allowedCommentProtocolProgramId) {
+    throw new Error(
+      "Comment Protocol program ID is not configured; refusing to sign unverified profile transaction",
+    );
+  }
   if (!tx.feePayer || tx.feePayer.toBase58() !== wallet) {
     throw new Error("Profile tx fee payer missing or does not match connected wallet");
   }
@@ -54,16 +56,12 @@ function verifyPreparedProfileTransaction(
 
   let computeUnitLimit = 200_000n;
   let computeUnitPrice = 0n;
+  let profileInstructionCount = 0;
   let referencesPda = false;
+  let referencesWalletSigner = false;
 
   for (const ix of tx.instructions) {
     const pid = ix.programId.toBase58();
-    if (DISALLOWED_TOKEN_PROGRAMS.has(pid)) {
-      throw new Error("Token program instructions are not permitted in profile creation");
-    }
-    if (pid === SYSTEM_PROGRAM_ID) {
-      throw new Error("Direct SystemProgram instructions are not permitted in profile creation");
-    }
     if (pid === COMPUTE_BUDGET_PROGRAM_ID) {
       if (!ix.data || ix.data.length === 0) {
         throw new Error("Empty ComputeBudget instruction in profile creation");
@@ -97,8 +95,20 @@ function verifyPreparedProfileTransaction(
       continue;
     }
 
+    if (pid !== allowedCommentProtocolProgramId) {
+      throw new Error(`Disallowed program in profile creation transaction: ${pid}`);
+    }
+
+    profileInstructionCount += 1;
+    if (profileInstructionCount > 1) {
+      throw new Error("Profile creation tx must contain at most 1 Comment Protocol instruction");
+    }
+
     if (ix.keys.some((k) => k.pubkey.equals(expectedProfilePda))) {
       referencesPda = true;
+    }
+    if (ix.keys.some((k) => k.pubkey.toBase58() === wallet && k.isSigner)) {
+      referencesWalletSigner = true;
     }
   }
 
@@ -107,8 +117,10 @@ function verifyPreparedProfileTransaction(
     throw new Error("Total priority fee exceeds safe cap");
   }
 
-  if (!referencesPda) {
-    throw new Error("Profile creation tx does not reference expected profile PDA");
+  if (profileInstructionCount !== 1 || !referencesPda || !referencesWalletSigner) {
+    throw new Error(
+      "Profile creation tx must include 1 allowlisted instruction referencing the expected profile PDA and signer wallet",
+    );
   }
 }
 
@@ -134,6 +146,11 @@ export async function ensureOnChainProfile(input: {
   signTransaction: (tx: Transaction) => Promise<Transaction>;
   accessToken?: string | null;
 }): Promise<void> {
+  const allowedProgramId = getCommentProtocolProgramId();
+  if (!allowedProgramId) {
+    return;
+  }
+
   const status = await fetchProfileStatus(input.wallet);
   if (status.onChainProfileExists) return;
 
@@ -165,7 +182,7 @@ export async function ensureOnChainProfile(input: {
     throw new Error("Non-canonical profile PDA encoding");
   }
   const tx = SolanaTransaction.from(Buffer.from(prepared.transaction, "base64"));
-  verifyPreparedProfileTransaction(tx, input.wallet, expectedPdaPk);
+  verifyPreparedProfileTransaction(tx, input.wallet, expectedPdaPk, allowedProgramId);
 
   const signed = await input.signTransaction(tx);
   const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");

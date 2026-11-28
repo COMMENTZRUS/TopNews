@@ -39,7 +39,7 @@ export default defineConfig(({ command }) => ({
         "",
     ),
   },
-  plugins: [react(), nodePolyfills()],
+  plugins: [react(), nodePolyfills({ include: ["buffer", "process"] })],
   base: "/",
   server: {
     proxy: apiTopNewsProxy,

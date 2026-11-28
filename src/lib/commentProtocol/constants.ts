@@ -87,18 +87,76 @@ export type LegacyComment = {
   isLegacy?: boolean;
 };
 
+const SOLANA_BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const DISALLOWED_COMMENT_PROTOCOL_PROGRAMS = new Set([
+  "11111111111111111111111111111111",
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "ComputeBudget111111111111111111111111111111",
+]);
+
+/**
+ * Returns the configured Comment Protocol Solana program ID, or null (fail-closed)
+ * if unset or invalid.
+ */
+export function getCommentProtocolProgramId(): string | null {
+  const raw = (import.meta.env.VITE_COMMENT_PROTOCOL_PROGRAM_ID as string | undefined)?.trim() || "";
+  if (!raw || !SOLANA_BASE58_RE.test(raw) || DISALLOWED_COMMENT_PROTOCOL_PROGRAMS.has(raw)) {
+    return null;
+  }
+  return raw;
+}
+
+const ALLOWED_COMMENT_PROTOCOL_HOSTS = new Set([
+  "commentprotocol.com",
+  "www.commentprotocol.com",
+]);
+
 export function getCommentProtocolApiBase(): string {
   const fromEnv = import.meta.env.VITE_COMMENT_PROTOCOL_API_URL;
-  const trimmed = typeof fromEnv === "string" ? fromEnv.trim().replace(/\/$/, "") : "";
+  const trimmed = typeof fromEnv === "string" ? fromEnv.trim().replace(/\/+$/, "") : "";
+
   if (typeof window !== "undefined") {
-    // Always route default commentprotocol.com calls through the same-origin proxy
-    // (/api/comment-protocol) so cross-origin CORS headers cannot block comment reads/writes.
-    if (!trimmed || /^https?:\/\/(www\.)?commentprotocol\.com$/i.test(trimmed)) {
+    // Allow only same-origin `/api/comment-protocol` proxy or official commentprotocol.com hosts
+    // so Privy Bearer tokens are never forwarded to an arbitrary third-party origin.
+    if (!trimmed || trimmed === "/api/comment-protocol") {
       return "/api/comment-protocol";
     }
-    return trimmed;
+    try {
+      const parsed = new URL(trimmed);
+      if (
+        parsed.protocol === "https:" &&
+        !parsed.username &&
+        !parsed.password &&
+        ALLOWED_COMMENT_PROTOCOL_HOSTS.has(parsed.hostname.toLowerCase()) &&
+        (parsed.pathname === "" || parsed.pathname === "/")
+      ) {
+        return "/api/comment-protocol";
+      }
+    } catch {
+      /* invalid URL — fall back to safe same-origin proxy */
+    }
+    return "/api/comment-protocol";
   }
-  return trimmed || "https://commentprotocol.com";
+
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (
+        parsed.protocol === "https:" &&
+        !parsed.username &&
+        !parsed.password &&
+        ALLOWED_COMMENT_PROTOCOL_HOSTS.has(parsed.hostname.toLowerCase()) &&
+        (parsed.pathname === "" || parsed.pathname === "/")
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      /* fall back to canonical HTTPS origin */
+    }
+  }
+  return "https://commentprotocol.com";
 }
 
 export class CommentProtocolClient {

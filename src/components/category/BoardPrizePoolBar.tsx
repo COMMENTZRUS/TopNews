@@ -124,7 +124,12 @@ function encodeErc20Transfer(toAddress: string, amountMicro: bigint): string {
   return `0xa9059cbb${addrHex}${amtHex}`;
 }
 
+const MAX_U64 = 0xffff_ffff_ffff_ffffn;
+
 function encodeSplTransferData(amountMicro: bigint): Uint8Array {
+  if (amountMicro <= 0n || amountMicro > MAX_U64) {
+    throw new Error("Invalid USDC transfer amount.");
+  }
   const buf = new Uint8Array(9);
   buf[0] = 3; // SPL Token Program opcode 3 = Transfer
   let rem = amountMicro;
@@ -135,13 +140,21 @@ function encodeSplTransferData(amountMicro: bigint): Uint8Array {
   return buf;
 }
 
+function getValidatedPoolShareBps(rawBps: unknown): bigint {
+  const bps = rawBps == null ? 9650 : Number(rawBps);
+  if (!Number.isInteger(bps) || bps < 0 || bps > 10_000) {
+    throw new Error("Invalid prize pool split configuration received from server.");
+  }
+  return BigInt(bps);
+}
+
 type Props = {
   categoryKey: string;
   boardTitle: string;
 };
 
 export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) => {
-  const { authenticated, getAccessToken, linkWallet } = usePrivy();
+  const { authenticated, login, getAccessToken, linkWallet } = usePrivy();
   const { wallets } = useWallets();
 
   const [data, setData] = useState<PoolDetailResponse | null>(null);
@@ -282,11 +295,23 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   }, [modalOpen, modalTab]);
 
   const verifyDonation = async (chain: PayoutChain, txHash: string) => {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (authenticated) {
-      const token = await getAccessToken().catch(() => null);
-      if (token) headers.Authorization = `Bearer ${token}`;
+    if (!authenticated) {
+      login();
+      throw new Error(
+        "Sign in with TopNews first so your wallet donation can be verified securely.",
+      );
     }
+    const token = await getAccessToken().catch(() => null);
+    if (!token) {
+      login();
+      throw new Error(
+        "Sign in with TopNews first so your wallet donation can be verified securely.",
+      );
+    }
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
     const res = await fetch(`${getApiBase()}/pools/donate`, {
       method: "POST",
       headers,
@@ -317,8 +342,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     if (!data || donateBusy) return;
     setDonateErr(null);
     setDonateMsg(null);
+    if (!authenticated) {
+      setDonateErr("Sign in with TopNews first so your wallet donation can be verified securely.");
+      login();
+      return;
+    }
     const totalMicro = parseUsdcMicro(donateAmount);
-    if (!totalMicro) {
+    if (!totalMicro || totalMicro > MAX_U64) {
       setDonateErr("Enter a valid USDC amount (minimum $0.01).");
       return;
     }
@@ -422,7 +452,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           }
         }
 
-        const poolShareBps = BigInt(pool.poolShareBps || 9650);
+        const poolShareBps = getValidatedPoolShareBps(pool.poolShareBps);
         const poolMicro = (totalMicro * poolShareBps) / 10_000n;
         const feeMicro = totalMicro - poolMicro;
 
@@ -534,10 +564,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           (await ethProvider.request({ method: "eth_chainId" })) ?? "",
         ).toLowerCase();
         if (chainId !== "0x1") {
-          await ethProvider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: "0x1" }],
-          });
+          try {
+            await ethProvider.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: "0x1" }],
+            });
+          } catch {
+            throw new Error(
+              "Please switch your Ethereum wallet to Ethereum Mainnet (chain 0x1) to donate USDC.",
+            );
+          }
+          const switchedChainId = String(
+            (await ethProvider.request({ method: "eth_chainId" })) ?? "",
+          ).toLowerCase();
+          if (switchedChainId !== "0x1") {
+            throw new Error("Ethereum Mainnet (chain 0x1) is required to donate USDC.");
+          }
         }
 
         setDonateMsg("Approve the USDC transfer in your Ethereum wallet...");
@@ -591,7 +633,12 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     donateChain === "solana" ? pool?.solanaReserveAddress ?? null : pool?.ethReserveAddress ?? null;
 
   const parsedInputMicro = parseUsdcMicro(donateAmount);
-  const poolShareBps = BigInt(pool?.poolShareBps ?? 9650);
+  const rawPoolShareBps = pool?.poolShareBps ?? 9650;
+  const safePoolShareBps =
+    Number.isInteger(rawPoolShareBps) && rawPoolShareBps >= 0 && rawPoolShareBps <= 10_000
+      ? rawPoolShareBps
+      : 9650;
+  const poolShareBps = BigInt(safePoolShareBps);
   const feePctLabel = `${((10_000 - Number(poolShareBps)) / 100).toFixed(1).replace(/\.0$/, "")}%`;
   const poolPctLabel = `${(Number(poolShareBps) / 100).toFixed(1).replace(/\.0$/, "")}%`;
   const previewPoolMicro = parsedInputMicro ? (parsedInputMicro * poolShareBps) / 10_000n : null;
