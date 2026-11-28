@@ -34,7 +34,7 @@ interface UserCommentRow {
 }
 
 const IndexSelectedUser: React.FC = () => {
-  const { authenticated, linkWallet } = usePrivy();
+  const { authenticated, logout, linkWallet } = usePrivy();
   const { username: viewerUsername } = useViewerSession();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -144,7 +144,25 @@ const IndexSelectedUser: React.FC = () => {
                     style={{ fontSize: "11px", color: "#053eff", textDecoration: "underline", marginLeft: "4px" }}
                   >
                     edit profile &amp; USDC wallets
-                  </Link>
+                  </Link>{" "}
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    style={{
+                      backgroundColor: "#fff",
+                      color: "#b00020",
+                      border: "1px solid #e0b4b4",
+                      borderRadius: "4px",
+                      padding: "3px 8px",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      marginLeft: "6px",
+                      fontFamily: "Verdana, Geneva, sans-serif",
+                    }}
+                  >
+                    Log Out
+                  </button>
                 </span>
               )}
             </td>

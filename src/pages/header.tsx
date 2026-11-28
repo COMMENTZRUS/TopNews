@@ -6,7 +6,7 @@ import { getApiBase } from "../lib/apiBase";
 import Popup from "./usernamePopup";
 
 function HeaderMain() {
-  const { logout, authenticated, user, getAccessToken } = usePrivy();
+  const { authenticated, user, getAccessToken } = usePrivy();
   const { username, usernameMissing, emailMissing, resolveUsername } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
   const [unreadAlerts, setUnreadAlerts] = useState(0);
@@ -16,15 +16,6 @@ function HeaderMain() {
       void resolveUsername();
     },
   });
-
-  const handleLogout = async () => {
-    try {
-      await logout();
-      setUnreadAlerts(0);
-    } catch (error) {
-      console.error("Error during logout:", error);
-    }
-  };
 
   useEffect(() => {
     if (authenticated && ((usernameMissing && !username) || emailMissing)) {
@@ -67,7 +58,7 @@ function HeaderMain() {
         TopNews
       </Link>{" "}
       |{" "}
-      {authenticated && user ? (
+      {authenticated ? (
         <>
           <Link
             to="/notifications"
@@ -116,17 +107,9 @@ function HeaderMain() {
           </Link>{" "}
           |{" "}
           <Link style={{ color: "white" }} to="/profile">
-            {username || user?.email?.address || user?.wallet?.address}
-          </Link>{" "}
-          |{" "}
+            {username || user?.email?.address || user?.wallet?.address || "profile"}
+          </Link>
         </>
-      ) : (
-        ""
-      )}
-      {authenticated ? (
-        <a style={{ color: "white", cursor: "pointer" }} onClick={handleLogout}>
-          logout
-        </a>
       ) : (
         <a style={{ color: "white", cursor: "pointer" }} onClick={login}>
           Connect

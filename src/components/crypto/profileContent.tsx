@@ -50,9 +50,23 @@ const sectionCardStyle: React.CSSProperties = {
 
 const IndexCurrentUser: React.FC = () => {
   const navigate = useNavigate();
-  const { ready, authenticated, login, linkWallet, getAccessToken } = usePrivy();
+  const { ready, authenticated, login, logout, linkWallet, getAccessToken } = usePrivy();
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { setPopupOpen } = usePopup();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate("/");
+    } catch (error) {
+      console.error("Error during logout:", error);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   const [user, setUser] = useState<User | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
@@ -340,8 +354,16 @@ const IndexCurrentUser: React.FC = () => {
     return (
       <div style={{ padding: "10px 0", fontSize: "12px" }}>
         <div style={{ color: "#c00", marginBottom: "8px" }}>{profileError}</div>
-        <button type="button" onClick={() => void loadProfile()} style={{ cursor: "pointer" }}>
+        <button type="button" onClick={() => void loadProfile()} style={{ marginRight: "8px", cursor: "pointer" }}>
           Retry
+        </button>
+        <button
+          type="button"
+          disabled={loggingOut}
+          onClick={() => void handleLogout()}
+          style={{ cursor: loggingOut ? "wait" : "pointer" }}
+        >
+          {loggingOut ? "Logging out..." : "Log Out"}
         </button>
       </div>
     );
@@ -362,8 +384,16 @@ const IndexCurrentUser: React.FC = () => {
         >
           Complete Account Setup
         </button>
-        <button type="button" onClick={() => void loadProfile()} style={{ cursor: "pointer" }}>
+        <button type="button" onClick={() => void loadProfile()} style={{ marginRight: "8px", cursor: "pointer" }}>
           Refresh
+        </button>
+        <button
+          type="button"
+          disabled={loggingOut}
+          onClick={() => void handleLogout()}
+          style={{ cursor: loggingOut ? "wait" : "pointer" }}
+        >
+          {loggingOut ? "Logging out..." : "Log Out"}
         </button>
       </div>
     );
@@ -465,6 +495,24 @@ const IndexCurrentUser: React.FC = () => {
           >
             Leaders
           </Link>
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+            style={{
+              padding: "5px 10px",
+              backgroundColor: "#fff",
+              color: "#b00020",
+              border: "1px solid #e0b4b4",
+              borderRadius: "4px",
+              cursor: loggingOut ? "wait" : "pointer",
+              fontWeight: 700,
+              fontSize: "11px",
+              fontFamily: "Verdana, Geneva, sans-serif",
+            }}
+          >
+            {loggingOut ? "Logging out..." : "Log Out"}
+          </button>
         </div>
       </div>
 
