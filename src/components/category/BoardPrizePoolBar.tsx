@@ -248,6 +248,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       }
       const res = await fetch(`${getApiBase()}/pools/${encodeURIComponent(categoryKey)}`, {
         headers,
+        cache: "no-store",
       });
       if (res.status === 401 || res.status === 403) {
         setForbidden(true);
@@ -264,6 +265,16 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
   useEffect(() => {
     void loadPool();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadPool();
+    };
+    const onFocus = () => void loadPool();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [loadPool]);
 
   useEffect(() => {

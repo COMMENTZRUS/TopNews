@@ -28,27 +28,44 @@ function HeaderMain() {
       setUnreadAlerts(0);
       return;
     }
-    const controller = new AbortController();
-    void (async () => {
+    let cancelled = false;
+    const fetchSummary = async () => {
       try {
         const token = await getAccessToken();
-        if (!token || controller.signal.aborted) return;
+        if (!token || cancelled) return;
         const res = await fetch(`${getApiBase()}/notifications/summary`, {
           headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
+          cache: "no-store",
         });
         if (!res.ok) return;
         const data = (await res.json()) as {
           unreadNotifications?: number;
         };
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setUnreadAlerts(Number(data?.unreadNotifications ?? 0));
         }
       } catch {
         /* ignore */
       }
-    })();
-    return () => controller.abort();
+    };
+
+    void fetchSummary();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void fetchSummary();
+    };
+    const onFocus = () => void fetchSummary();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void fetchSummary();
+    }, 60_000);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [authenticated, user?.id, getAccessToken]);
 
   return (
