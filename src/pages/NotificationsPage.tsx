@@ -16,6 +16,14 @@ interface NotificationRow {
   createdAt: string;
 }
 
+function formatNotificationKind(n: NotificationRow): string {
+  const k = (n.kind || "").toLowerCase();
+  if (k === "prize_pool" || /daily prize pool/i.test(n.title || "")) {
+    return "PRIZE POOL";
+  }
+  return k.replace(/_/g, " ").toUpperCase();
+}
+
 export default function NotificationsPage() {
   const { authenticated, login, getAccessToken } = usePrivy();
   const [items, setItems] = useState<NotificationRow[]>([]);
@@ -31,6 +39,7 @@ export default function NotificationsPage() {
       if (!token) return;
       const res = await fetch(`${getApiBase()}/notifications`, {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       if (res.ok) {
         const rows = (await res.json()) as NotificationRow[];
@@ -53,6 +62,26 @@ export default function NotificationsPage() {
       headers: { Authorization: `Bearer ${token}` },
     });
     setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || new Date().toISOString() })));
+  };
+
+  const dismissOne = async (id: string) => {
+    const token = await getAccessToken();
+    if (!token) return;
+    setItems((prev) => prev.filter((n) => n.id !== id));
+    await fetch(`${getApiBase()}/notifications/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+  };
+
+  const dismissAll = async () => {
+    const token = await getAccessToken();
+    if (!token) return;
+    setItems([]);
+    await fetch(`${getApiBase()}/notifications`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
   };
 
   return (
@@ -98,24 +127,35 @@ export default function NotificationsPage() {
             <td style={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
               {!authenticated ? (
                 <div>
-                  <p>Sign in to see your replies, USDC tips, bounties, and DM notifications.</p>
+                  <p>Sign in to see your replies, prize pool payouts, USDC tips, bounties, and DM notifications.</p>
                   <button type="button" onClick={login} style={{ cursor: "pointer" }}>
                     Sign In
                   </button>
                 </div>
               ) : (
                 <>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", gap: "8px", flexWrap: "wrap" }}>
                     <strong>Recent Notifications</strong>
-                    {items.some((i) => !i.readAt) && (
-                      <button
-                        type="button"
-                        onClick={() => void markAllRead()}
-                        style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
-                      >
-                        Mark all read
-                      </button>
-                    )}
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      {items.some((i) => !i.readAt) && (
+                        <button
+                          type="button"
+                          onClick={() => void markAllRead()}
+                          style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      {items.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void dismissAll()}
+                          style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
+                        >
+                          Dismiss all
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {loading ? (
                     <div style={{ color: "#828282" }}>Loading...</div>
@@ -133,7 +173,7 @@ export default function NotificationsPage() {
                           borderRadius: "4px",
                         }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
                           <div>
                             <span
                               style={{
@@ -143,7 +183,7 @@ export default function NotificationsPage() {
                                 marginRight: "6px",
                               }}
                             >
-                              [{n.kind}]
+                              [{formatNotificationKind(n)}]
                             </span>
                             {n.link && /^\/(?![/\\])/.test(n.link) ? (
                               <Link to={n.link} style={{ color: "#000", fontWeight: n.readAt ? 400 : 700 }}>
@@ -153,9 +193,29 @@ export default function NotificationsPage() {
                               <span style={{ fontWeight: n.readAt ? 400 : 700 }}>{n.title}</span>
                             )}
                           </div>
-                          <span style={{ fontSize: "10px", color: "#828282", whiteSpace: "nowrap" }}>
-                            {timeSince(n.createdAt)}
-                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+                            <span style={{ fontSize: "10px", color: "#828282", whiteSpace: "nowrap" }}>
+                              {timeSince(n.createdAt)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void dismissOne(n.id)}
+                              title="Dismiss notification"
+                              aria-label="Dismiss notification"
+                              style={{
+                                background: "none",
+                                border: "1px solid #d0d7de",
+                                borderRadius: "3px",
+                                color: "#666",
+                                fontSize: "11px",
+                                lineHeight: 1,
+                                padding: "2px 6px",
+                                cursor: "pointer",
+                              }}
+                            >
+                              ×
+                            </button>
+                          </div>
                         </div>
                         {n.body && (
                           <div style={{ fontSize: "11px", color: "#555", marginTop: "4px" }}>{n.body}</div>
