@@ -11,6 +11,8 @@ import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/walle
 
 type Props = {
   parentId: string | null;
+  parentAuthor?: string | null;
+  parentAuthorWallet?: string | null;
   itemId: string;
   pathPrefix: string;
   onSuccess: () => void;
@@ -19,6 +21,8 @@ type Props = {
 
 export function InlineReplyBox({
   parentId,
+  parentAuthor,
+  parentAuthorWallet,
   itemId,
   pathPrefix,
   onSuccess,
@@ -65,6 +69,8 @@ export function InlineReplyBox({
         pathPrefix,
         itemId,
         parentId,
+        parentAuthor,
+        parentAuthorWallet,
         walletAddress,
         accessToken: token,
         signMessage: async (message, address) => {

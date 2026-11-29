@@ -1,0 +1,239 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { usePrivy } from "../../assets/providers/authBridge";
+import { getApiBase } from "../../lib/apiBase";
+import { safeExternalHref } from "../../lib/safeUrl";
+
+interface StreakSummary {
+  currentStreak: number;
+  longestStreak: number;
+  activeToday: boolean;
+  activeDaysTotal: number;
+}
+
+interface PayoutHistoryRow {
+  id: string;
+  epochDate: string;
+  categoryKey: string;
+  boardLabel: string;
+  pathPrefix: string;
+  rank: number;
+  scoreWeight: number;
+  amountMicroUsdc: string;
+  amountUsdc: number;
+  status: string;
+  solanaTxSig: string | null;
+  ethTxHash: string | null;
+  solscanUrl: string | null;
+  createdAt: string;
+}
+
+interface PayoutHistoryResponse {
+  streak: StreakSummary;
+  totalEarnedMicroUsdc: string;
+  totalCollectedMicroUsdc: string;
+  totalAccruedMicroUsdc: string;
+  history: PayoutHistoryRow[];
+}
+
+function fmtUsdc(microStr: string): string {
+  try {
+    const raw = BigInt(microStr || "0");
+    const whole = raw / 1_000_000n;
+    const frac = raw % 1_000_000n;
+    const four = (frac / 100n).toString().padStart(4, "0").replace(/0+$/, "");
+    const dec = four.length < 2 ? four.padEnd(2, "0") : four;
+    return `$${whole.toLocaleString("en-US")}.${dec}`;
+  } catch {
+    return "$0.00";
+  }
+}
+
+export const EarningsHistoryPanel: React.FC<{
+  onStreakLoaded?: (streakDays: number) => void;
+}> = ({ onStreakLoaded }) => {
+  const { authenticated, getAccessToken } = usePrivy();
+  const [data, setData] = useState<PayoutHistoryResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadHistory = useCallback(async () => {
+    if (!authenticated) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const res = await fetch(`${getApiBase()}/pools/me/history`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as PayoutHistoryResponse;
+      setData(json);
+      if (onStreakLoaded) {
+        onStreakLoaded(Number(json?.streak?.currentStreak ?? 0));
+      }
+    } catch {
+      /* non-blocking */
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticated, getAccessToken, onStreakLoaded]);
+
+  useEffect(() => {
+    void loadHistory();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadHistory();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [loadHistory]);
+
+  if (!authenticated) return null;
+
+  const streak = data?.streak;
+  const rows = data?.history ?? [];
+
+  return (
+    <div
+      style={{
+        backgroundColor: "#ffffff",
+        border: "1px solid #d5e0e0",
+        borderRadius: "6px",
+        padding: "14px",
+        marginTop: "14px",
+        fontFamily: "Verdana, Geneva, sans-serif",
+        fontSize: "12px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "8px",
+          marginBottom: "10px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <strong style={{ fontSize: "13px", color: "#111" }}>Daily Prize Pool Earnings History</strong>
+          {streak ? (
+            <span
+              style={{
+                fontSize: "11px",
+                padding: "2px 8px",
+                borderRadius: "999px",
+                backgroundColor: streak.currentStreak > 0 ? "#fff3e6" : "#f0f4f4",
+                border: `1px solid ${streak.currentStreak > 0 ? "#f5c28b" : "#d5e0e0"}`,
+                color: streak.currentStreak > 0 ? "#b84300" : "#555",
+                fontWeight: 700,
+              }}
+            >
+              {streak.currentStreak > 0
+                ? `🔥 ${streak.currentStreak}d streak`
+                : "0d streak"}
+              {streak.longestStreak > streak.currentStreak
+                ? ` · Best ${streak.longestStreak}d`
+                : ""}
+            </span>
+          ) : null}
+        </div>
+        {data && BigInt(data.totalEarnedMicroUsdc || "0") > 0n ? (
+          <span style={{ fontSize: "11px", color: "#0d7a4f", fontWeight: 700 }}>
+            Total Earned: {fmtUsdc(data.totalEarnedMicroUsdc)} USDC
+          </span>
+        ) : null}
+      </div>
+
+      {loading && !data ? (
+        <div style={{ fontSize: "11px", color: "#828282" }}>Loading payout history...</div>
+      ) : rows.length === 0 ? (
+        <div style={{ fontSize: "11px", color: "#828282" }}>
+          No daily prize pool payouts yet. Post headlines or comment on any funded board to rank in the daily Top 30 splitter.
+        </div>
+      ) : (
+        <div style={{ overflowX: "auto" }}>
+          <table
+            cellPadding={0}
+            cellSpacing={0}
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: "11px",
+              minWidth: "460px",
+            }}
+          >
+            <thead>
+              <tr style={{ borderBottom: "1px solid #dfe7e7", color: "#666", textAlign: "left" }}>
+                <th style={{ padding: "6px 8px 6px 0", fontWeight: 700 }}>Day</th>
+                <th style={{ padding: "6px 8px", fontWeight: 700 }}>Board</th>
+                <th style={{ padding: "6px 8px", fontWeight: 700 }}>Rank</th>
+                <th style={{ padding: "6px 8px", fontWeight: 700 }}>Payout</th>
+                <th style={{ padding: "6px 8px", fontWeight: 700 }}>Status</th>
+                <th style={{ padding: "6px 0 6px 8px", fontWeight: 700, textAlign: "right" }}>On-Chain Tx</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const safeSolscan = safeExternalHref(r.solscanUrl ?? undefined);
+                const isCollected = r.status === "collected";
+                return (
+                  <tr key={r.id} style={{ borderBottom: "1px solid #f0f4f4" }}>
+                    <td style={{ padding: "7px 8px 7px 0", color: "#333", whiteSpace: "nowrap" }}>
+                      {r.epochDate}
+                    </td>
+                    <td style={{ padding: "7px 8px", whiteSpace: "nowrap" }}>
+                      <Link
+                        to={r.pathPrefix}
+                        style={{ color: "#053eff", fontWeight: 700, textDecoration: "none" }}
+                      >
+                        {r.boardLabel}
+                      </Link>
+                    </td>
+                    <td style={{ padding: "7px 8px", fontWeight: 700, color: "#111" }}>
+                      #{r.rank}
+                    </td>
+                    <td style={{ padding: "7px 8px", fontWeight: 700, color: "#0d7a4f", whiteSpace: "nowrap" }}>
+                      +{fmtUsdc(r.amountMicroUsdc)} USDC
+                    </td>
+                    <td style={{ padding: "7px 8px", whiteSpace: "nowrap" }}>
+                      <span
+                        style={{
+                          fontSize: "10px",
+                          padding: "2px 6px",
+                          borderRadius: "3px",
+                          fontWeight: 700,
+                          backgroundColor: isCollected ? "#eaf7f0" : "#fff7e6",
+                          color: isCollected ? "#0d7a4f" : "#a85d00",
+                          border: `1px solid ${isCollected ? "#bfe6d0" : "#f0d399"}`,
+                        }}
+                      >
+                        {isCollected ? "Collected" : "Ready to collect"}
+                      </span>
+                    </td>
+                    <td style={{ padding: "7px 0 7px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
+                      {safeSolscan ? (
+                        <a
+                          href={safeSolscan}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#053eff", textDecoration: "underline", fontSize: "10px" }}
+                        >
+                          Solscan ↗
+                        </a>
+                      ) : (
+                        <span style={{ color: "#999" }}>—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};

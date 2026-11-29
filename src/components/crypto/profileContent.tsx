@@ -6,8 +6,10 @@ import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
+import { StreakBadge } from "../StreakBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
+import { EarningsHistoryPanel } from "./EarningsHistoryPanel";
 
 interface User {
   id?: string;
@@ -69,6 +71,7 @@ const IndexCurrentUser: React.FC = () => {
   };
 
   const [user, setUser] = useState<User | null>(null);
+  const [streakDays, setStreakDays] = useState(0);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -417,6 +420,7 @@ const IndexCurrentUser: React.FC = () => {
           <div style={{ fontSize: "15px", fontWeight: 700, color: "#111" }}>
             {user.username}
             <Og69Badge verified={user.og69Verified} />
+            <StreakBadge days={streakDays} showSingleDay />
           </div>
           <div style={{ fontSize: "11px", color: "#666", marginTop: "4px" }}>
             Joined {new Date(user.createdAt).toLocaleDateString()} ·{" "}
@@ -524,6 +528,9 @@ const IndexCurrentUser: React.FC = () => {
 
       {/* 3. Three USDC Wallets & Karma */}
       <UsdcWalletsPanel karma={user.points ?? 0} />
+
+      {/* 3b. Daily Prize Pool Earnings History & Commenting Streak */}
+      <EarningsHistoryPanel onStreakLoaded={setStreakDays} />
 
       {/* 3. Direct Messages Dashboard & Inbox Rules */}
       <div style={sectionCardStyle}>

@@ -154,6 +154,7 @@ type AuthorBadgeInfo = {
   username?: string;
   reputationUsdc: number;
   og69Verified: boolean;
+  streakDays?: number;
 };
 
 async function fetchAuthorBadges(
@@ -196,6 +197,7 @@ function applyReputationAndSort(
     const resolvedAuthor = info?.username?.trim() || c.author;
     const rep = Number(info?.reputationUsdc ?? 0);
     const og69Verified = Boolean(info?.og69Verified);
+    const streakDays = Number(info?.streakDays ?? 0);
     const nextReplies = Array.isArray(c.replyNodes)
       ? applyReputationAndSort(c.replyNodes, badgeMap, sortByReputation)
       : c.replyNodes;
@@ -204,6 +206,7 @@ function applyReputationAndSort(
       author: resolvedAuthor,
       reputationUsdc: rep,
       og69Verified,
+      streakDays,
       ...(nextReplies ? { replyNodes: nextReplies } : {}),
     };
   });
@@ -346,6 +349,8 @@ export async function postItemComment(input: {
   pathPrefix?: string;
   itemId?: string;
   parentId?: string | null;
+  parentAuthor?: string | null;
+  parentAuthorWallet?: string | null;
   signMessage: (message: string, address: string) => Promise<string>;
   walletAddress: string;
   authorLabel?: string;
@@ -414,6 +419,39 @@ export async function postItemComment(input: {
     }).catch(() => {
       /* counter update is best-effort */
     });
+
+    const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signed.body);
+    if (input.parentId || input.parentAuthor || input.parentAuthorWallet || hasMention) {
+      void (async () => {
+        try {
+          let parentAuthor = input.parentAuthor ?? null;
+          let parentAuthorWallet = input.parentAuthorWallet ?? null;
+          if (input.parentId && !parentAuthor && !parentAuthorWallet) {
+            const parentNode = await client.fetchComment(input.parentId).catch(() => null);
+            if (parentNode) {
+              parentAuthor = parentNode.authorUsername ?? null;
+              parentAuthorWallet = parentNode.authorWallet ?? null;
+            }
+          }
+          await fetch(`${getApiBase()}/notifications/comment-activity`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${input.accessToken}`,
+            },
+            body: JSON.stringify({
+              body: signed.body,
+              itemId: id,
+              pathPrefix: prefix,
+              parentAuthor,
+              parentAuthorWallet,
+            }),
+          });
+        } catch {
+          /* notification dispatch is best-effort */
+        }
+      })();
+    }
   }
 
   if (input.signTransaction) {

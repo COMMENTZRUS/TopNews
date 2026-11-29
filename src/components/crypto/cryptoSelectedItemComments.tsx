@@ -19,6 +19,7 @@ import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
 import { ThreadIntelligenceBar } from "../commentProtocol/ThreadIntelligenceBar";
 import { WorldIdVerifyLink } from "../commentProtocol/WorldIdVerifyLink";
 import { Og69Badge } from "../Og69Badge";
+import { StreakBadge } from "../StreakBadge";
 import { timeSince } from "../../lib/safeUrl";
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 
@@ -232,7 +233,8 @@ const SelectedItemComments: React.FC<{
                   >
                     {comment.author}
                   </Link>
-                  <Og69Badge verified={comment.og69Verified} />{" "}
+                  <Og69Badge verified={comment.og69Verified} />
+                  <StreakBadge days={comment.streakDays} />{" "}
                   <span
                     className="age"
                     title={comment.createdAt}
@@ -359,6 +361,8 @@ const SelectedItemComments: React.FC<{
                       {replyingToId === comment._id ? (
                         <InlineReplyBox
                           parentId={comment.isLegacy ? null : comment._id}
+                          parentAuthor={comment.author}
+                          parentAuthorWallet={comment.authorWallet}
                           itemId={resolvedItemId}
                           pathPrefix={prefix}
                           onCancel={() => setReplyingToId(null)}

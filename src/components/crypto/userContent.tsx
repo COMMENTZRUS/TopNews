@@ -5,6 +5,7 @@ import { getApiBase } from "../../lib/apiBase";
 import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
+import { StreakBadge } from "../StreakBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 
 interface User {
@@ -37,6 +38,7 @@ const IndexSelectedUser: React.FC = () => {
   const { authenticated, logout, linkWallet } = usePrivy();
   const { username: viewerUsername } = useViewerSession();
   const [user, setUser] = useState<User | null>(null);
+  const [streakDays, setStreakDays] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showComments, setShowComments] = useState(false);
   const [userComments, setUserComments] = useState<UserCommentRow[]>([]);
@@ -51,6 +53,7 @@ const IndexSelectedUser: React.FC = () => {
     }
     setLoading(true);
     setUser(null);
+    setStreakDays(0);
     setShowComments(false);
     setUserComments([]);
     const controller = new AbortController();
@@ -63,7 +66,22 @@ const IndexSelectedUser: React.FC = () => {
         if (!response.ok) throw new Error(`Error: ${response.status}`);
         const text = await response.text();
         const data = text ? (JSON.parse(text) as User | null) : null;
-        if (!controller.signal.aborted) setUser(data);
+        if (!controller.signal.aborted) {
+          setUser(data);
+          if (data?.username) {
+            void fetch(
+              `${getApiBase()}/wallets/author-badges?usernames=${encodeURIComponent(data.username)}`,
+              { signal: controller.signal },
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .then((badges: Record<string, { streakDays?: number }> | null) => {
+                if (!controller.signal.aborted && badges) {
+                  setStreakDays(Number(badges[data.username]?.streakDays ?? 0));
+                }
+              })
+              .catch(() => undefined);
+          }
+        }
       } catch (error) {
         if ((error as { name?: string })?.name === "AbortError") return;
         console.error("Fetch error:", error);
@@ -120,6 +138,7 @@ const IndexSelectedUser: React.FC = () => {
             <td>
               {user.username}
               <Og69Badge verified={user.og69Verified} />
+              <StreakBadge days={streakDays} />
               {isOwnProfile && (
                 <span style={{ marginLeft: "10px" }}>
                   <button

@@ -14,6 +14,7 @@ import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { Og69Badge } from "../Og69Badge";
+import { StreakBadge } from "../StreakBadge";
 import {
   AwardBountyButton,
   WinningAnswerBadge,
@@ -37,6 +38,7 @@ interface Reply {
   onChainBatchId?: string | null;
   authorWallet?: string;
   og69Verified?: boolean;
+  streakDays?: number;
   isLegacy?: boolean;
 }
 
@@ -58,6 +60,7 @@ function toReply(c: LegacyComment): Reply {
     onChainBatchId: c.onChainBatchId,
     authorWallet: c.authorWallet,
     og69Verified: c.og69Verified,
+    streakDays: c.streakDays,
     isLegacy: c.isLegacy,
   };
 }
@@ -262,6 +265,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       {reply.author || ""}
                     </Link>
                     <Og69Badge verified={reply.og69Verified} />
+                    <StreakBadge days={reply.streakDays} />
                   </span>{" "}
                   <span
                     className="age"
@@ -355,6 +359,8 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       {replyingToId === reply._id ? (
                         <InlineReplyBox
                           parentId={reply.isLegacy ? null : reply._id}
+                          parentAuthor={reply.author}
+                          parentAuthorWallet={reply.authorWallet}
                           itemId={resolvedItemId}
                           pathPrefix={replyPrefix}
                           onCancel={() => setReplyingToId(null)}
