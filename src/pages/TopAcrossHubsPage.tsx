@@ -36,7 +36,7 @@ export default function TopAcrossHubsPage() {
     const controller = new AbortController();
     void (async () => {
       try {
-        const res = await fetch(`${getApiBase()}/items/top-today?limit=60`, {
+        const res = await fetch(`${getApiBase()}/items/top-today?limit=40`, {
           signal: controller.signal,
         });
         if (!res.ok) return;

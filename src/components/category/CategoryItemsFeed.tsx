@@ -22,7 +22,7 @@ import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 /** Keep in sync with `PanoramaFilmReelAd` export. */
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
-const INITIAL_VISIBLE_COUNT = 30;
+const INITIAL_VISIBLE_COUNT = 20;
 
 export type { CategoryItemsListMode };
 
