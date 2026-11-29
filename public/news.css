@@ -341,9 +341,9 @@ and (max-width : 750px) {
   outline: none;
 }
 
-/* Panorama film-reel ad strip (desktop: 4-across ~2.44:1 cinema frames locked strictly inside inner reel; mobile <=640px: 1-up carousel) */
+/* Panorama film-reel ad strip (desktop: 4-across ~2.25:1 cinema frames locked strictly inside inner reel; mobile <=640px: 1-up carousel) */
 :root {
-  --panorama-slot-h: clamp(72px, 9.8vw, 188px);
+  --panorama-slot-h: clamp(92px, 10.6vw, 188px);
   --panorama-strip-h: calc(var(--panorama-slot-h) + 22px);
 }
 
@@ -411,7 +411,7 @@ and (max-width : 750px) {
   height: 100%;
   object-fit: cover;
   object-position: center bottom;
-  image-rendering: -webkit-optimize-contrast;
+  image-rendering: auto;
 }
 
 /* Mobile responsiveness polish */
