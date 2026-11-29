@@ -17,6 +17,7 @@ interface Item {
   url?: string;
   category?: string;
   comments: string[] | number;
+  commentCount?: number;
   createdAt: string;
   points: number;
   replies?: string[];
@@ -28,7 +29,9 @@ interface Item {
   bountyAwardedTx?: string | null;
 }
 
-const CryptoSelectedItem: React.FC = () => {
+const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
+  liveCommentCount = null,
+}) => {
   const [item, setItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
   const { login, authenticated, getAccessToken } = usePrivy();
@@ -181,7 +184,11 @@ const CryptoSelectedItem: React.FC = () => {
   const isUpvoted = Boolean(rowId) && upvotedSubmissionIds.has(rowId);
   const safeUrl = safeExternalHref(item?.url);
   const domain = safeUrl ? stripToDomain(safeUrl) : "";
-  const commentDisplayCount = threadCommentCount(item ?? ({} as Item));
+  const apiCommentCount = threadCommentCount(item ?? ({} as Item));
+  const commentDisplayCount =
+    typeof liveCommentCount === "number" && Number.isFinite(liveCommentCount) && liveCommentCount >= 0
+      ? Math.max(liveCommentCount, apiCommentCount)
+      : apiCommentCount;
   const commentLabel = commentDisplayCount === 1 ? "1 comment" : `${commentDisplayCount} comments`;
   const effectiveBountyAmount =
     activeItemBounty && activeItemBounty.itemId === rowId

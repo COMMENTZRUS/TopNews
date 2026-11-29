@@ -349,7 +349,10 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         id={`${rowId}*`}
                         onClick={() => primeItemThreadNavigation(itemPathPrefix, feedKey, rowId)}
                       >
-                        | {threadCommentCount(item)}&nbsp;comments
+                        | {(() => {
+                          const c = threadCommentCount(item);
+                          return c === 1 ? "1\u00A0comment" : `${c}\u00A0comments`;
+                        })()}
                       </Link>{" "}
                       <SublineModerationLink
                         author={item.author}

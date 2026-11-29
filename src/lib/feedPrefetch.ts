@@ -14,6 +14,7 @@ export type FeedItem = {
   createdAt?: string;
   emoji?: string;
   comments?: unknown;
+  commentCount?: number;
   bountyAmount?: number | null;
   bountyMint?: string | null;
   bountyAwardedTx?: string | null;
@@ -154,6 +155,27 @@ export function invalidateCachedFeed(
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.removeItem(`${SESSION_STORAGE_PREFIX}${key}`);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function invalidateAllCachedFeeds(): void {
+  memoryFeedCache.clear();
+  if (typeof window !== "undefined") {
+    try {
+      const storage = window.sessionStorage;
+      const toRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k.startsWith(SESSION_STORAGE_PREFIX)) {
+          toRemove.push(k);
+        }
+      }
+      for (const k of toRemove) {
+        storage.removeItem(k);
+      }
     } catch {
       /* ignore */
     }

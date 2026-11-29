@@ -20,6 +20,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
   const [bodyInput, setBodyInput] = useState("");
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [optimisticComments, setOptimisticComments] = useState<LegacyComment[]>([]);
+  const [liveCommentCount, setLiveCommentCount] = useState<number | null>(null);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   const { ready, authenticated, login, getAccessToken } = usePrivy();
@@ -33,6 +34,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
     if (id) localStorage.setItem("selectedItem", id);
     setIdInput(`${id ?? ""}`);
     setOptimisticComments([]);
+    setLiveCommentCount(null);
   }, [id, pathPrefix, categoryKey]);
 
   const solanaWallet =
@@ -228,7 +230,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
                           <tbody>
                             <tr>
                               <td>
-                                <CryptoSelectedItem />
+                                <CryptoSelectedItem liveCommentCount={liveCommentCount} />
                               </td>
                             </tr>
                             <tr>
@@ -300,6 +302,7 @@ const CryptoNewsItem = ({ categoryInstance }: CryptoNewsItemProps) => {
                                 <SelectedItemComments
                                   refreshSignal={refreshSignal}
                                   optimisticComments={optimisticComments}
+                                  onTotalCountChange={setLiveCommentCount}
                                 />
 
                               </td>

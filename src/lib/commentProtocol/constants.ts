@@ -98,7 +98,7 @@ export function getCommentProtocolApiBase(): string {
     }
     return trimmed;
   }
-  return trimmed || "https://commentprotocol.com";
+  return trimmed || "https://www.commentprotocol.com";
 }
 
 export class CommentProtocolClient {

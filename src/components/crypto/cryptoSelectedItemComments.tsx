@@ -35,7 +35,8 @@ function countCommentTree(comment: LegacyComment): number {
 const SelectedItemComments: React.FC<{
   refreshSignal?: number;
   optimisticComments?: LegacyComment[];
-}> = ({ refreshSignal = 0, optimisticComments = [] }) => {
+  onTotalCountChange?: (totalCount: number) => void;
+}> = ({ refreshSignal = 0, optimisticComments = [], onTotalCountChange }) => {
   const { id: routeItemId } = useParams<{ id: string }>();
   const [comments, setComments] = useState<LegacyComment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
@@ -77,18 +78,33 @@ const SelectedItemComments: React.FC<{
     void loadComments().then((list) => {
       if (cancelled) return;
       const fetched = list || [];
-      if (optimisticComments.length === 0) {
-        setComments(fetched);
-        return;
+      const nextList =
+        optimisticComments.length === 0
+          ? fetched
+          : (() => {
+              const fetchedIds = new Set(fetched.map((c) => c._id));
+              const pending = optimisticComments.filter((c) => c._id && !fetchedIds.has(c._id));
+              return [...pending, ...fetched];
+            })();
+      setComments(nextList);
+      if (onTotalCountChange && threadFilter === "all") {
+        const total = nextList.reduce((sum, c) => sum + 1 + countCommentTree(c), 0);
+        onTotalCountChange(total);
       }
-      const fetchedIds = new Set(fetched.map((c) => c._id));
-      const pending = optimisticComments.filter((c) => c._id && !fetchedIds.has(c._id));
-      setComments([...pending, ...fetched]);
     });
     return () => {
       cancelled = true;
     };
-  }, [pageNumber, itemComments, refreshSignal, localRefresh, loadComments, optimisticComments]);
+  }, [
+    pageNumber,
+    itemComments,
+    refreshSignal,
+    localRefresh,
+    loadComments,
+    optimisticComments,
+    onTotalCountChange,
+    threadFilter,
+  ]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds((prev) => {

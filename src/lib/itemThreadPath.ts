@@ -6,8 +6,12 @@ export function itemThreadHref(pathPrefix: string, itemId: string): string {
   return `${pathPrefix}/item/${encodeURIComponent(itemId)}`;
 }
 
-/** API may send `comments` as an array or a numeric count — normalize for list rows. */
-export function threadCommentCount(item: { comments?: unknown }): number {
+/** API may send `commentCount`, or `comments` as an array or a numeric count — normalize for list rows. */
+export function threadCommentCount(item: { comments?: unknown; commentCount?: unknown }): number {
+  const explicit = item.commentCount;
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit >= 0) {
+    return Math.floor(explicit);
+  }
   const c = item.comments;
   if (Array.isArray(c)) return c.length;
   if (typeof c === "number" && Number.isFinite(c) && c >= 0) return Math.floor(c);

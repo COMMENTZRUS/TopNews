@@ -12,6 +12,7 @@ import {
 import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget } from "./target";
 import { ensureOnChainProfile } from "./profile";
 import { getApiBase } from "../apiBase";
+import { invalidateAllCachedFeeds } from "../feedPrefetch";
 import type { ThreadFilter, ThreadSort } from "./thread-options";
 import type { Transaction } from "@solana/web3.js";
 
@@ -135,24 +136,44 @@ export async function fetchLegacyRepliesByIds(
   }
 }
 
-function collectAuthors(nodes: LegacyComment[], out: Set<string>): void {
+function collectAuthorsAndWallets(
+  nodes: LegacyComment[],
+  usernamesOut: Set<string>,
+  walletsOut: Set<string>,
+): void {
   for (const c of nodes) {
-    if (c.author?.trim()) out.add(c.author.trim());
+    if (c.author?.trim()) usernamesOut.add(c.author.trim());
+    if (c.authorWallet?.trim()) walletsOut.add(c.authorWallet.trim());
     if (Array.isArray(c.replyNodes) && c.replyNodes.length > 0) {
-      collectAuthors(c.replyNodes, out);
+      collectAuthorsAndWallets(c.replyNodes, usernamesOut, walletsOut);
     }
   }
 }
 
-type AuthorBadgeInfo = { reputationUsdc: number; og69Verified: boolean };
+type AuthorBadgeInfo = {
+  username?: string;
+  reputationUsdc: number;
+  og69Verified: boolean;
+};
 
-async function fetchAuthorBadges(usernames: string[]): Promise<Record<string, AuthorBadgeInfo>> {
-  const clean = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean))).slice(0, 100);
-  if (clean.length === 0) return {};
+async function fetchAuthorBadges(
+  usernames: string[],
+  wallets: string[] = [],
+): Promise<Record<string, AuthorBadgeInfo>> {
+  const cleanUsernames = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean))).slice(
+    0,
+    100,
+  );
+  const cleanWallets = Array.from(new Set(wallets.map((w) => w.trim()).filter(Boolean))).slice(
+    0,
+    100,
+  );
+  if (cleanUsernames.length === 0 && cleanWallets.length === 0) return {};
   try {
-    const res = await fetch(
-      `${getApiBase()}/wallets/author-badges?usernames=${encodeURIComponent(clean.join(","))}`,
-    );
+    const params = new URLSearchParams();
+    if (cleanUsernames.length > 0) params.set("usernames", cleanUsernames.join(","));
+    if (cleanWallets.length > 0) params.set("wallets", cleanWallets.join(","));
+    const res = await fetch(`${getApiBase()}/wallets/author-badges?${params.toString()}`);
     if (!res.ok) return {};
     const data = (await res.json()) as Record<string, AuthorBadgeInfo> | null;
     return data && typeof data === "object" ? data : {};
@@ -167,7 +188,12 @@ function applyReputationAndSort(
   sortByReputation: boolean,
 ): LegacyComment[] {
   const mapped = nodes.map((c) => {
-    const info = badgeMap[c.author];
+    const walletKey = c.authorWallet?.trim() || "";
+    const info =
+      (walletKey ? badgeMap[walletKey] : undefined) ??
+      badgeMap[c.author] ??
+      (walletKey.length >= 8 ? badgeMap[walletKey.slice(0, 8)] : undefined);
+    const resolvedAuthor = info?.username?.trim() || c.author;
     const rep = Number(info?.reputationUsdc ?? 0);
     const og69Verified = Boolean(info?.og69Verified);
     const nextReplies = Array.isArray(c.replyNodes)
@@ -175,6 +201,7 @@ function applyReputationAndSort(
       : c.replyNodes;
     return {
       ...c,
+      author: resolvedAuthor,
       reputationUsdc: rep,
       og69Verified,
       ...(nextReplies ? { replyNodes: nextReplies } : {}),
@@ -189,6 +216,18 @@ function applyReputationAndSort(
     if (scoreB !== scoreA) return scoreB - scoreA;
     return Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "");
   });
+}
+
+async function enrichCommentsWithAuthors(
+  nodes: LegacyComment[],
+  sortByReputation: boolean,
+): Promise<LegacyComment[]> {
+  if (nodes.length === 0) return [];
+  const authors = new Set<string>();
+  const wallets = new Set<string>();
+  collectAuthorsAndWallets(nodes, authors, wallets);
+  const badgeMap = await fetchAuthorBadges(Array.from(authors), Array.from(wallets));
+  return applyReputationAndSort(nodes, badgeMap, sortByReputation);
 }
 
 export async function fetchItemThreadComments(
@@ -250,16 +289,13 @@ export async function fetchItemThreadComments(
 
   if (merged.length === 0) return [];
 
-  const authors = new Set<string>();
-  collectAuthors(merged, authors);
-  const badgeMap = await fetchAuthorBadges(Array.from(authors));
-  return applyReputationAndSort(merged, badgeMap, threadOpts.sort === "reputation");
+  return enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
 }
 
 export async function fetchReplyComments(parentId: string): Promise<LegacyComment[]> {
   const node = await client.fetchComment(parentId);
   const category = getCategoryKey();
-  return node.replies.map((r) => ({
+  const mapped: LegacyComment[] = node.replies.map((r) => ({
     _id: r.id,
     author: r.authorUsername ?? r.authorWallet.slice(0, 8),
     comment: r.body,
@@ -275,6 +311,7 @@ export async function fetchReplyComments(parentId: string): Promise<LegacyCommen
     authorReputation: r.authorReputation,
     authorWallet: r.authorWallet,
   }));
+  return enrichCommentsWithAuthors(mapped, false);
 }
 
 export class HumanVerificationRequiredError extends Error {
@@ -364,10 +401,16 @@ export async function postItemComment(input: {
     accessToken: input.accessToken,
   });
 
+  invalidateAllCachedFeeds();
+
   if (input.accessToken) {
     void fetch(`${getApiBase()}/users/me/comment-gate/record`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${input.accessToken}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${input.accessToken}`,
+      },
+      body: JSON.stringify({ itemId: id, category: getCategoryKey() }),
     }).catch(() => {
       /* counter update is best-effort */
     });
@@ -439,14 +482,14 @@ export async function fetchRecentComments(
     merged.push(c);
   }
   merged.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
-  return merged;
+  return enrichCommentsWithAuthors(merged, false);
 }
 
 export async function fetchSingleComment(commentId: string): Promise<LegacyComment | null> {
   try {
     const node = await client.fetchComment(commentId);
     const category = node.categoryTag ?? getCategoryKey();
-    return {
+    const mapped: LegacyComment = {
       _id: node.id,
       author: node.authorUsername ?? node.authorWallet.slice(0, 8),
       comment: node.body,
@@ -465,6 +508,8 @@ export async function fetchSingleComment(commentId: string): Promise<LegacyComme
       hasActiveStake: node.hasActiveStake,
       commentKind: node.commentKind,
     };
+    const [enriched] = await enrichCommentsWithAuthors([mapped], false);
+    return enriched ?? mapped;
   } catch {
     return null;
   }
