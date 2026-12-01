@@ -18,8 +18,10 @@ type Props = {
 
 export function ThreadIntelligenceBar({ pathPrefix, itemId }: Props) {
   const [intel, setIntel] = useState<Intel | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    setExpanded(false);
     if (!itemId) return;
     const target = itemThreadTargetUrl(pathPrefix, itemId);
     void (async () => {
@@ -39,31 +41,68 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId }: Props) {
 
   if (!intel || (intel.commentCount ?? 0) === 0) return null;
 
+  const commentCount = intel.commentCount ?? 0;
+  const verifiedHumanCount = intel.verifiedHumanCount ?? 0;
+
   return (
     <div
       className="cp-intel-bar"
       style={{
         fontSize: 11,
         color: "#828282",
-        margin: "4px 0 8px 4px",
-        padding: "6px 8px",
-        background: "#fafafa",
-        borderRadius: 4,
+        margin: "2px 0 6px 4px",
         maxWidth: 640,
       }}
     >
-      Trust {intel.trustScore ?? "—"} · {intel.commentCount} comments ·{" "}
-      {intel.verifiedHumanCount ?? 0} verified humans · bot risk {intel.botRisk ?? "—"}
-      {intel.summary ? (
-        <>
-          {" "}
-          — <span style={{ color: "#555" }}>{intel.summary}</span>
-        </>
-      ) : null}
-      {intel.topCommunityNote ? (
-        <div style={{ marginTop: 4, fontStyle: "italic" }}>
-          Note: {intel.topCommunityNote.slice(0, 160)}
-          {intel.topCommunityNote.length > 160 ? "…" : ""}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        style={{
+          background: "none",
+          border: "none",
+          padding: 0,
+          margin: 0,
+          cursor: "pointer",
+          fontSize: 11,
+          fontFamily: "inherit",
+          color: "#828282",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+        }}
+      >
+        <span>{expanded ? "▾" : "▸"}</span>
+        <span>
+          Thread trust{intel.trustScore != null ? ` (${intel.trustScore})` : ""}
+        </span>
+      </button>
+      {expanded ? (
+        <div
+          style={{
+            marginTop: 4,
+            padding: "6px 8px",
+            background: "#fafafa",
+            borderRadius: 4,
+            lineHeight: 1.45,
+          }}
+        >
+          Trust {intel.trustScore ?? "—"} · {commentCount}{" "}
+          {commentCount === 1 ? "comment" : "comments"} · {verifiedHumanCount}{" "}
+          {verifiedHumanCount === 1 ? "verified human" : "verified humans"} · bot risk{" "}
+          {intel.botRisk ?? "—"}
+          {intel.summary ? (
+            <>
+              {" "}
+              — <span style={{ color: "#555" }}>{intel.summary}</span>
+            </>
+          ) : null}
+          {intel.topCommunityNote ? (
+            <div style={{ marginTop: 4, fontStyle: "italic" }}>
+              Note: {intel.topCommunityNote.slice(0, 160)}
+              {intel.topCommunityNote.length > 160 ? "…" : ""}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
