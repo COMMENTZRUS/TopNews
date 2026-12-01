@@ -86,18 +86,21 @@ export function CommentTipButton({ commentId, authorLabel }: Props) {
       <button
         type="button"
         className="cp-tip-link"
+        title={`Tip ${cleanAuthor} USDC`}
+        aria-label={`Tip ${cleanAuthor} USDC`}
         style={{
           background: "none",
           border: "none",
           cursor: "pointer",
-          color: "#828282",
-          fontSize: "10px",
+          fontSize: "12px",
+          lineHeight: 1,
           padding: 0,
           marginLeft: "4px",
+          verticalAlign: "middle",
         }}
         onClick={() => setOpen(true)}
       >
-        tip
+        💰
       </button>
     );
   }
