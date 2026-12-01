@@ -96,6 +96,11 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
   const { login, authenticated, getAccessToken } = usePrivy();
   const { upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const getAccessTokenRef = useRef(getAccessToken);
+  useEffect(() => {
+    getAccessTokenRef.current = getAccessToken;
+  }, [getAccessToken]);
+  const gatedAuthReady = isGatedCategory && authenticated;
 
   useEffect(() => {
     setCurrentPage(0);
@@ -129,7 +134,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
     void (async () => {
       try {
-        const token = isGatedCategory && authenticated ? await getAccessToken() : null;
+        const token = gatedAuthReady ? await getAccessTokenRef.current() : null;
         const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal, token);
         if (controller.signal.aborted) return;
         startTransition(() => setItems(data));
@@ -141,7 +146,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     })();
 
     return () => controller.abort();
-  }, [feedKey, isGatedCategory, mode, currentPage, authenticated, getAccessToken]);
+  }, [feedKey, isGatedCategory, mode, currentPage, gatedAuthReady]);
 
   const handleVote = async (id: string, isUpvote: boolean) => {
     if (!authenticated) {

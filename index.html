@@ -74,7 +74,9 @@
             key: key,
             promise: fetch(feedUrl, { credentials: "same-origin" })
               .then(function (r) {
-                return r.ok ? r.json() : null;
+                return r.ok && r.headers.get("x-feed-counts-complete") !== "0"
+                  ? r.json()
+                  : null;
               })
               .then(function (d) {
                 return Array.isArray(d) ? d : null;
@@ -90,7 +92,9 @@
             key: cat,
             promise: fetch(poolUrl, { credentials: "same-origin" })
               .then(function (r) {
-                return r.ok ? r.json() : null;
+                return r.ok && r.headers.get("x-feed-counts-complete") !== "0"
+                  ? r.json()
+                  : null;
               })
               .then(function (d) {
                 return d && d.pool ? d : null;

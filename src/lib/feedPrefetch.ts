@@ -182,6 +182,43 @@ export function invalidateAllCachedFeeds(): void {
   }
 }
 
+function preserveKnownCommentCounts(
+  incoming: FeedItem[],
+  previous?: FeedItem[],
+): FeedItem[] {
+  if (!previous || previous.length === 0) return incoming;
+  const prevCounts = new Map<string, number>();
+  for (const item of previous) {
+    const id = String(item._id ?? item.id ?? "");
+    const count =
+      typeof item.commentCount === "number"
+        ? item.commentCount
+        : typeof item.comments === "number"
+          ? item.comments
+          : Array.isArray(item.comments)
+            ? item.comments.length
+            : 0;
+    if (id && count > 0) prevCounts.set(id, count);
+  }
+  if (prevCounts.size === 0) return incoming;
+  return incoming.map((item) => {
+    const id = String(item._id ?? item.id ?? "");
+    const cur =
+      typeof item.commentCount === "number"
+        ? item.commentCount
+        : typeof item.comments === "number"
+          ? item.comments
+          : Array.isArray(item.comments)
+            ? item.comments.length
+            : 0;
+    const prev = id ? prevCounts.get(id) : undefined;
+    if (cur === 0 && prev && prev > 0) {
+      return { ...item, commentCount: prev, comments: prev };
+    }
+    return item;
+  });
+}
+
 export async function fetchFeedPage(
   pageNum: number,
   categoryKey: string,
@@ -239,8 +276,15 @@ export async function fetchFeedPage(
         });
         if (edgeRes.ok) {
           const data = (await edgeRes.json()) as FeedItem[];
-          const items = Array.isArray(data) ? data : [];
-          writeCachedFeed(mode, resolvedKey, safePage, items);
+          const rawItems = Array.isArray(data) ? data : [];
+          const countsComplete = edgeRes.headers.get("x-feed-counts-complete") !== "0";
+          const existingCached = readCachedFeed(mode, resolvedKey, safePage)?.items;
+          const items = countsComplete
+            ? rawItems
+            : preserveKnownCommentCounts(rawItems, existingCached);
+          if (countsComplete) {
+            writeCachedFeed(mode, resolvedKey, safePage, items);
+          }
           return items;
         }
       } catch (err) {
@@ -256,8 +300,17 @@ export async function fetchFeedPage(
       });
       if (getRes.ok) {
         const data = (await getRes.json()) as FeedItem[];
-        const items = Array.isArray(data) ? data : [];
-        if (!isGated) writeCachedFeed(mode, resolvedKey, safePage, items);
+        const rawItems = Array.isArray(data) ? data : [];
+        const countsComplete = getRes.headers.get("x-feed-counts-complete") !== "0";
+        const existingCached = !isGated
+          ? readCachedFeed(mode, resolvedKey, safePage)?.items
+          : undefined;
+        const items = countsComplete
+          ? rawItems
+          : preserveKnownCommentCounts(rawItems, existingCached);
+        if (!isGated && countsComplete) {
+          writeCachedFeed(mode, resolvedKey, safePage, items);
+        }
         return items;
       }
     } catch (err) {

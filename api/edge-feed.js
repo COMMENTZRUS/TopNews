@@ -76,6 +76,24 @@ export default async function handler(req) {
     }
 
     const body = await upstream.text();
+    const upstreamCache = (upstream.headers.get("cache-control") || "").toLowerCase();
+    const countsIncomplete =
+      upstream.headers.get("x-feed-counts-complete") === "0" ||
+      upstreamCache.includes("no-store");
+
+    if (countsIncomplete) {
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Feed-Counts-Complete": "0",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
     return new Response(body, {
       status: 200,
       headers: {
@@ -83,6 +101,7 @@ export default async function handler(req) {
         "Cache-Control": "public, max-age=15, s-maxage=30, stale-while-revalidate=600",
         "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=600",
         "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=600",
+        "X-Feed-Counts-Complete": "1",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",
       },
