@@ -229,6 +229,25 @@ export async function fetchFeedPage(
       ? { Authorization: `Bearer ${accessToken}` }
       : {};
 
+    const canUseEdgeFeed =
+      !import.meta.env.DEV && !isGated && !accessToken && safePage <= 5;
+    if (canUseEdgeFeed) {
+      try {
+        const edgeRes = await fetch(`/api/edge-feed?${params.toString()}`, {
+          method: "GET",
+          signal,
+        });
+        if (edgeRes.ok) {
+          const data = (await edgeRes.json()) as FeedItem[];
+          const items = Array.isArray(data) ? data : [];
+          writeCachedFeed(mode, resolvedKey, safePage, items);
+          return items;
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") throw err;
+      }
+    }
+
     try {
       const getRes = await fetch(`${base}/items/feed?${params.toString()}`, {
         method: "GET",

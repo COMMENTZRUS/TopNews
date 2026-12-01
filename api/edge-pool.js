@@ -1,0 +1,82 @@
+export const config = {
+  runtime: "edge",
+};
+
+const API_ORIGIN = (
+  process.env.VITE_DEV_PROXY_TARGET ||
+  "https://topnews-api-production.up.railway.app"
+).replace(/\/+$/, "");
+
+export default async function handler(req) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      status: 405,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const reqUrl = new URL(req.url);
+  const cat = (reqUrl.searchParams.get("cat") || "").trim();
+
+  if (!cat || !/^[a-z0-9-]+$/i.test(cat)) {
+    return new Response(JSON.stringify({ error: "Invalid category" }), {
+      status: 400,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (cat.toLowerCase() === "a-rich-mans-news") {
+    return new Response(JSON.stringify({ error: "Gated category requires authentication" }), {
+      status: 403,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+
+  try {
+    const upstream = await fetch(`${API_ORIGIN}/pools/${encodeURIComponent(cat)}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!upstream.ok) {
+      return new Response(JSON.stringify({ error: "Upstream pool error" }), {
+        status: upstream.status,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const body = await upstream.text();
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=10, s-maxage=20, stale-while-revalidate=120",
+        "CDN-Cache-Control": "public, s-maxage=20, stale-while-revalidate=120",
+        "Vercel-CDN-Cache-Control": "public, s-maxage=20, stale-while-revalidate=120",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: "Pool temporarily unavailable" }), {
+      status: 504,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+}

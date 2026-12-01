@@ -239,36 +239,78 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     }
   };
 
-  const loadPool = useCallback(async () => {
-    try {
-      const headers: Record<string, string> = {};
-      if (authenticated) {
-        const token = await getAccessToken().catch(() => null);
-        if (token) headers.Authorization = `Bearer ${token}`;
+  const loadPool = useCallback(
+    async (opts?: { forceFresh?: boolean }) => {
+      try {
+        const isGated = categoryKey === "a-rich-mans-news";
+        const forceFresh = Boolean(opts?.forceFresh);
+
+        // 1. Consume early inline HTML edge-pool prefetch on first paint when available.
+        if (
+          !forceFresh &&
+          !isGated &&
+          typeof window !== "undefined"
+        ) {
+          const win = window as Window & {
+            __tnPrefetchPool?: { key: string; promise: Promise<PoolDetailResponse | null> };
+          };
+          if (win.__tnPrefetchPool?.key === categoryKey) {
+            const early = win.__tnPrefetchPool;
+            win.__tnPrefetchPool = undefined;
+            const earlyJson = await early.promise.catch(() => null);
+            if (earlyJson && earlyJson.pool) {
+              setForbidden(false);
+              setData(earlyJson);
+              if (!authenticated) return;
+            }
+          }
+        }
+
+        // 2. Public unauthenticated reads hit the Vercel Edge-cached endpoint (~30ms globally).
+        if (!forceFresh && !isGated && !authenticated && !import.meta.env.DEV) {
+          const edgeRes = await fetch(
+            `/api/edge-pool?cat=${encodeURIComponent(categoryKey)}`,
+          );
+          if (edgeRes.ok) {
+            const edgeJson = (await edgeRes.json()) as PoolDetailResponse;
+            if (edgeJson && edgeJson.pool) {
+              setForbidden(false);
+              setData(edgeJson);
+              return;
+            }
+          }
+        }
+
+        const headers: Record<string, string> = {};
+        if (authenticated) {
+          const token = await getAccessToken().catch(() => null);
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch(`${getApiBase()}/pools/${encodeURIComponent(categoryKey)}`, {
+          headers,
+          cache: "no-store",
+        });
+        if (res.status === 401 || res.status === 403) {
+          setForbidden(true);
+          return;
+        }
+        if (!res.ok) return;
+        const json = (await res.json()) as PoolDetailResponse;
+        setForbidden(false);
+        setData(json);
+      } catch {
+        /* non-blocking: never disrupt feed rendering */
       }
-      const res = await fetch(`${getApiBase()}/pools/${encodeURIComponent(categoryKey)}`, {
-        headers,
-        cache: "no-store",
-      });
-      if (res.status === 401 || res.status === 403) {
-        setForbidden(true);
-        return;
-      }
-      if (!res.ok) return;
-      const json = (await res.json()) as PoolDetailResponse;
-      setForbidden(false);
-      setData(json);
-    } catch {
-      /* non-blocking: never disrupt feed rendering */
-    }
-  }, [authenticated, getAccessToken, categoryKey]);
+    },
+    [authenticated, getAccessToken, categoryKey],
+  );
 
   useEffect(() => {
     void loadPool();
     const onVisible = () => {
-      if (document.visibilityState === "visible") void loadPool();
+      if (document.visibilityState === "visible") void loadPool({ forceFresh: true });
     };
-    const onFocus = () => void loadPool();
+    const onFocus = () => void loadPool({ forceFresh: true });
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
     return () => {
@@ -321,7 +363,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       `Verified on-chain! Added ${poolCredited} USDC to the ${boardTitle} prize pool (${feeCredited} protocol fee).`,
     );
     setManualTxHash("");
-    await loadPool();
+    await loadPool({ forceFresh: true });
   };
 
   const handleWalletDonate = async () => {

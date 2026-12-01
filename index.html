@@ -62,20 +62,38 @@
           }
           if (!cat) return;
           var key = mode + ":" + cat + ":0";
-          var url =
-            "/api/topnews/items/feed?mode=" +
+          var isLocal =
+            location.hostname === "localhost" || location.hostname === "127.0.0.1";
+          var feedUrl =
+            (isLocal ? "/api/topnews/items/feed?mode=" : "/api/edge-feed?mode=") +
             encodeURIComponent(mode) +
             "&cat=" +
             encodeURIComponent(cat) +
             "&page=0&limit=40";
           window.__tnPrefetchFeed = {
             key: key,
-            promise: fetch(url, { credentials: "same-origin" })
+            promise: fetch(feedUrl, { credentials: "same-origin" })
               .then(function (r) {
                 return r.ok ? r.json() : null;
               })
               .then(function (d) {
                 return Array.isArray(d) ? d : null;
+              })
+              .catch(function () {
+                return null;
+              })
+          };
+          var poolUrl = isLocal
+            ? "/api/topnews/pools/" + encodeURIComponent(cat)
+            : "/api/edge-pool?cat=" + encodeURIComponent(cat);
+          window.__tnPrefetchPool = {
+            key: cat,
+            promise: fetch(poolUrl, { credentials: "same-origin" })
+              .then(function (r) {
+                return r.ok ? r.json() : null;
+              })
+              .then(function (d) {
+                return d && d.pool ? d : null;
               })
               .catch(function () {
                 return null;

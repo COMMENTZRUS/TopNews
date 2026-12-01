@@ -145,29 +145,44 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     () => hasStoredSession && isImmediateAuthRoute(),
   );
 
-  // On public read feeds (e.g. /crypto), defer hydrating the heavy Privy + Solana SDK until
-  // after first paint so headlines render immediately without main-thread / bandwidth contention.
+  // On public read feeds (e.g. /crypto), defer hydrating the heavy Privy + Solana SDK (~2.6 MB)
+  // until after first paint + idle (~1.8s) or first user interaction, so mobile renders headlines
+  // immediately with zero main-thread or bandwidth contention.
   useEffect(() => {
     if (!hasStoredSession || privyEnabled) return;
     let cancelled = false;
-    const enable = () => {
-      if (!cancelled) setPrivyEnabled(true);
-    };
+    let idleId: number | null = null;
+    let timerId: number | null = null;
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
-    if (typeof w.requestIdleCallback === "function") {
-      const id = w.requestIdleCallback(enable, { timeout: 600 });
-      return () => {
-        cancelled = true;
-        w.cancelIdleCallback?.(id);
-      };
-    }
-    const timer = window.setTimeout(enable, 250);
+    const cleanupListeners = () => {
+      window.removeEventListener("pointerdown", enableNow);
+      window.removeEventListener("keydown", enableNow);
+    };
+    const enableNow = () => {
+      if (cancelled) return;
+      cancelled = true;
+      cleanupListeners();
+      if (idleId !== null) w.cancelIdleCallback?.(idleId);
+      if (timerId !== null) window.clearTimeout(timerId);
+      setPrivyEnabled(true);
+    };
+    window.addEventListener("pointerdown", enableNow, { passive: true, once: true });
+    window.addEventListener("keydown", enableNow, { passive: true, once: true });
+    timerId = window.setTimeout(() => {
+      if (typeof w.requestIdleCallback === "function") {
+        idleId = w.requestIdleCallback(enableNow, { timeout: 1200 });
+      } else {
+        enableNow();
+      }
+    }, 1800);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      cleanupListeners();
+      if (idleId !== null) w.cancelIdleCallback?.(idleId);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [hasStoredSession, privyEnabled]);
   const [ready, setReady] = useState(false);

@@ -1,0 +1,99 @@
+export const config = {
+  runtime: "edge",
+};
+
+const API_ORIGIN = (
+  process.env.VITE_DEV_PROXY_TARGET ||
+  "https://topnews-api-production.up.railway.app"
+).replace(/\/+$/, "");
+
+const ALLOWED_MODES = new Set(["main", "newest", "ask", "show"]);
+
+export default async function handler(req) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      status: 405,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const reqUrl = new URL(req.url);
+  const rawMode = (reqUrl.searchParams.get("mode") || "main").trim().toLowerCase();
+  const mode = ALLOWED_MODES.has(rawMode) ? rawMode : "main";
+  const cat = (reqUrl.searchParams.get("cat") || "").trim();
+  const page = Math.max(0, Math.min(5, parseInt(reqUrl.searchParams.get("page") || "0", 10) || 0));
+  const limit = Math.max(
+    1,
+    Math.min(60, parseInt(reqUrl.searchParams.get("limit") || "40", 10) || 40),
+  );
+
+  // Never serve or cache NFT-gated board on public edge cache.
+  if (cat.toLowerCase() === "a-rich-mans-news") {
+    return new Response(JSON.stringify({ error: "Gated category requires authentication" }), {
+      status: 403,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+
+  if (cat && !/^[a-z0-9-]+$/i.test(cat)) {
+    return new Response(JSON.stringify({ error: "Invalid category" }), {
+      status: 400,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const upstreamParams = new URLSearchParams({
+    mode,
+    page: String(page),
+    limit: String(limit),
+  });
+  if (cat) upstreamParams.set("cat", cat);
+
+  try {
+    const upstream = await fetch(`${API_ORIGIN}/items/feed?${upstreamParams.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!upstream.ok) {
+      return new Response(JSON.stringify({ error: "Upstream feed error" }), {
+        status: upstream.status,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const body = await upstream.text();
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=15, s-maxage=30, stale-while-revalidate=600",
+        "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=600",
+        "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=600",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: "Feed temporarily unavailable" }), {
+      status: 504,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+}
