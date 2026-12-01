@@ -14,9 +14,10 @@ type Intel = {
 type Props = {
   pathPrefix: string;
   itemId: string;
+  inline?: boolean;
 };
 
-export function ThreadIntelligenceBar({ pathPrefix, itemId }: Props) {
+export function ThreadIntelligenceBar({ pathPrefix, itemId, inline = false }: Props) {
   const [intel, setIntel] = useState<Intel | null>(null);
   const [expanded, setExpanded] = useState(false);
 
@@ -44,6 +45,68 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId }: Props) {
   const commentCount = intel.commentCount ?? 0;
   const verifiedHumanCount = intel.verifiedHumanCount ?? 0;
 
+  const toggleButton = (
+    <button
+      type="button"
+      onClick={() => setExpanded((v) => !v)}
+      aria-expanded={expanded}
+      style={{
+        background: "none",
+        border: "none",
+        padding: 0,
+        margin: 0,
+        cursor: "pointer",
+        fontSize: 11,
+        fontFamily: "inherit",
+        fontWeight: expanded ? "bold" : "normal",
+        color: expanded ? "#000" : "#828282",
+      }}
+    >
+      {expanded ? "▾" : "▸"} Thread trust
+      {intel.trustScore != null ? ` (${intel.trustScore})` : ""}
+    </button>
+  );
+
+  const detailsBox = expanded ? (
+    <div
+      style={{
+        marginTop: 6,
+        padding: "6px 8px",
+        background: "#fafafa",
+        borderRadius: 4,
+        lineHeight: 1.45,
+        maxWidth: 640,
+      }}
+    >
+      Trust {intel.trustScore ?? "—"} · {commentCount}{" "}
+      {commentCount === 1 ? "comment" : "comments"} · {verifiedHumanCount}{" "}
+      {verifiedHumanCount === 1 ? "verified human" : "verified humans"} · bot risk{" "}
+      {intel.botRisk ?? "—"}
+      {intel.summary ? (
+        <>
+          {" "}
+          — <span style={{ color: "#555" }}>{intel.summary}</span>
+        </>
+      ) : null}
+      {intel.topCommunityNote ? (
+        <div style={{ marginTop: 4, fontStyle: "italic" }}>
+          Note: {intel.topCommunityNote.slice(0, 160)}
+          {intel.topCommunityNote.length > 160 ? "…" : ""}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  if (inline) {
+    return (
+      <>
+        {" · "}
+        {toggleButton}
+        {detailsBox}
+      </>
+    );
+  }
+
   return (
     <div
       className="cp-intel-bar"
@@ -54,57 +117,8 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId }: Props) {
         maxWidth: 640,
       }}
     >
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        aria-expanded={expanded}
-        style={{
-          background: "none",
-          border: "none",
-          padding: 0,
-          margin: 0,
-          cursor: "pointer",
-          fontSize: 11,
-          fontFamily: "inherit",
-          color: "#828282",
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 4,
-        }}
-      >
-        <span>{expanded ? "▾" : "▸"}</span>
-        <span>
-          Thread trust{intel.trustScore != null ? ` (${intel.trustScore})` : ""}
-        </span>
-      </button>
-      {expanded ? (
-        <div
-          style={{
-            marginTop: 4,
-            padding: "6px 8px",
-            background: "#fafafa",
-            borderRadius: 4,
-            lineHeight: 1.45,
-          }}
-        >
-          Trust {intel.trustScore ?? "—"} · {commentCount}{" "}
-          {commentCount === 1 ? "comment" : "comments"} · {verifiedHumanCount}{" "}
-          {verifiedHumanCount === 1 ? "verified human" : "verified humans"} · bot risk{" "}
-          {intel.botRisk ?? "—"}
-          {intel.summary ? (
-            <>
-              {" "}
-              — <span style={{ color: "#555" }}>{intel.summary}</span>
-            </>
-          ) : null}
-          {intel.topCommunityNote ? (
-            <div style={{ marginTop: 4, fontStyle: "italic" }}>
-              Note: {intel.topCommunityNote.slice(0, 160)}
-              {intel.topCommunityNote.length > 160 ? "…" : ""}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {toggleButton}
+      {detailsBox}
     </div>
   );
 }

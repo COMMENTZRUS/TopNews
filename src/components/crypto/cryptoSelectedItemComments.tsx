@@ -16,7 +16,6 @@ import {
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
-import { ThreadIntelligenceBar } from "../commentProtocol/ThreadIntelligenceBar";
 import { WorldIdVerifyLink } from "../commentProtocol/WorldIdVerifyLink";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
@@ -169,13 +168,9 @@ const SelectedItemComments: React.FC<{
         filter={threadFilter}
         onSortChange={setThreadSort}
         onFilterChange={setThreadFilter}
+        pathPrefix={comments[0]?.item ? pathPrefixForCategoryKey(comments[0].category) : undefined}
+        itemId={comments[0]?.item ? String(comments[0].item) : undefined}
       />
-      {comments[0]?.item ? (
-        <ThreadIntelligenceBar
-          pathPrefix={pathPrefixForCategoryKey(comments[0].category)}
-          itemId={String(comments[0].item)}
-        />
-      ) : null}
       {comments.map((comment) => {
         if (!comment) return null;
         const prefix = pathPrefixForCategoryKey(comment.category);

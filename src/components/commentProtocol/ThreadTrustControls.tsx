@@ -1,11 +1,14 @@
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 import { THREAD_SORT_OPTIONS } from "../../lib/commentProtocol/thread-options";
+import { ThreadIntelligenceBar } from "./ThreadIntelligenceBar";
 
 type Props = {
   sort: ThreadSort;
   filter: ThreadFilter;
   onSortChange: (sort: ThreadSort) => void;
   onFilterChange: (filter: ThreadFilter) => void;
+  pathPrefix?: string;
+  itemId?: string;
 };
 
 const FILTER_CYCLE: ThreadFilter[] = ["all", "verified_human", "high_reputation", "staked_claims"];
@@ -17,7 +20,14 @@ const FILTER_LABEL: Record<ThreadFilter, string> = {
   staked_claims: "Staked claims only",
 };
 
-export function ThreadTrustControls({ sort, filter, onSortChange, onFilterChange }: Props) {
+export function ThreadTrustControls({
+  sort,
+  filter,
+  onSortChange,
+  onFilterChange,
+  pathPrefix,
+  itemId,
+}: Props) {
   const nextFilter = () => {
     const idx = FILTER_CYCLE.indexOf(filter);
     onFilterChange(FILTER_CYCLE[(idx + 1) % FILTER_CYCLE.length]);
@@ -61,6 +71,9 @@ export function ThreadTrustControls({ sort, filter, onSortChange, onFilterChange
       >
         {FILTER_LABEL[filter]}
       </button>
+      {pathPrefix && itemId ? (
+        <ThreadIntelligenceBar pathPrefix={pathPrefix} itemId={itemId} inline />
+      ) : null}
     </div>
   );
 }
