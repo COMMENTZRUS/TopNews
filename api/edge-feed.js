@@ -27,7 +27,7 @@ export default async function handler(req) {
   const page = Math.max(0, Math.min(5, parseInt(reqUrl.searchParams.get("page") || "0", 10) || 0));
   const limit = Math.max(
     1,
-    Math.min(60, parseInt(reqUrl.searchParams.get("limit") || "40", 10) || 40),
+    Math.min(60, parseInt(reqUrl.searchParams.get("limit") || "60", 10) || 60),
   );
 
   // Never serve or cache NFT-gated board on public edge cache.
