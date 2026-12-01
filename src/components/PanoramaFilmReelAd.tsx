@@ -68,17 +68,38 @@ const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px
 
 type FilmSlot = { href: string; src: string; alt: string };
 
-const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
-  const [activeSlide, setActiveSlide] = useState(0);
+const FilmReelBody = memo(function FilmReelBody({
+  slots,
+  initialPair = 0,
+}: {
+  slots: FilmSlot[];
+  initialPair?: number;
+}) {
+  const pairCount = Math.max(1, Math.ceil(slots.length / 2));
+  const normalizedInitialPair = ((initialPair % pairCount) + pairCount) % pairCount;
+  const [activeSlide, setActiveSlide] = useState(normalizedInitialPair * 2);
+  const [activePair, setActivePair] = useState(normalizedInitialPair);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
-  const goToSlide = useCallback(
-    (index: number) => {
-      const clamped = ((index % slots.length) + slots.length) % slots.length;
-      setActiveSlide(clamped);
+  const stepCarousel = useCallback(
+    (delta: number) => {
+      const isMobile = typeof window !== "undefined" && window.innerWidth <= 640;
+      if (isMobile) {
+        setActiveSlide((prev) => {
+          const next = ((prev + delta) % slots.length + slots.length) % slots.length;
+          setActivePair(Math.floor(next / 2) % pairCount);
+          return next;
+        });
+      } else {
+        setActivePair((prev) => {
+          const next = ((prev + delta) % pairCount + pairCount) % pairCount;
+          setActiveSlide(next * 2);
+          return next;
+        });
+      }
     },
-    [slots.length],
+    [pairCount, slots.length],
   );
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -98,10 +119,10 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
       touchStartX.current = null;
       touchStartY.current = null;
       if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy)) {
-        goToSlide(activeSlide + (dx < 0 ? 1 : -1));
+        stepCarousel(dx < 0 ? 1 : -1);
       }
     },
-    [activeSlide, goToSlide],
+    [stepCarousel],
   );
 
   return (
@@ -158,7 +179,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
         />
       </div>
 
-      {/* Desktop: 4-across film strip. Mobile (<=640px): GPU translate3d 4-slide swipeable carousel. */}
+      {/* Ultrawide (>=1800px): 4-across. Standard desktop (641-1799px): crisp 2-across carousel. Mobile (<=640px): 1-up carousel. */}
       <div
         className="panorama-film-viewport"
         onTouchStart={handleTouchStart}
@@ -166,13 +187,16 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
       >
         <div
           className="panorama-film-track"
-          style={{
-            position: "relative",
-            zIndex: 1,
-            minWidth: 0,
-            pointerEvents: "none",
-            transform: `translate3d(-${activeSlide * 100}%, 0, 0)`,
-          }}
+          style={
+            {
+              position: "relative",
+              zIndex: 1,
+              minWidth: 0,
+              pointerEvents: "none",
+              "--panorama-slide-index": activeSlide,
+              "--panorama-pair-index": activePair,
+            } as React.CSSProperties
+          }
         >
           {slots.map((slot, i) => (
             <div key={`${i}-${slot.src}`} className="panorama-film-slide">
@@ -190,7 +214,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
         type="button"
         className="panorama-carousel-btn panorama-carousel-btn--prev"
         aria-label="Previous ad slide"
-        onClick={() => goToSlide(activeSlide - 1)}
+        onClick={() => stepCarousel(-1)}
       >
         ‹
       </button>
@@ -198,7 +222,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
         type="button"
         className="panorama-carousel-btn panorama-carousel-btn--next"
         aria-label="Next ad slide"
-        onClick={() => goToSlide(activeSlide + 1)}
+        onClick={() => stepCarousel(1)}
       >
         ›
       </button>
@@ -211,7 +235,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
  * Scroll positioning mutates `transform: translate3d(...)` directly on the portal DOM node
  * inside rAF so scrolling causes zero React re-renders.
  */
-export default function PanoramaFilmReelAd() {
+export default function PanoramaFilmReelAd({ stripIndex = 0 }: { stripIndex?: number }) {
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
   const rafId = useRef(0);
@@ -294,13 +318,12 @@ export default function PanoramaFilmReelAd() {
               boxSizing: "border-box",
               margin: 0,
               pointerEvents: "none",
-              willChange: "transform",
               visibility: "hidden",
             }}
             role="region"
             aria-label="Sponsored Panorama film strip"
           >
-            <FilmReelBody slots={slots} />
+            <FilmReelBody slots={slots} initialPair={stripIndex} />
           </div>,
           document.body,
         )}
