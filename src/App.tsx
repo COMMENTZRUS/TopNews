@@ -87,11 +87,11 @@ function App() {
         ))}
 
         <Route
-          path="/podcasts/*"
+          path="/depin/*"
           element={
             <HubSlugReplaceRedirect
-              fromPrefix="/podcasts"
-              toPrefix="/depin"
+              fromPrefix="/depin"
+              toPrefix="/podcasts"
             />
           }
         />

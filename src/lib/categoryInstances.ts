@@ -25,7 +25,7 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   { pathPrefix: "/ai", categoryKey: "AI", title: "AI", accent: "purple" },
   /** Accents align with `TopNewsMenuShell` satellite link colors */
   { pathPrefix: "/memecoins", categoryKey: "Memecoins", title: "Memecoins", accent: "green" },
-  { pathPrefix: "/depin", categoryKey: "DePIN", title: "Podcasts", accent: "red" },
+  { pathPrefix: "/podcasts", categoryKey: "Podcasts", title: "Podcasts", accent: "red" },
   { pathPrefix: "/nft", categoryKey: "NFT", title: "NFT", accent: "#d1d10a" },
   { pathPrefix: "/desci", categoryKey: "DeSci", title: "DeSci", accent: "orange" },
   /** True black bar (named `black` has been misread / overridden in some builds). */
@@ -116,7 +116,7 @@ const LEGACY_SLUGS = [
   "crypto",
   "ai",
   "memecoins",
-  "depin",
+  "podcasts",
   "nft",
   "desci",
   "film",
@@ -124,16 +124,23 @@ const LEGACY_SLUGS = [
 ] as const;
 
 /** Legacy flat URLs (`/crypto-new`, `/ai-comments`, …) → nested instance URLs */
-export const LEGACY_CATEGORY_REDIRECTS: Array<{ from: string; to: string }> = LEGACY_SLUGS.flatMap(
-  (slug) =>
-    [
-      { from: `/${slug}-new`, to: `/${slug}/new` },
-      { from: `/${slug}-comments`, to: `/${slug}/comments` },
-      { from: `/${slug}-ask`, to: `/${slug}/ask` },
-      { from: `/${slug}-show`, to: `/${slug}/show` },
-      { from: `/${slug}-submit`, to: `/${slug}/submit` },
-    ] as const,
-);
+export const LEGACY_CATEGORY_REDIRECTS: Array<{ from: string; to: string }> = [
+  ...LEGACY_SLUGS.flatMap(
+    (slug) =>
+      [
+        { from: `/${slug}-new`, to: `/${slug}/new` },
+        { from: `/${slug}-comments`, to: `/${slug}/comments` },
+        { from: `/${slug}-ask`, to: `/${slug}/ask` },
+        { from: `/${slug}-show`, to: `/${slug}/show` },
+        { from: `/${slug}-submit`, to: `/${slug}/submit` },
+      ] as const,
+  ),
+  { from: "/depin-new", to: "/podcasts/new" },
+  { from: "/depin-comments", to: "/podcasts/comments" },
+  { from: "/depin-ask", to: "/podcasts/ask" },
+  { from: "/depin-show", to: "/podcasts/show" },
+  { from: "/depin-submit", to: "/podcasts/submit" },
+];
 
 /** `/crypto/jobs-selected` and `/degen/dark-ai/jobs-selected` → instance def (no id in path). */
 export function matchCategoryJobsSelectedPath(pathname: string): CategoryInstanceDef | null {

@@ -32,7 +32,7 @@ function CryptoUser() {
                           <Link to="/crypto" style={{ color: "white" }}>Crypto</Link>{" | "}
                           <Link style={{ color: "white" }} to="/ai">AI</Link>{" | "}
                           <Link style={{ color: "white" }} to="/memecoins">Memecoins</Link>{" | "}
-                          <Link style={{ color: "white" }} to="/depin">Podcasts</Link>{" | "}
+                          <Link style={{ color: "white" }} to="/podcasts">Podcasts</Link>{" | "}
                           <Link style={{ color: "white" }} to="/nft">NFT</Link>{" | "}
                           <Link style={{ color: "white" }} to="/desci">DeSCI</Link>{" | "}
                           <Link style={{ color: "white" }} to="/film">Film</Link>{" | "}

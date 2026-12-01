@@ -225,7 +225,7 @@ const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
       { to: "/memecoins", label: "Memecoins", color: "green" },
     ],
     [
-      { to: "/depin", label: "Podcasts", color: "red" },
+      { to: "/podcasts", label: "Podcasts", color: "red" },
       { to: "/nft", label: "NFT", color: "#d1d10a" },
       { to: "/desci", label: "DeSci", color: "orange" },
     ],
