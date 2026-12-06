@@ -341,43 +341,14 @@ and (max-width : 750px) {
   outline: none;
 }
 
-/* Panorama film-reel ad strip:
- * - Standard desktop (641px–1799px): crisp 2-across ~2.3:1 cinema frames (380–554px wide) so embedded subtitle text stays razor-sharp, with prev/next arrows for the second pair.
- * - Ultrawide desktop (>=1800px): 4-across ~2.28:1 cinema frames (435px+ wide each).
- * - Mobile (<=640px): 1-up swipeable carousel.
- */
+/* Panorama film-reel ad strip (desktop: 4-across ~2.25:1 cinema frames locked strictly inside inner reel; mobile <=640px: 1-up carousel) */
 :root {
-  --panorama-slot-h: clamp(165px, 21vw, 240px);
+  --panorama-slot-h: clamp(92px, 10.6vw, 188px);
   --panorama-strip-h: calc(var(--panorama-slot-h) + 22px);
 }
 
 .panorama-carousel-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 4;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(20, 14, 45, 0.72);
-  color: #ffffff;
-  font-size: 20px;
-  line-height: 1;
-  padding: 0 0 2px 0;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.panorama-carousel-btn--prev {
-  left: 8px;
-}
-
-.panorama-carousel-btn--next {
-  right: 8px;
+  display: none;
 }
 
 .panorama-film-sizer {
@@ -391,15 +362,13 @@ and (max-width : 750px) {
   width: 100%;
   height: var(--panorama-strip-h);
   min-height: var(--panorama-strip-h);
-  padding: 11px 42px;
+  padding: 11px 14px;
 }
 
 .panorama-film-viewport {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
   height: var(--panorama-slot-h);
   max-height: var(--panorama-slot-h);
   min-width: 0;
@@ -407,24 +376,25 @@ and (max-width : 750px) {
 }
 
 .panorama-film-track {
-  display: flex;
-  flex-direction: row;
-  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
   height: var(--panorama-slot-h);
   max-height: var(--panorama-slot-h);
-  transform: translate3d(calc(var(--panorama-pair-index, 0) * -100%), 0, 0);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media only screen and (min-width: 641px) {
+  .panorama-film-track {
+    transform: none !important;
+  }
 }
 
 .panorama-film-slide {
-  flex: 0 0 50%;
-  width: 50%;
   min-width: 0;
   min-height: 0;
   height: var(--panorama-slot-h);
   max-height: var(--panorama-slot-h);
-  padding: 0 6px;
-  box-sizing: border-box;
   overflow: hidden;
 }
 
@@ -442,40 +412,6 @@ and (max-width : 750px) {
   object-fit: cover;
   object-position: center bottom;
   image-rendering: auto;
-}
-
-@media only screen and (min-width: 1800px) {
-  :root {
-    --panorama-slot-h: clamp(195px, 10.6vw, 230px);
-    --panorama-strip-h: calc(var(--panorama-slot-h) + 22px);
-  }
-
-  .panorama-carousel-btn {
-    display: none;
-  }
-
-  .panorama-film-strip {
-    padding: 11px 14px;
-  }
-
-  .panorama-film-viewport {
-    max-width: none;
-  }
-
-  .panorama-film-track {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1fr);
-    gap: 10px;
-    transform: none !important;
-    transition: none;
-  }
-
-  .panorama-film-slide {
-    flex: none;
-    width: auto;
-    padding: 0;
-  }
 }
 
 /* Mobile responsiveness polish */

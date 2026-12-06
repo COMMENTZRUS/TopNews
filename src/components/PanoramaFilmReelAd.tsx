@@ -68,38 +68,17 @@ const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px
 
 type FilmSlot = { href: string; src: string; alt: string };
 
-const FilmReelBody = memo(function FilmReelBody({
-  slots,
-  initialPair = 0,
-}: {
-  slots: FilmSlot[];
-  initialPair?: number;
-}) {
-  const pairCount = Math.max(1, Math.ceil(slots.length / 2));
-  const normalizedInitialPair = ((initialPair % pairCount) + pairCount) % pairCount;
-  const [activeSlide, setActiveSlide] = useState(normalizedInitialPair * 2);
-  const [activePair, setActivePair] = useState(normalizedInitialPair);
+const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
+  const [activeSlide, setActiveSlide] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
-  const stepCarousel = useCallback(
-    (delta: number) => {
-      const isMobile = typeof window !== "undefined" && window.innerWidth <= 640;
-      if (isMobile) {
-        setActiveSlide((prev) => {
-          const next = ((prev + delta) % slots.length + slots.length) % slots.length;
-          setActivePair(Math.floor(next / 2) % pairCount);
-          return next;
-        });
-      } else {
-        setActivePair((prev) => {
-          const next = ((prev + delta) % pairCount + pairCount) % pairCount;
-          setActiveSlide(next * 2);
-          return next;
-        });
-      }
+  const goToSlide = useCallback(
+    (index: number) => {
+      const clamped = ((index % slots.length) + slots.length) % slots.length;
+      setActiveSlide(clamped);
     },
-    [pairCount, slots.length],
+    [slots.length],
   );
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -119,10 +98,10 @@ const FilmReelBody = memo(function FilmReelBody({
       touchStartX.current = null;
       touchStartY.current = null;
       if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy)) {
-        stepCarousel(dx < 0 ? 1 : -1);
+        goToSlide(activeSlide + (dx < 0 ? 1 : -1));
       }
     },
-    [stepCarousel],
+    [activeSlide, goToSlide],
   );
 
   return (
@@ -179,7 +158,7 @@ const FilmReelBody = memo(function FilmReelBody({
         />
       </div>
 
-      {/* Ultrawide (>=1800px): 4-across. Standard desktop (641-1799px): crisp 2-across carousel. Mobile (<=640px): 1-up carousel. */}
+      {/* Desktop (>640px): 4-across film strip. Mobile (<=640px): 1-up swipeable carousel. */}
       <div
         className="panorama-film-viewport"
         onTouchStart={handleTouchStart}
@@ -194,7 +173,6 @@ const FilmReelBody = memo(function FilmReelBody({
               minWidth: 0,
               pointerEvents: "none",
               "--panorama-slide-index": activeSlide,
-              "--panorama-pair-index": activePair,
             } as React.CSSProperties
           }
         >
@@ -214,7 +192,7 @@ const FilmReelBody = memo(function FilmReelBody({
         type="button"
         className="panorama-carousel-btn panorama-carousel-btn--prev"
         aria-label="Previous ad slide"
-        onClick={() => stepCarousel(-1)}
+        onClick={() => goToSlide(activeSlide - 1)}
       >
         ‹
       </button>
@@ -222,7 +200,7 @@ const FilmReelBody = memo(function FilmReelBody({
         type="button"
         className="panorama-carousel-btn panorama-carousel-btn--next"
         aria-label="Next ad slide"
-        onClick={() => stepCarousel(1)}
+        onClick={() => goToSlide(activeSlide + 1)}
       >
         ›
       </button>
@@ -235,7 +213,7 @@ const FilmReelBody = memo(function FilmReelBody({
  * Scroll positioning mutates `transform: translate3d(...)` directly on the portal DOM node
  * inside rAF so scrolling causes zero React re-renders.
  */
-export default function PanoramaFilmReelAd({ stripIndex = 0 }: { stripIndex?: number }) {
+export default function PanoramaFilmReelAd() {
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
   const rafId = useRef(0);
@@ -323,7 +301,7 @@ export default function PanoramaFilmReelAd({ stripIndex = 0 }: { stripIndex?: nu
             role="region"
             aria-label="Sponsored Panorama film strip"
           >
-            <FilmReelBody slots={slots} initialPair={stripIndex} />
+            <FilmReelBody slots={slots} />
           </div>,
           document.body,
         )}
