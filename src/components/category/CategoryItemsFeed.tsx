@@ -9,7 +9,7 @@ import {
   CLIENT_FEED_FRESH_MS,
   FEED_PAGE_SIZE,
   fetchFeedPage,
-  invalidateCachedFeed,
+  invalidateAllCachedFeeds,
   readCachedFeed,
   type CategoryItemsListMode,
   type FeedItem,
@@ -101,6 +101,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     getAccessTokenRef.current = getAccessToken;
   }, [getAccessToken]);
   const gatedAuthReady = isGatedCategory && authenticated;
+  const mutatingCountRef = useRef(0);
+  const lastRefreshAtRef = useRef(0);
 
   useEffect(() => {
     setCurrentPage(0);
@@ -128,24 +130,50 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       setLoading(true);
     }
 
-    if (hasFreshCache) {
-      return () => controller.abort();
-    }
-
-    void (async () => {
+    const loadLatest = async (silent: boolean) => {
+      if (mutatingCountRef.current > 0) return;
+      lastRefreshAtRef.current = Date.now();
       try {
         const token = gatedAuthReady ? await getAccessTokenRef.current() : null;
         const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal, token);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || mutatingCountRef.current > 0) return;
         startTransition(() => setItems(data));
       } catch {
-        /* aborted */
+        /* aborted or transient network error */
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!silent && !controller.signal.aborted) setLoading(false);
       }
-    })();
+    };
 
-    return () => controller.abort();
+    if (!hasFreshCache) {
+      void loadLatest(false);
+    }
+
+    // Keep page 0 near real-time when switching back to the tab or leaving a board open.
+    const maybeRefresh = () => {
+      if (controller.signal.aborted) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (Date.now() - lastRefreshAtRef.current < CLIENT_FEED_FRESH_MS) return;
+      void loadLatest(true);
+    };
+
+    const onVisibilityOrFocus = () => {
+      maybeRefresh();
+    };
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    const pollInterval =
+      currentPage === 0 && !isGatedCategory
+        ? window.setInterval(maybeRefresh, 15_000)
+        : undefined;
+
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      if (pollInterval !== undefined) window.clearInterval(pollInterval);
+    };
   }, [feedKey, isGatedCategory, mode, currentPage, gatedAuthReady]);
 
   const handleVote = async (id: string, isUpvote: boolean) => {
@@ -160,6 +188,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     }
 
     // Optimistic update for instant feel
+    mutatingCountRef.current += 1;
     const delta = isUpvote ? 1 : -1;
     markItemUpvotedLocal(id, isUpvote);
     setItems((prev) =>
@@ -190,7 +219,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
           }),
         );
       }
-      invalidateCachedFeed(mode, feedKey, currentPage);
+      invalidateAllCachedFeeds();
     } catch (error) {
       // Revert on failure
       console.error("Vote error:", error);
@@ -202,6 +231,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
           return { ...it, points: Math.max(0, (it.points ?? 0) - delta) };
         }),
       );
+    } finally {
+      mutatingCountRef.current = Math.max(0, mutatingCountRef.current - 1);
     }
   };
 
@@ -211,9 +242,10 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       login();
       return;
     }
+    mutatingCountRef.current += 1;
     const prevSnapshot = items;
     setItems((prev) => prev.filter((it) => String(it._id ?? it.id ?? "") !== id));
-    invalidateCachedFeed(mode, feedKey, currentPage);
+    invalidateAllCachedFeeds();
     try {
       const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -226,6 +258,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     } catch (error) {
       console.error("Delete error:", error);
       setItems(prevSnapshot);
+    } finally {
+      mutatingCountRef.current = Math.max(0, mutatingCountRef.current - 1);
     }
   };
 

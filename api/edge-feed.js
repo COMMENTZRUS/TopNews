@@ -98,9 +98,9 @@ export default async function handler(req) {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "public, max-age=15, s-maxage=30, stale-while-revalidate=600",
-        "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=600",
-        "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=600",
+        "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=20",
+        "CDN-Cache-Control": "public, s-maxage=5, stale-while-revalidate=20",
+        "Vercel-CDN-Cache-Control": "public, s-maxage=5, stale-while-revalidate=20",
         "X-Feed-Counts-Complete": "1",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",

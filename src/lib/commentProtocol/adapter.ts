@@ -409,16 +409,24 @@ export async function postItemComment(input: {
   invalidateAllCachedFeeds();
 
   if (input.accessToken) {
-    void fetch(`${getApiBase()}/users/me/comment-gate/record`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${input.accessToken}`,
-      },
-      body: JSON.stringify({ itemId: id, category: getCategoryKey() }),
-    }).catch(() => {
-      /* counter update is best-effort */
-    });
+    // Wait briefly so Railway clears its comment-count & feed caches before the user navigates back.
+    await Promise.race([
+      fetch(`${getApiBase()}/users/me/comment-gate/record`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${input.accessToken}`,
+        },
+        body: JSON.stringify({
+          itemId: id,
+          category: getCategoryKey(),
+          pathPrefix: prefix,
+        }),
+      }).catch(() => {
+        /* counter update is best-effort */
+      }),
+      new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+    ]);
 
     const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signed.body);
     if (input.parentId || input.parentAuthor || input.parentAuthorWallet || hasMention) {

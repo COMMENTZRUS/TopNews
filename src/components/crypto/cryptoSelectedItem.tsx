@@ -5,6 +5,7 @@ import { SublineModerationLink } from "../ModerationAnchors";
 import { usePopup } from "../../assets/providers/popupContext";
 import { getApiBase } from "../../lib/apiBase";
 import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
+import { invalidateAllCachedFeeds } from "../../lib/feedPrefetch";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
@@ -58,6 +59,7 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
         const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
           method: "GET",
           headers,
+          cache: "no-store",
           signal: controller.signal,
         });
         if (response.status === 401 || response.status === 403) {
@@ -140,6 +142,7 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
       if (!response.ok) throw new Error("Network response was not ok");
       const updated = (await response.json()) as Item | null;
       if (updated) setItem(updated);
+      invalidateAllCachedFeeds();
     } catch (error) {
       console.error("Vote error:", error);
       markItemUpvotedLocal(itemId, !isUpvote);
@@ -164,7 +167,10 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
           Authorization: `Bearer ${token}`,
         },
       });
-      if (response.ok) setItem(null);
+      if (response.ok) {
+        invalidateAllCachedFeeds();
+        setItem(null);
+      }
     } catch (error) {
       console.error("Delete error:", error);
     }

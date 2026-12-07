@@ -4,7 +4,7 @@ import HeaderMain from "./header";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
 import { getApiBase } from "../lib/apiBase";
-import { invalidateCachedFeed, prefetchCategoryRoute } from "../lib/feedPrefetch";
+import { invalidateAllCachedFeeds, prefetchCategoryRoute } from "../lib/feedPrefetch";
 import {
   hubBarBackground,
   matchCategoryInstance,
@@ -219,8 +219,7 @@ export default function CategoryInstancePage() {
       setUrlMetaNotice(null);
       setShowBountyForm(false);
       setBountyAmountDraft("");
-      invalidateCachedFeed("main", categoryKey, 0);
-      invalidateCachedFeed("newest", categoryKey, 0);
+      invalidateAllCachedFeeds();
       navigate(pathPrefix);
     } finally {
       setSubmitting(false);

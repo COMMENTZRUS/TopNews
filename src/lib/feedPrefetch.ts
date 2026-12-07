@@ -21,9 +21,11 @@ export type FeedItem = {
 };
 
 export const FEED_PAGE_SIZE = 60;
-export const CLIENT_FEED_FRESH_MS = 20_000;
+export const CLIENT_FEED_FRESH_MS = 4_000;
 const CLIENT_FEED_STALE_MS = 10 * 60_000;
 const SESSION_STORAGE_PREFIX = "tn_feed_v4:";
+const FEED_DIRTY_STORAGE_KEY = "tn_feed_dirty_until";
+const FEED_DIRTY_WINDOW_MS = 30_000;
 const MAX_SESSION_ENTRIES = 8;
 
 const LEGACY_PUT_ENDPOINTS: Record<CategoryItemsListMode, string> = {
@@ -40,8 +42,44 @@ type CachedFeedEntry = {
 
 type EarlyPrefetchHandle = {
   key: string;
+  fresh?: boolean;
   promise: Promise<FeedItem[] | null>;
 };
+
+let memoryFeedDirtyUntil = 0;
+
+export function markFeedMutated(windowMs = FEED_DIRTY_WINDOW_MS): void {
+  const until = Date.now() + windowMs;
+  if (until > memoryFeedDirtyUntil) memoryFeedDirtyUntil = until;
+  if (typeof window !== "undefined") {
+    window.__tnPrefetchFeed = undefined;
+    try {
+      window.sessionStorage.setItem(FEED_DIRTY_STORAGE_KEY, String(until));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function isFeedDirty(): boolean {
+  const now = Date.now();
+  if (memoryFeedDirtyUntil > now) return true;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = Number(window.sessionStorage.getItem(FEED_DIRTY_STORAGE_KEY) || 0);
+      if (raw > now) {
+        memoryFeedDirtyUntil = raw;
+        return true;
+      }
+      if (raw > 0) {
+        window.sessionStorage.removeItem(FEED_DIRTY_STORAGE_KEY);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
+}
 
 declare global {
   interface Window {
@@ -152,6 +190,7 @@ export function invalidateCachedFeed(
 ): void {
   const key = feedCacheKey(mode, categoryKey, pageNum);
   memoryFeedCache.delete(key);
+  markFeedMutated();
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.removeItem(`${SESSION_STORAGE_PREFIX}${key}`);
@@ -163,6 +202,7 @@ export function invalidateCachedFeed(
 
 export function invalidateAllCachedFeeds(): void {
   memoryFeedCache.clear();
+  markFeedMutated();
   if (typeof window !== "undefined") {
     try {
       const storage = window.sessionStorage;
@@ -230,9 +270,16 @@ export async function fetchFeedPage(
   const safePage = Math.max(0, pageNum || 0);
   const cacheKey = `${mode}:${resolvedKey}:${safePage}`;
   const isGated = resolvedKey === "a-rich-mans-news";
+  const dirty = isFeedDirty();
+  const inFlightKey = dirty ? `${cacheKey}:fresh` : cacheKey;
 
   // 1. Consume early inline HTML prefetch promise if it matches this exact public feed!
-  if (!isGated && typeof window !== "undefined" && window.__tnPrefetchFeed?.key === cacheKey) {
+  if (
+    !isGated &&
+    typeof window !== "undefined" &&
+    window.__tnPrefetchFeed?.key === cacheKey &&
+    (!dirty || window.__tnPrefetchFeed.fresh)
+  ) {
     const early = window.__tnPrefetchFeed;
     window.__tnPrefetchFeed = undefined;
     try {
@@ -248,7 +295,7 @@ export async function fetchFeedPage(
 
   // 2. Deduplicate concurrent in-flight fetches for public feeds (e.g. hover prefetch + mount).
   if (!isGated && !accessToken) {
-    const existing = inFlightFeedRequests.get(cacheKey);
+    const existing = inFlightFeedRequests.get(inFlightKey);
     if (existing) {
       return existing;
     }
@@ -267,7 +314,7 @@ export async function fetchFeedPage(
       : {};
 
     const canUseEdgeFeed =
-      !import.meta.env.DEV && !isGated && !accessToken && safePage <= 5;
+      !import.meta.env.DEV && !isGated && !accessToken && safePage <= 5 && !dirty;
     if (canUseEdgeFeed) {
       try {
         const edgeRes = await fetch(`/api/edge-feed?${params.toString()}`, {
@@ -292,10 +339,15 @@ export async function fetchFeedPage(
       }
     }
 
+    if (dirty) {
+      params.set("fresh", "1");
+    }
+
     try {
       const getRes = await fetch(`${base}/items/feed?${params.toString()}`, {
         method: "GET",
         headers: authHeaders,
+        cache: dirty ? "no-store" : "default",
         signal,
       });
       if (getRes.ok) {
@@ -347,9 +399,9 @@ export async function fetchFeedPage(
 
   if (!isGated && !accessToken) {
     const p = runFetch().finally(() => {
-      inFlightFeedRequests.delete(cacheKey);
+      inFlightFeedRequests.delete(inFlightKey);
     });
-    inFlightFeedRequests.set(cacheKey, p);
+    inFlightFeedRequests.set(inFlightKey, p);
     return p;
   }
 

@@ -64,15 +64,25 @@
           var key = mode + ":" + cat + ":0";
           var isLocal =
             location.hostname === "localhost" || location.hostname === "127.0.0.1";
+          var dirtyUntil = 0;
+          try {
+            dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
+          } catch (e) {}
+          var isDirty = dirtyUntil > Date.now();
           var feedUrl =
-            (isLocal ? "/api/topnews/items/feed?mode=" : "/api/edge-feed?mode=") +
+            (isLocal || isDirty ? "/api/topnews/items/feed?mode=" : "/api/edge-feed?mode=") +
             encodeURIComponent(mode) +
             "&cat=" +
             encodeURIComponent(cat) +
-            "&page=0&limit=60";
+            "&page=0&limit=60" +
+            (isDirty ? "&fresh=1" : "");
           window.__tnPrefetchFeed = {
             key: key,
-            promise: fetch(feedUrl, { credentials: "same-origin" })
+            fresh: isDirty,
+            promise: fetch(feedUrl, {
+              credentials: "same-origin",
+              cache: isDirty ? "no-store" : "default"
+            })
               .then(function (r) {
                 return r.ok && r.headers.get("x-feed-counts-complete") !== "0"
                   ? r.json()
