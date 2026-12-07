@@ -20,21 +20,45 @@ const PSYOP_ANIME_HREF = "https://psyopanime.ai";
 /** Insert this ad after every N feed headlines (1-based index in the list). */
 export const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 
-const FILM_STRIP_IMAGE_URLS: [string, string, string, string] = [
-  adReelSword,
-  adReelBoat,
-  adReelReporter,
-  adReelArmy,
+type FilmSlot = {
+  href: string;
+  src: string;
+  alt: string;
+  caption?: string;
+};
+
+const FILM_STRIP_SLOTS: readonly { src: string; alt: string; caption?: string }[] = [
+  {
+    src: adReelSword,
+    alt: "PsyopAnime sponsored creative",
+  },
+  {
+    src: adReelBoat,
+    alt: "PsyopAnime — At the end of the twenty-second century,",
+    caption: "At the end of the twenty-second century,",
+  },
+  {
+    src: adReelReporter,
+    alt: "PsyopAnime — Some say there are cannons as large as a full moon..",
+    caption: "Some say there are cannons as large as a full moon..",
+  },
+  {
+    src: adReelArmy,
+    alt: "PsyopAnime — More details are emerging",
+    caption: "More details are emerging",
+  },
 ];
 
 function SideImageAd({
   href,
   src,
   alt,
+  caption,
 }: {
   href: string;
   src: string;
   alt: string;
+  caption?: string;
 }) {
   return (
     <a
@@ -42,6 +66,7 @@ function SideImageAd({
       target="_blank"
       rel="noreferrer noopener sponsored"
       style={{
+        position: "relative",
         display: "block",
         borderRadius: "2px",
         overflow: "hidden",
@@ -57,6 +82,11 @@ function SideImageAd({
         loading="lazy"
         decoding="async"
       />
+      {caption ? (
+        <span className="panorama-film-caption" aria-hidden="true">
+          {caption}
+        </span>
+      ) : null}
     </a>
   );
 }
@@ -65,8 +95,6 @@ const filmStripBackground =
   "linear-gradient(180deg, #2a2357 0%, #6c5bb8 12%, #241b4c 26%, #241b4c 74%, #6c5bb8 88%, #2a2357 100%)";
 
 const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.42)";
-
-type FilmSlot = { href: string; src: string; alt: string };
 
 const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
   const [activeSlide, setActiveSlide] = useState(0);
@@ -182,6 +210,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
                 href={slot.href}
                 src={slot.src}
                 alt={slot.alt}
+                caption={slot.caption}
               />
             </div>
           ))}
@@ -209,9 +238,9 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
 });
 
 /**
- * Reserves height in the feed table and portals the full-bleed film strip to `document.body`.
- * Scroll positioning mutates `transform: translate3d(...)` directly on the portal DOM node
- * inside rAF so scrolling causes zero React re-renders.
+ * Reserves height in the feed table and portals the full-bleed film strip to `document.body`
+ * with `position: absolute` (zero `transform: translate3d`) so Chrome renders crisp native
+ * Lanczos image scaling and subpixel-antialiased text instead of a GPU-mipmapped compositor layer.
  */
 export default function PanoramaFilmReelAd() {
   const sizerRef = useRef<HTMLDivElement | null>(null);
@@ -220,10 +249,11 @@ export default function PanoramaFilmReelAd() {
 
   const slots = useMemo<FilmSlot[]>(
     () =>
-      FILM_STRIP_IMAGE_URLS.map((src) => ({
+      FILM_STRIP_SLOTS.map((slot) => ({
         href: PSYOP_ANIME_HREF,
-        src,
-        alt: "PsyopAnime sponsored creative",
+        src: slot.src,
+        alt: slot.alt,
+        caption: slot.caption,
       })),
     [],
   );
@@ -233,16 +263,15 @@ export default function PanoramaFilmReelAd() {
     const portal = portalRef.current;
     if (!sizer || !portal) return;
     const rect = sizer.getBoundingClientRect();
-    const isOffscreen = rect.bottom < -40 || rect.top > window.innerHeight + 40;
-    if (isOffscreen) {
-      portal.style.visibility = "hidden";
-      return;
-    }
+    const offsetParent = portal.offsetParent as HTMLElement | null;
+    const parentTop = offsetParent ? offsetParent.getBoundingClientRect().top : -window.scrollY;
+    const dpr = window.devicePixelRatio || 1;
+    const snappedTop = Math.round((rect.top - parentTop) * dpr) / dpr;
+    portal.style.top = `${snappedTop}px`;
     portal.style.visibility = "visible";
-    portal.style.transform = `translate3d(0, ${Math.round(rect.top)}px, 0)`;
   }, []);
 
-  const onScrollOrResize = useCallback(() => {
+  const scheduleSync = useCallback(() => {
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
       rafId.current = 0;
@@ -254,18 +283,22 @@ export default function PanoramaFilmReelAd() {
     const el = sizerRef.current;
     if (!el) return;
     syncPosition();
-    const ro = new ResizeObserver(() => onScrollOrResize());
+    const ro = new ResizeObserver(() => scheduleSync());
     ro.observe(el);
-    window.addEventListener("scroll", onScrollOrResize, { capture: true, passive: true });
-    window.addEventListener("resize", onScrollOrResize, { passive: true });
+    if (document.body) ro.observe(document.body);
+    window.addEventListener("resize", scheduleSync, { passive: true });
+    // Catch late layout shifts after initial feed rows or web fonts finish settling.
+    const t1 = window.setTimeout(scheduleSync, 150);
+    const t2 = window.setTimeout(scheduleSync, 600);
     return () => {
       ro.disconnect();
-      window.removeEventListener("scroll", onScrollOrResize, { capture: true } as const);
-      window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("resize", scheduleSync);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       if (rafId.current) cancelAnimationFrame(rafId.current);
       rafId.current = 0;
     };
-  }, [onScrollOrResize, syncPosition]);
+  }, [scheduleSync, syncPosition]);
 
   return (
     <>
@@ -287,7 +320,7 @@ export default function PanoramaFilmReelAd() {
             ref={portalRef}
             className="panorama-film-reel-fixed"
             style={{
-              position: "fixed",
+              position: "absolute",
               top: 0,
               left: 0,
               right: 0,

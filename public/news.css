@@ -343,7 +343,7 @@ and (max-width : 750px) {
 
 /* Panorama film-reel ad strip (desktop: 4-across ~2.25:1 cinema frames locked strictly inside inner reel; mobile <=640px: 1-up carousel) */
 :root {
-  --panorama-slot-h: clamp(92px, 10.6vw, 188px);
+  --panorama-slot-h: clamp(114px, 11.2vw, 198px);
   --panorama-strip-h: calc(var(--panorama-slot-h) + 22px);
 }
 
@@ -362,7 +362,7 @@ and (max-width : 750px) {
   width: 100%;
   height: var(--panorama-strip-h);
   min-height: var(--panorama-strip-h);
-  padding: 11px 14px;
+  padding: 11px 8px;
 }
 
 .panorama-film-viewport {
@@ -379,7 +379,7 @@ and (max-width : 750px) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
   height: var(--panorama-slot-h);
   max-height: var(--panorama-slot-h);
 }
@@ -399,6 +399,7 @@ and (max-width : 750px) {
 }
 
 .panorama-film-slide > a {
+  position: relative;
   height: 100%;
   max-height: 100%;
   width: 100%;
@@ -412,6 +413,29 @@ and (max-width : 750px) {
   object-fit: cover;
   object-position: center bottom;
   image-rendering: auto;
+}
+
+.panorama-film-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 20%;
+  padding: 3px 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #0b0b0f;
+  color: #f7c926;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: clamp(10.5px, 0.86vw, 13.5px);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  box-sizing: border-box;
 }
 
 /* Mobile responsiveness polish */
@@ -687,6 +711,13 @@ and (max-width : 750px) {
   .panorama-film-img {
     object-fit: cover;
     object-position: center bottom;
+  }
+
+  .panorama-film-caption {
+    min-height: 21%;
+    padding: 4px 12px 5px;
+    font-size: clamp(11px, 3vw, 14px);
+    line-height: 1.22;
   }
 
   .panorama-carousel-btn {
