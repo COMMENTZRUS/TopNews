@@ -100,8 +100,17 @@ function PrivyStateSync({
   onSync: (snapshot: PrivyBridgeSnapshot) => void;
   onLoginComplete: () => void;
 }) {
-  const { ready, authenticated, user, login, logout, linkWallet, unlinkWallet, getAccessToken } =
-    usePrivyNative();
+  const {
+    ready,
+    authenticated,
+    user,
+    login,
+    logout,
+    linkWallet,
+    unlinkWallet,
+    linkTwitter,
+    getAccessToken,
+  } = usePrivyNative();
   const { wallets: evmWallets } = usePrivyEvmWallets();
   const { wallets: solanaWallets } = usePrivySolanaWallets();
   const { createWallet: createSolanaWallet } = useCreateSolanaWallet();
@@ -291,6 +300,9 @@ function PrivyStateSync({
       unlinkWallet: async (address: string) => {
         await unlinkWallet(address);
       },
+      linkTwitter: () => {
+        linkTwitter();
+      },
       getAccessToken,
       ensureSolanaWallet: async () => {
         if (firstSolanaAddress) return firstSolanaAddress;
@@ -340,6 +352,7 @@ function PrivyStateSync({
     logout,
     linkWallet,
     unlinkWallet,
+    linkTwitter,
     getAccessToken,
     signEvmMessage,
     signSolanaMessage,

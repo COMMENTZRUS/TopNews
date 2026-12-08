@@ -7,6 +7,7 @@ import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
+import { UserBadgesPanel } from "./UserBadgesPanel";
 
 interface User {
   id?: string;
@@ -247,6 +248,7 @@ const IndexSelectedUser: React.FC = () => {
           </tr>
         </tbody>
       </table>
+      <UserBadgesPanel mode="public" username={user.username} />
       {isOwnProfile && (
         <ConnectedWalletsPanel
           og69Verified={user.og69Verified}

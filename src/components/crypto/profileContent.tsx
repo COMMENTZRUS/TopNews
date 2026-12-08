@@ -10,6 +10,7 @@ import { StreakBadge } from "../StreakBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 import { EarningsHistoryPanel } from "./EarningsHistoryPanel";
+import { UserBadgesPanel } from "./UserBadgesPanel";
 
 interface User {
   id?: string;
@@ -520,11 +521,16 @@ const IndexCurrentUser: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
-      <ConnectedWalletsPanel
-        og69Verified={user.og69Verified}
-        onOg69Updated={() => void loadProfile()}
-      />
+      {/* 2. Commenter Badges (40 Collectible Emoji Badges) */}
+      <UserBadgesPanel mode="self" />
+
+      {/* 3. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
+      <div id="connected-wallets">
+        <ConnectedWalletsPanel
+          og69Verified={user.og69Verified}
+          onOg69Updated={() => void loadProfile()}
+        />
+      </div>
 
       {/* 3. Three USDC Wallets & Karma */}
       <UsdcWalletsPanel karma={user.points ?? 0} />
@@ -705,7 +711,7 @@ const IndexCurrentUser: React.FC = () => {
       </div>
 
       {/* 4. Account Settings (About & Email) */}
-      <div style={sectionCardStyle}>
+      <div id="account-bio-section" style={sectionCardStyle}>
         <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "10px" }}>
           Account Details
         </div>

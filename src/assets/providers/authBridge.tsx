@@ -20,6 +20,7 @@ export interface LinkedAccountLike {
   type?: string;
   chainType?: string;
   address?: string;
+  username?: string | null;
   walletClientType?: string;
   connectorType?: string;
   verifiedAt?: string | Date | number;
@@ -30,6 +31,7 @@ export interface AuthUserLike {
   id: string;
   email?: { address?: string };
   wallet?: { address?: string };
+  twitter?: { username?: string | null };
   linkedAccounts?: LinkedAccountLike[];
 }
 
@@ -57,6 +59,7 @@ export interface PrivyBridgeSnapshot {
   logout: () => Promise<void>;
   linkWallet: (chainType?: LinkWalletChainFilter | unknown) => void;
   unlinkWallet: (address: string) => Promise<void>;
+  linkTwitter: () => void;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
   ensureSolanaWallet: () => Promise<string | null>;
@@ -71,6 +74,7 @@ interface AuthBridgeContextValue {
   logout: () => Promise<void>;
   linkWallet: (chainType?: LinkWalletChainFilter | unknown) => void;
   unlinkWallet: (address: string) => Promise<void>;
+  linkTwitter: () => void;
   getAccessToken: () => Promise<string | null>;
   signMessage: SignMessageFn;
   ensureSolanaWallet: () => Promise<string | null>;
@@ -203,6 +207,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     logout: () => Promise<void>;
     linkWallet: (chainType?: LinkWalletChainFilter | unknown) => void;
     unlinkWallet: (address: string) => Promise<void>;
+    linkTwitter: () => void;
     getAccessToken: () => Promise<string | null>;
     signMessage: SignMessageFn;
     ensureSolanaWallet: () => Promise<string | null>;
@@ -213,6 +218,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     unlinkWallet: async () => {
       throw new Error("Wallet unlink unavailable while loading auth");
     },
+    linkTwitter: () => {},
     getAccessToken: async () => null,
     signMessage: async () => {
       throw new Error("Wallet not connected");
@@ -231,6 +237,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       logout: snapshot.logout,
       linkWallet: snapshot.linkWallet,
       unlinkWallet: snapshot.unlinkWallet,
+      linkTwitter: snapshot.linkTwitter,
       getAccessToken: snapshot.getAccessToken,
       signMessage: snapshot.signMessage,
       ensureSolanaWallet: snapshot.ensureSolanaWallet,
@@ -350,6 +357,11 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     },
     [privyAppId, privyEnabled, ready],
   );
+
+  const linkTwitter = useCallback(() => {
+    if (!privyAppId || !privyEnabled || !ready) return;
+    actionsRef.current.linkTwitter();
+  }, [privyAppId, privyEnabled, ready]);
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
     if (!privyEnabled || !ready) return null;
@@ -515,6 +527,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       logout,
       linkWallet,
       unlinkWallet,
+      linkTwitter,
       getAccessToken,
       signMessage,
       ensureSolanaWallet,
@@ -540,6 +553,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       logout,
       linkWallet,
       unlinkWallet,
+      linkTwitter,
       getAccessToken,
       signMessage,
       ensureSolanaWallet,
@@ -584,9 +598,28 @@ function useAuthBridge(): AuthBridgeContextValue {
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `usePrivy()`. */
 export function usePrivy() {
-  const { ready, authenticated, user, login, logout, linkWallet, unlinkWallet, getAccessToken } =
-    useAuthBridge();
-  return { ready, authenticated, user, login, logout, linkWallet, unlinkWallet, getAccessToken };
+  const {
+    ready,
+    authenticated,
+    user,
+    login,
+    logout,
+    linkWallet,
+    unlinkWallet,
+    linkTwitter,
+    getAccessToken,
+  } = useAuthBridge();
+  return {
+    ready,
+    authenticated,
+    user,
+    login,
+    logout,
+    linkWallet,
+    unlinkWallet,
+    linkTwitter,
+    getAccessToken,
+  };
 }
 
 /** Drop-in deferred replacement for `@privy-io/react-auth` `useWallets()`. */
