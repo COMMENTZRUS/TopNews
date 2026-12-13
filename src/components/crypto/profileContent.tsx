@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { usePopup } from "../../assets/providers/popupContext";
 import { getApiBase } from "../../lib/apiBase";
@@ -53,10 +53,38 @@ const sectionCardStyle: React.CSSProperties = {
 
 const IndexCurrentUser: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { ready, authenticated, login, logout, linkWallet, getAccessToken } = usePrivy();
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { setPopupOpen } = usePopup();
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const normalizedPath = location.pathname.replace(/\/+$/, "") || "/profile";
+  const activeTab: "overview" | "badges" | "messages" =
+    normalizedPath === "/profile/badges"
+      ? "badges"
+      : normalizedPath === "/profile/messages"
+        ? "messages"
+        : "overview";
+  const [unlockedBadgeCount, setUnlockedBadgeCount] = useState<number | null>(null);
+
+  const handleNavigateOverviewSection = useCallback(
+    (sectionId: "usdc-wallets" | "connected-wallets" | "account-bio-section") => {
+      navigate(`/profile#${sectionId}`);
+    },
+    [navigate],
+  );
+
+  useEffect(() => {
+    if (activeTab !== "overview" || !location.hash) return;
+    const targetId = location.hash.replace(/^#/, "");
+    if (!targetId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, location.hash]);
 
   const handleLogout = async () => {
     if (loggingOut) return;
@@ -448,7 +476,7 @@ const IndexCurrentUser: React.FC = () => {
             + Connect Wallet
           </button>
           <Link
-            to="/messages"
+            to="/profile/messages"
             style={{
               padding: "5px 10px",
               backgroundColor: unreadDms > 0 ? "#ff6600" : "#053eff",
@@ -521,24 +549,93 @@ const IndexCurrentUser: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Commenter Badges (40 Collectible Emoji Badges) */}
-      <UserBadgesPanel mode="self" />
-
-      {/* 3. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
-      <div id="connected-wallets">
-        <ConnectedWalletsPanel
-          og69Verified={user.og69Verified}
-          onOg69Updated={() => void loadProfile()}
-        />
+      {/* Dashboard Subpage Navigation */}
+      <div
+        role="tablist"
+        aria-label="Dashboard sections"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "6px",
+          margin: "0 0 14px",
+          padding: "6px",
+          backgroundColor: "#eef3f3",
+          border: "1px solid #d5dede",
+          borderRadius: "6px",
+        }}
+      >
+        {(
+          [
+            { key: "overview", to: "/profile", label: "🏠 Overview" },
+            {
+              key: "badges",
+              to: "/profile/badges",
+              label:
+                unlockedBadgeCount !== null
+                  ? `🏅 Badges (${unlockedBadgeCount}/40)`
+                  : "🏅 Badges",
+            },
+            {
+              key: "messages",
+              to: "/profile/messages",
+              label: unreadDms > 0 ? `✉️ Direct Messages (${unreadDms})` : "✉️ Direct Messages",
+            },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.key;
+          return (
+            <Link
+              key={tab.key}
+              to={tab.to}
+              role="tab"
+              aria-selected={isActive}
+              style={{
+                padding: "6px 12px",
+                borderRadius: "4px",
+                textDecoration: "none",
+                fontSize: "12px",
+                fontWeight: isActive ? 700 : 500,
+                backgroundColor: isActive ? "#053eff" : "#ffffff",
+                color: isActive ? "#ffffff" : "#222222",
+                border: isActive ? "1px solid #053eff" : "1px solid #cfd8d8",
+              }}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
       </div>
 
-      {/* 3. Three USDC Wallets & Karma */}
-      <UsdcWalletsPanel karma={user.points ?? 0} />
+      {/* Subpage: Badges (/profile/badges) */}
+      {activeTab === "badges" && (
+        <UserBadgesPanel
+          mode="self"
+          onBadgesLoaded={(p) => setUnlockedBadgeCount(p.unlockedCount)}
+          onNavigateSection={handleNavigateOverviewSection}
+        />
+      )}
 
-      {/* 3b. Daily Prize Pool Earnings History & Commenting Streak */}
-      <EarningsHistoryPanel onStreakLoaded={setStreakDays} />
+      {/* Subpage: Overview (/profile) */}
+      {activeTab === "overview" && (
+        <>
+          {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
+          <div id="connected-wallets">
+            <ConnectedWalletsPanel
+              og69Verified={user.og69Verified}
+              onOg69Updated={() => void loadProfile()}
+            />
+          </div>
 
-      {/* 3. Direct Messages Dashboard & Inbox Rules */}
+          {/* 3. Three USDC Wallets & Karma */}
+          <UsdcWalletsPanel karma={user.points ?? 0} />
+
+          {/* 3b. Daily Prize Pool Earnings History & Commenting Streak */}
+          <EarningsHistoryPanel onStreakLoaded={setStreakDays} />
+        </>
+      )}
+
+      {/* Subpage: Direct Messages (/profile/messages) */}
+      {activeTab === "messages" && (
       <div style={sectionCardStyle}>
         <div
           style={{
@@ -709,8 +806,11 @@ const IndexCurrentUser: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
-      {/* 4. Account Settings (About & Email) */}
+      {/* 4. Account Settings & Post a Job (Overview subpage only) */}
+      {activeTab === "overview" && (
+      <>
       <div id="account-bio-section" style={sectionCardStyle}>
         <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "10px" }}>
           Account Details
@@ -879,6 +979,8 @@ const IndexCurrentUser: React.FC = () => {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 };

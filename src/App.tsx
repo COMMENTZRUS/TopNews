@@ -127,6 +127,8 @@ function App() {
         />
 
         <Route path="/profile" element={<CryptoProfile />} />
+        <Route path="/profile/badges" element={<CryptoProfile />} />
+        <Route path="/profile/messages" element={<CryptoProfile />} />
         <Route path="/crypto-profile-jobs" element={<CryptoProfileJobs />} />
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/messages/:username" element={<MessagesPage />} />

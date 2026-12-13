@@ -121,12 +121,16 @@ type Props = {
   mode: "self" | "public";
   username?: string;
   onBadgesLoaded?: (payload: UserBadgesPayload) => void;
+  onNavigateSection?: (
+    sectionId: "usdc-wallets" | "connected-wallets" | "account-bio-section",
+  ) => void;
 };
 
 export const UserBadgesPanel: React.FC<Props> = ({
   mode,
   username,
   onBadgesLoaded,
+  onNavigateSection,
 }) => {
   const { authenticated, user: privyUser, linkWallet, linkTwitter, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
@@ -310,17 +314,29 @@ export const UserBadgesPanel: React.FC<Props> = ({
       return;
     }
     if (action === "fund_usdc") {
+      if (onNavigateSection) {
+        onNavigateSection("usdc-wallets");
+        return;
+      }
       const el = document.getElementById("usdc-wallets");
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     if (action === "verify_og69") {
+      if (onNavigateSection) {
+        onNavigateSection("connected-wallets");
+        return;
+      }
       const el = document.getElementById("connected-wallets");
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       else window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     if (action === "edit_bio") {
+      if (onNavigateSection) {
+        onNavigateSection("account-bio-section");
+        return;
+      }
       const el = document.getElementById("account-bio-section");
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
