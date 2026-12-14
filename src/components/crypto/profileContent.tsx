@@ -507,19 +507,6 @@ const IndexCurrentUser: React.FC = () => {
             + Connect Wallet
           </button>
           <Link
-            to="/messages"
-            style={{
-              padding: "5px 10px",
-              backgroundColor: unreadDms > 0 ? "#ff6600" : "#053eff",
-              color: "#fff",
-              borderRadius: "4px",
-              textDecoration: "none",
-              fontWeight: 700,
-            }}
-          >
-            Inbox{unreadDms > 0 ? ` (${unreadDms})` : ""}
-          </Link>
-          <Link
             to="/notifications"
             style={{
               padding: "5px 10px",
