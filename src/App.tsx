@@ -97,6 +97,16 @@ function App() {
         />
 
         <Route
+          path="/denizen/ai-hollywood/*"
+          element={
+            <HubSlugReplaceRedirect
+              fromPrefix="/denizen/ai-hollywood"
+              toPrefix="/denizen/travel-destinations"
+            />
+          }
+        />
+
+        <Route
           path="/denizen/longevity/*"
           element={
             <HubSlugReplaceRedirect

@@ -247,7 +247,7 @@ const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
     ],
     [
       { to: "/denizen/online-courses", label: "Learning Tools", color: "brown" },
-      { to: "/denizen/travel-destinations", label: "Destinations", color: "#122ea8" },
+      { to: "/denizen/travel-destinations", label: "AI Hollywood", color: "#122ea8" },
     ],
   ],
   degen: [

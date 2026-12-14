@@ -54,7 +54,7 @@ export const CATEGORY_INSTANCES: CategoryInstanceDef[] = [
   {
     pathPrefix: "/denizen/travel-destinations",
     categoryKey: "travel-destinations",
-    title: "Destinations",
+    title: "AI Hollywood",
     accent: "#122ea8",
   },
   { pathPrefix: "/degen/dark-ai", categoryKey: "dark-ai", title: "Dark AI", accent: "#053eff" },

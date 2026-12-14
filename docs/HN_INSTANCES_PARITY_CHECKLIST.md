@@ -35,7 +35,7 @@ For **each** row, open `{pathPrefix}` and confirm the bar title matches `title` 
 | `/denizen/lo-fi-music` | lo-fi-music | Lo-Fi Music | [ ] |
 | `/denizen/ai-agriculture` | ai-agriculture | AI Agriculture | [ ] |
 | `/denizen/online-courses` | online-courses | Online Courses | [ ] |
-| `/denizen/travel-destinations` | travel-destinations | Destinations | [ ] |
+| `/denizen/travel-destinations` | travel-destinations | AI Hollywood | [ ] |
 | `/degen/dark-ai` | dark-ai | Dark AI | [ ] |
 | `/degen/robotics` | robotics | Robotics | [ ] |
 | `/degen/cyberhacks` | cyberhacks | CyberHacks | [ ] |

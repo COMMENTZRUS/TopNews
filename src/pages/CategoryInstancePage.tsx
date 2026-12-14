@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import HeaderMain from "./header";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
@@ -116,6 +116,14 @@ export default function CategoryInstancePage() {
   };
 
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
+
+  useEffect(() => {
+    if (!parsed) return;
+    document.title = `${parsed.def.title} | TopNews Network`;
+    return () => {
+      document.title = "TopNews Network";
+    };
+  }, [parsed]);
 
   if (!parsed) {
     return (
