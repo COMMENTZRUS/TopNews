@@ -13,19 +13,25 @@ const SPROCKET_H_PX = 7;
 const SPROCKET_SQUARE_PX = 5;
 const SPROCKET_PATTERN_PERIOD_PX = 13;
 const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
+const sprocketHoleGradientVertical = `repeating-linear-gradient(180deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_SQUARE_PX}px, transparent ${SPROCKET_PATTERN_PERIOD_PX}px)`;
 const FILM_Z = 200;
 
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
+const PSYOP_ANIME_CAMPAIGN_ID = "cmp_adv_0e7fbb9d-b";
+const DEFAULT_REEL_HEIGHT_PX = 198;
 
 const PANORAMA_API_URL = (
   import.meta.env.VITE_PANORAMA_MARKET_API || "https://panorama-market-api-production.up.railway.app"
 ).replace(/\/$/, "");
+const PANORAMA_ASSET_ORIGIN = "https://panoramaprotocol.com";
 const TOPNEWS_REEL_PUBLISHER_ID = (
   import.meta.env.VITE_PANORAMA_PUBLISHER_ID || "pub_topnews-network_102437"
 ).trim();
 const TOPNEWS_REEL_PLACEMENT_ID = (
   import.meta.env.VITE_PANORAMA_REEL_PLACEMENT_ID || "pub_topnews-network_102437-1200x198-2da7"
 ).trim();
+
+type FilmReelStyle = "horizontal" | "vertical" | "none";
 
 type PanoramaDecision = {
   decisionId?: string;
@@ -34,9 +40,31 @@ type PanoramaDecision = {
   creativeId?: string;
   creative?: {
     clickUrl?: string;
+    assetUrl?: string;
     title?: string;
+    width?: number;
+    height?: number;
   };
+  placement?: {
+    id?: string;
+    width?: number;
+    height?: number;
+    filmReel?: string;
+    floorOverride?: number;
+    lifecycleStatus?: string;
+  } | null;
 };
+
+type DecisionFetchResult =
+  | { status: "active"; decision: PanoramaDecision }
+  | { status: "paused" }
+  | { status: "error" };
+
+function normalizeFilmReelStyle(raw: unknown): FilmReelStyle {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "none" || s === "vertical" || s === "horizontal") return s;
+  return "horizontal";
+}
 
 function sanitizeHttpsHref(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
@@ -49,6 +77,16 @@ function sanitizeHttpsHref(raw: unknown): string | null {
   return null;
 }
 
+function resolveLiveBannerUrl(decision: PanoramaDecision): string | null {
+  if (!decision.campaignId || decision.campaignId === PSYOP_ANIME_CAMPAIGN_ID) return null;
+  const raw = typeof decision.creative?.assetUrl === "string" ? decision.creative.assetUrl.trim() : "";
+  if (!raw || raw === "/demo/adexample.png") return null;
+  if (/^https:\/\//i.test(raw)) return sanitizeHttpsHref(raw);
+  if (raw.startsWith("/v1/")) return sanitizeHttpsHref(`${PANORAMA_API_URL}${raw}`);
+  if (raw.startsWith("/")) return sanitizeHttpsHref(`${PANORAMA_ASSET_ORIGIN}${raw}`);
+  return null;
+}
+
 function makePanoramaId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -56,7 +94,7 @@ function makePanoramaId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function requestPanoramaDecision(signal?: AbortSignal): Promise<PanoramaDecision | null> {
+async function requestPanoramaDecision(signal?: AbortSignal): Promise<DecisionFetchResult> {
   try {
     const qs = new URLSearchParams({
       placementId: TOPNEWS_REEL_PLACEMENT_ID,
@@ -66,12 +104,13 @@ async function requestPanoramaDecision(signal?: AbortSignal): Promise<PanoramaDe
       method: "GET",
       signal,
     });
-    if (!res.ok || res.status === 204) return null;
+    if (res.status === 204) return { status: "paused" };
+    if (!res.ok) return { status: "error" };
     const json = (await res.json()) as { data?: PanoramaDecision };
-    if (!json?.data?.campaignId || !json.data.decisionToken) return null;
-    return json.data;
+    if (!json?.data?.campaignId || !json.data.decisionToken) return { status: "error" };
+    return { status: "active", decision: json.data };
   } catch {
-    return null;
+    return { status: "error" };
   }
 }
 
@@ -179,10 +218,18 @@ const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px
 
 const FilmReelBody = memo(function FilmReelBody({
   slots,
+  filmReelStyle,
+  customBanner,
+  customHeightPx,
   onSlideClick,
+  onBannerError,
 }: {
   slots: FilmSlot[];
+  filmReelStyle: FilmReelStyle;
+  customBanner: { src: string; href: string; alt: string } | null;
+  customHeightPx: number | null;
   onSlideClick: (slideIndex: number, href: string) => void;
+  onBannerError: () => void;
 }) {
   const [activeSlide, setActiveSlide] = useState(0);
   const touchStartX = useRef<number | null>(null);
@@ -222,11 +269,15 @@ const FilmReelBody = memo(function FilmReelBody({
   return (
     <div
       className="panorama-film-strip"
+      data-panorama-frame={filmReelStyle}
       style={{
         position: "relative",
         overflow: "hidden",
         boxSizing: "border-box",
         pointerEvents: "none",
+        ...(customHeightPx ? { height: `${customHeightPx}px` } : {}),
+        ...(filmReelStyle === "vertical" ? { paddingLeft: "14px", paddingRight: "14px" } : {}),
+        ...(filmReelStyle === "none" ? { paddingTop: "6px", paddingBottom: "6px" } : {}),
       }}
     >
       <div
@@ -235,7 +286,7 @@ const FilmReelBody = memo(function FilmReelBody({
           position: "absolute",
           inset: 0,
           zIndex: 0,
-          filter: `brightness(${FILM_BRIGHTNESS})`,
+          filter: filmReelStyle === "none" ? undefined : `brightness(${FILM_BRIGHTNESS})`,
           pointerEvents: "none",
         }}
       >
@@ -243,86 +294,169 @@ const FilmReelBody = memo(function FilmReelBody({
           style={{
             position: "absolute",
             inset: 0,
-            background: filmStripBackground,
+            background: filmReelStyle === "none" ? "#160d34" : filmStripBackground,
             boxShadow: filmStripInsetShadow,
           }}
         />
-        <span
-          style={{
-            position: "absolute",
-            left: 0,
-            top: `${SPROCKET_INSET_PX}px`,
-            width: "100%",
-            height: `${SPROCKET_H_PX}px`,
-            zIndex: 1,
-            opacity: 0.9,
-            backgroundImage: sprocketHoleGradient,
-          }}
-        />
-        <span
-          style={{
-            position: "absolute",
-            left: 0,
-            bottom: `${SPROCKET_INSET_PX}px`,
-            width: "100%",
-            height: `${SPROCKET_H_PX}px`,
-            zIndex: 1,
-            opacity: 0.9,
-            backgroundImage: sprocketHoleGradient,
-          }}
-        />
+        {filmReelStyle === "horizontal" ? (
+          <>
+            <span
+              style={{
+                position: "absolute",
+                left: 0,
+                top: `${SPROCKET_INSET_PX}px`,
+                width: "100%",
+                height: `${SPROCKET_H_PX}px`,
+                zIndex: 1,
+                opacity: 0.9,
+                backgroundImage: sprocketHoleGradient,
+              }}
+            />
+            <span
+              style={{
+                position: "absolute",
+                left: 0,
+                bottom: `${SPROCKET_INSET_PX}px`,
+                width: "100%",
+                height: `${SPROCKET_H_PX}px`,
+                zIndex: 1,
+                opacity: 0.9,
+                backgroundImage: sprocketHoleGradient,
+              }}
+            />
+          </>
+        ) : filmReelStyle === "vertical" ? (
+          <>
+            <span
+              style={{
+                position: "absolute",
+                top: 0,
+                left: `${SPROCKET_INSET_PX}px`,
+                width: `${SPROCKET_H_PX}px`,
+                height: "100%",
+                zIndex: 1,
+                opacity: 0.9,
+                backgroundImage: sprocketHoleGradientVertical,
+              }}
+            />
+            <span
+              style={{
+                position: "absolute",
+                top: 0,
+                right: `${SPROCKET_INSET_PX}px`,
+                width: `${SPROCKET_H_PX}px`,
+                height: "100%",
+                zIndex: 1,
+                opacity: 0.9,
+                backgroundImage: sprocketHoleGradientVertical,
+              }}
+            />
+          </>
+        ) : null}
       </div>
 
-      {/* Desktop (>640px): 4-across film strip. Mobile (<=640px): 1-up swipeable carousel. */}
-      <div
-        className="panorama-film-viewport"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-      >
+      {customBanner ? (
         <div
-          className="panorama-film-track"
-          style={
-            {
-              position: "relative",
-              zIndex: 1,
-              minWidth: 0,
-              pointerEvents: "none",
-              "--panorama-slide-index": activeSlide,
-            } as React.CSSProperties
-          }
+          style={{
+            position: "relative",
+            zIndex: 1,
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "4px 12px",
+            boxSizing: "border-box",
+          }}
         >
-          {slots.map((slot, i) => (
-            <div key={`${i}-${slot.src}`} className="panorama-film-slide">
-              <SideImageAd
-                href={slot.href}
-                src={slot.src}
-                alt={slot.alt}
-                caption={slot.caption}
-                compactCaption={slot.compactCaption}
-                imgClassName={slot.imgClassName}
-                onClick={() => onSlideClick(i, slot.href)}
-              />
-            </div>
-          ))}
+          <a
+            href={customBanner.href}
+            target="_blank"
+            rel="noreferrer noopener sponsored"
+            onClick={() => onSlideClick(0, customBanner.href)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              maxWidth: "1200px",
+              width: "100%",
+              height: "100%",
+              pointerEvents: "auto",
+            }}
+          >
+            <img
+              src={customBanner.src}
+              alt={customBanner.alt}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={onBannerError}
+              style={{
+                maxWidth: "100%",
+                maxHeight: "100%",
+                width: "auto",
+                height: "100%",
+                objectFit: "contain",
+                display: "block",
+                borderRadius: "4px",
+              }}
+            />
+          </a>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Desktop (>640px): 4-across film strip. Mobile (<=640px): 1-up swipeable carousel. */}
+          <div
+            className="panorama-film-viewport"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+          >
+            <div
+              className="panorama-film-track"
+              style={
+                {
+                  position: "relative",
+                  zIndex: 1,
+                  minWidth: 0,
+                  pointerEvents: "none",
+                  "--panorama-slide-index": activeSlide,
+                } as React.CSSProperties
+              }
+            >
+              {slots.map((slot, i) => (
+                <div key={`${i}-${slot.src}`} className="panorama-film-slide">
+                  <SideImageAd
+                    href={slot.href}
+                    src={slot.src}
+                    alt={slot.alt}
+                    caption={slot.caption}
+                    compactCaption={slot.compactCaption}
+                    imgClassName={slot.imgClassName}
+                    onClick={() => onSlideClick(i, slot.href)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
 
-      <button
-        type="button"
-        className="panorama-carousel-btn panorama-carousel-btn--prev"
-        aria-label="Previous ad slide"
-        onClick={() => goToSlide(activeSlide - 1)}
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        className="panorama-carousel-btn panorama-carousel-btn--next"
-        aria-label="Next ad slide"
-        onClick={() => goToSlide(activeSlide + 1)}
-      >
-        ›
-      </button>
+          <button
+            type="button"
+            className="panorama-carousel-btn panorama-carousel-btn--prev"
+            aria-label="Previous ad slide"
+            onClick={() => goToSlide(activeSlide - 1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="panorama-carousel-btn panorama-carousel-btn--next"
+            aria-label="Next ad slide"
+            onClick={() => goToSlide(activeSlide + 1)}
+          >
+            ›
+          </button>
+        </>
+      )}
     </div>
   );
 });
@@ -350,15 +484,46 @@ export default function PanoramaFilmReelAd({
   const pendingDecisionRef = useRef<Promise<PanoramaDecision | null> | null>(null);
   const impressionSentRef = useRef(false);
   const [liveHref, setLiveHref] = useState<string>(PSYOP_ANIME_HREF);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [filmReelStyle, setFilmReelStyle] = useState<FilmReelStyle>("horizontal");
+  const [customHeightPx, setCustomHeightPx] = useState<number | null>(null);
+  const [customBanner, setCustomBanner] = useState<{ src: string; href: string; alt: string } | null>(null);
 
   const refreshDecision = useCallback((signal?: AbortSignal) => {
-    const p = requestPanoramaDecision(signal).then((decision) => {
-      if (decision) {
-        decisionRef.current = decision;
-        const safe = sanitizeHttpsHref(decision.creative?.clickUrl);
-        if (safe) setLiveHref(safe);
+    const p = requestPanoramaDecision(signal).then((result) => {
+      if (result.status === "paused") {
+        decisionRef.current = null;
+        setIsPaused(true);
+        return null;
       }
-      return decision;
+      if (result.status === "active") {
+        const decision = result.decision;
+        decisionRef.current = decision;
+        setIsPaused(false);
+        const safeHref = sanitizeHttpsHref(decision.creative?.clickUrl) || PSYOP_ANIME_HREF;
+        setLiveHref(safeHref);
+        if (decision.placement?.filmReel) {
+          setFilmReelStyle(normalizeFilmReelStyle(decision.placement.filmReel));
+        }
+        const h = Number(decision.placement?.height || 0);
+        if (Number.isFinite(h) && h > 0 && h !== DEFAULT_REEL_HEIGHT_PX) {
+          setCustomHeightPx(Math.max(90, Math.min(420, Math.round(h))));
+        } else {
+          setCustomHeightPx(null);
+        }
+        const liveImg = resolveLiveBannerUrl(decision);
+        if (liveImg) {
+          setCustomBanner({
+            src: liveImg,
+            href: safeHref,
+            alt: decision.creative?.title || "Sponsored Advertisement",
+          });
+        } else {
+          setCustomBanner(null);
+        }
+        return decision;
+      }
+      return null;
     });
     pendingDecisionRef.current = p;
     return p;
@@ -371,6 +536,7 @@ export default function PanoramaFilmReelAd({
   }, [refreshDecision]);
 
   useEffect(() => {
+    if (isPaused) return;
     const el = sizerRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
     let dwellTimer: number | null = null;
@@ -449,7 +615,7 @@ export default function PanoramaFilmReelAd({
       if (dwellTimer !== null) window.clearTimeout(dwellTimer);
       io.disconnect();
     };
-  }, [categoryKey, slotIndex]);
+  }, [categoryKey, slotIndex, isPaused]);
 
   const handleSlideClick = useCallback(
     (slideIndex: number, href: string) => {
@@ -533,6 +699,7 @@ export default function PanoramaFilmReelAd({
   }, [syncPosition]);
 
   useLayoutEffect(() => {
+    if (isPaused) return;
     const el = sizerRef.current;
     if (!el) return;
     syncPosition();
@@ -551,7 +718,15 @@ export default function PanoramaFilmReelAd({
       if (rafId.current) cancelAnimationFrame(rafId.current);
       rafId.current = 0;
     };
-  }, [scheduleSync, syncPosition]);
+  }, [isPaused, customHeightPx, scheduleSync, syncPosition]);
+
+  const handleBannerError = useCallback(() => {
+    setCustomBanner(null);
+  }, []);
+
+  if (isPaused) {
+    return null;
+  }
 
   return (
     <>
@@ -565,6 +740,7 @@ export default function PanoramaFilmReelAd({
           lineHeight: 0,
           fontSize: 0,
           boxSizing: "border-box",
+          ...(customHeightPx ? { height: `${customHeightPx}px` } : {}),
         }}
       />
       {typeof document !== "undefined" &&
@@ -587,7 +763,14 @@ export default function PanoramaFilmReelAd({
             role="region"
             aria-label="Sponsored Panorama film strip"
           >
-            <FilmReelBody slots={slots} onSlideClick={handleSlideClick} />
+            <FilmReelBody
+              slots={slots}
+              filmReelStyle={filmReelStyle}
+              customBanner={customBanner}
+              customHeightPx={customHeightPx}
+              onSlideClick={handleSlideClick}
+              onBannerError={handleBannerError}
+            />
           </div>,
           document.body,
         )}
