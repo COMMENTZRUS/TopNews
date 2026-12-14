@@ -31,7 +31,7 @@ type Props = { categoryKey: string; mode: CategoryItemsListMode; pathPrefix?: st
  * Reserves exact film-strip height (zero CLS) and only mounts the lazy ad chunk,
  * portal, images, and scroll observers once the user scrolls near the slot.
  */
-const DeferredAdSlot: React.FC = () => {
+const DeferredAdSlot: React.FC<{ categoryKey: string; slotIndex: number }> = ({ categoryKey, slotIndex }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
 
@@ -61,7 +61,7 @@ const DeferredAdSlot: React.FC = () => {
 
   return (
     <Suspense fallback={<div className="panorama-film-sizer" aria-hidden />}>
-      <PanoramaFilmReelAd />
+      <PanoramaFilmReelAd categoryKey={categoryKey} slotIndex={slotIndex} />
     </Suspense>
   );
 };
@@ -365,7 +365,10 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         overflow: "visible",
                       }}
                     >
-                      <DeferredAdSlot />
+                      <DeferredAdSlot
+                        categoryKey={feedKey}
+                        slotIndex={Math.floor((index + 1) / PANORAMA_FILM_REEL_EVERY_N_ROWS)}
+                      />
                     </td>
                   </tr>
                 ) : null}

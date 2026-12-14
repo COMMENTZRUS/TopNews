@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /** Full-resolution high-quality WebP ad-reel slots (~78–174 KB each vs 642–945 KB PNGs) for crisp Retina/desktop text. */
@@ -16,6 +16,64 @@ const sprocketHoleGradient = `repeating-linear-gradient(90deg, rgba(255,255,255,
 const FILM_Z = 200;
 
 const PSYOP_ANIME_HREF = "https://psyopanime.ai";
+
+const PANORAMA_API_URL = (
+  import.meta.env.VITE_PANORAMA_MARKET_API || "https://panorama-market-api-production.up.railway.app"
+).replace(/\/$/, "");
+const TOPNEWS_REEL_PUBLISHER_ID = (
+  import.meta.env.VITE_PANORAMA_PUBLISHER_ID || "pub_topnews-network_102437"
+).trim();
+const TOPNEWS_REEL_PLACEMENT_ID = (
+  import.meta.env.VITE_PANORAMA_REEL_PLACEMENT_ID || "pub_topnews-network_102437-1200x198-2da7"
+).trim();
+
+type PanoramaDecision = {
+  decisionId?: string;
+  decisionToken?: string;
+  campaignId?: string;
+  creativeId?: string;
+  creative?: {
+    clickUrl?: string;
+    title?: string;
+  };
+};
+
+function sanitizeHttpsHref(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "https:") return parsed.toString();
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function makePanoramaId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function requestPanoramaDecision(signal?: AbortSignal): Promise<PanoramaDecision | null> {
+  try {
+    const qs = new URLSearchParams({
+      placementId: TOPNEWS_REEL_PLACEMENT_ID,
+      publisherId: TOPNEWS_REEL_PUBLISHER_ID,
+    });
+    const res = await fetch(`${PANORAMA_API_URL}/v1/display/ads?${qs.toString()}`, {
+      method: "GET",
+      signal,
+    });
+    if (!res.ok || res.status === 204) return null;
+    const json = (await res.json()) as { data?: PanoramaDecision };
+    if (!json?.data?.campaignId || !json.data.decisionToken) return null;
+    return json.data;
+  } catch {
+    return null;
+  }
+}
 
 type FilmSlot = {
   href: string;
@@ -65,6 +123,7 @@ function SideImageAd({
   caption,
   compactCaption,
   imgClassName,
+  onClick,
 }: {
   href: string;
   src: string;
@@ -72,12 +131,14 @@ function SideImageAd({
   caption?: string;
   compactCaption?: boolean;
   imgClassName?: string;
+  onClick?: () => void;
 }) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer noopener sponsored"
+      onClick={onClick}
       style={{
         position: "relative",
         display: "block",
@@ -116,7 +177,13 @@ const filmStripBackground =
 
 const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.42)";
 
-const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }) {
+const FilmReelBody = memo(function FilmReelBody({
+  slots,
+  onSlideClick,
+}: {
+  slots: FilmSlot[];
+  onSlideClick: (slideIndex: number, href: string) => void;
+}) {
   const [activeSlide, setActiveSlide] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -233,6 +300,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
                 caption={slot.caption}
                 compactCaption={slot.compactCaption}
                 imgClassName={slot.imgClassName}
+                onClick={() => onSlideClick(i, slot.href)}
               />
             </div>
           ))}
@@ -259,27 +327,188 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
   );
 });
 
+export type PanoramaFilmReelAdProps = {
+  categoryKey?: string;
+  slotIndex?: number;
+};
+
 /**
  * Reserves height in the feed table and portals the full-bleed film strip to `document.body`
  * with `position: absolute` (zero `transform: translate3d`) so Chrome renders crisp native
  * Lanczos image scaling and subpixel-antialiased text instead of a GPU-mipmapped compositor layer.
  */
-export default function PanoramaFilmReelAd() {
+export default function PanoramaFilmReelAd({
+  categoryKey = "topnews",
+  slotIndex = 1,
+}: PanoramaFilmReelAdProps = {}) {
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
   const rafId = useRef(0);
 
+  const correlationIdRef = useRef<string>(makePanoramaId("corr_tn"));
+  const decisionRef = useRef<PanoramaDecision | null>(null);
+  const pendingDecisionRef = useRef<Promise<PanoramaDecision | null> | null>(null);
+  const impressionSentRef = useRef(false);
+  const [liveHref, setLiveHref] = useState<string>(PSYOP_ANIME_HREF);
+
+  const refreshDecision = useCallback((signal?: AbortSignal) => {
+    const p = requestPanoramaDecision(signal).then((decision) => {
+      if (decision) {
+        decisionRef.current = decision;
+        const safe = sanitizeHttpsHref(decision.creative?.clickUrl);
+        if (safe) setLiveHref(safe);
+      }
+      return decision;
+    });
+    pendingDecisionRef.current = p;
+    return p;
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshDecision(controller.signal);
+    return () => controller.abort();
+  }, [refreshDecision]);
+
+  useEffect(() => {
+    const el = sizerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    let dwellTimer: number | null = null;
+    let cancelled = false;
+
+    const emitImpression = async () => {
+      if (impressionSentRef.current || cancelled) return;
+      impressionSentRef.current = true;
+      const decision =
+        decisionRef.current ||
+        (pendingDecisionRef.current ? await pendingDecisionRef.current : null);
+      if (cancelled || !decision?.campaignId || !decision.decisionToken) {
+        impressionSentRef.current = false;
+        return;
+      }
+      const rect = sizerRef.current?.getBoundingClientRect();
+      try {
+        await fetch(`${PANORAMA_API_URL}/ingest/impression`, {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/json",
+            "x-ecosystem-correlation-id": correlationIdRef.current,
+          },
+          body: JSON.stringify({
+            eventId: makePanoramaId("evt_tn_imp"),
+            placementId: TOPNEWS_REEL_PLACEMENT_ID,
+            campaignId: decision.campaignId,
+            publisherId: TOPNEWS_REEL_PUBLISHER_ID,
+            correlationId: correlationIdRef.current,
+            decisionId: decision.decisionId,
+            decisionToken: decision.decisionToken,
+            creativeId: decision.creativeId,
+            surface: "display",
+            ctx: {
+              source: "topnews-film-reel",
+              categoryKey,
+              slotIndex,
+              viewabilityThreshold: 0.45,
+              dwellMs: 750,
+              pagePath: typeof window !== "undefined" ? window.location.pathname : "",
+              box: rect
+                ? { w: Math.round(rect.width), h: Math.round(rect.height), top: Math.round(rect.top) }
+                : null,
+            },
+          }),
+        });
+      } catch {
+        /* non-blocking telemetry */
+      }
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (impressionSentRef.current) return;
+        const hit = entries.some((e) => e.isIntersecting && e.intersectionRatio >= 0.45);
+        if (hit) {
+          if (dwellTimer === null) {
+            dwellTimer = window.setTimeout(() => {
+              dwellTimer = null;
+              io.disconnect();
+              void emitImpression();
+            }, 750);
+          }
+        } else if (dwellTimer !== null) {
+          window.clearTimeout(dwellTimer);
+          dwellTimer = null;
+        }
+      },
+      { threshold: [0, 0.45, 0.99] },
+    );
+
+    io.observe(el);
+    return () => {
+      cancelled = true;
+      if (dwellTimer !== null) window.clearTimeout(dwellTimer);
+      io.disconnect();
+    };
+  }, [categoryKey, slotIndex]);
+
+  const handleSlideClick = useCallback(
+    (slideIndex: number, href: string) => {
+      void (async () => {
+        const decision =
+          decisionRef.current ||
+          (pendingDecisionRef.current ? await pendingDecisionRef.current : null);
+        if (!decision?.campaignId || !decision.decisionToken) return;
+        // Consume current click token and immediately rotate to a fresh decisionToken for repeat clicks.
+        const usedToken = decision.decisionToken;
+        decisionRef.current = null;
+        void refreshDecision();
+        try {
+          await fetch(`${PANORAMA_API_URL}/ingest/click`, {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              "Content-Type": "application/json",
+              "x-ecosystem-correlation-id": correlationIdRef.current,
+            },
+            body: JSON.stringify({
+              eventId: makePanoramaId("evt_tn_clk"),
+              placementId: TOPNEWS_REEL_PLACEMENT_ID,
+              campaignId: decision.campaignId,
+              publisherId: TOPNEWS_REEL_PUBLISHER_ID,
+              correlationId: correlationIdRef.current,
+              decisionId: decision.decisionId,
+              decisionToken: usedToken,
+              creativeId: decision.creativeId,
+              clickUrl: href,
+              surface: "display",
+              ctx: {
+                source: "topnews-film-reel",
+                categoryKey,
+                slotIndex,
+                slideIndex,
+                pagePath: typeof window !== "undefined" ? window.location.pathname : "",
+              },
+            }),
+          });
+        } catch {
+          /* non-blocking telemetry */
+        }
+      })();
+    },
+    [categoryKey, refreshDecision, slotIndex],
+  );
+
   const slots = useMemo<FilmSlot[]>(
     () =>
       FILM_STRIP_SLOTS.map((slot) => ({
-        href: PSYOP_ANIME_HREF,
+        href: liveHref,
         src: slot.src,
         alt: slot.alt,
         caption: slot.caption,
         compactCaption: slot.compactCaption,
         imgClassName: slot.imgClassName,
       })),
-    [],
+    [liveHref],
   );
 
   const syncPosition = useCallback(() => {
@@ -358,7 +587,7 @@ export default function PanoramaFilmReelAd() {
             role="region"
             aria-label="Sponsored Panorama film strip"
           >
-            <FilmReelBody slots={slots} />
+            <FilmReelBody slots={slots} onSlideClick={handleSlideClick} />
           </div>,
           document.body,
         )}
