@@ -22,9 +22,15 @@ type FilmSlot = {
   src: string;
   alt: string;
   caption?: string;
+  compactCaption?: boolean;
 };
 
-const FILM_STRIP_SLOTS: readonly { src: string; alt: string; caption?: string }[] = [
+const FILM_STRIP_SLOTS: readonly {
+  src: string;
+  alt: string;
+  caption?: string;
+  compactCaption?: boolean;
+}[] = [
   {
     src: adReelSword,
     alt: "PsyopAnime sponsored creative",
@@ -38,6 +44,7 @@ const FILM_STRIP_SLOTS: readonly { src: string; alt: string; caption?: string }[
     src: adReelReporter,
     alt: "PsyopAnime — Some say there are cannons as large as a full moon..",
     caption: "Some say there are cannons as large as a full moon..",
+    compactCaption: true,
   },
   {
     src: adReelArmy,
@@ -51,11 +58,13 @@ function SideImageAd({
   src,
   alt,
   caption,
+  compactCaption,
 }: {
   href: string;
   src: string;
   alt: string;
   caption?: string;
+  compactCaption?: boolean;
 }) {
   return (
     <a
@@ -80,7 +89,14 @@ function SideImageAd({
         decoding="async"
       />
       {caption ? (
-        <span className="panorama-film-caption" aria-hidden="true">
+        <span
+          className={
+            compactCaption
+              ? "panorama-film-caption panorama-film-caption--compact"
+              : "panorama-film-caption"
+          }
+          aria-hidden="true"
+        >
           {caption}
         </span>
       ) : null}
@@ -208,6 +224,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
                 src={slot.src}
                 alt={slot.alt}
                 caption={slot.caption}
+                compactCaption={slot.compactCaption}
               />
             </div>
           ))}
@@ -251,6 +268,7 @@ export default function PanoramaFilmReelAd() {
         src: slot.src,
         alt: slot.alt,
         caption: slot.caption,
+        compactCaption: slot.compactCaption,
       })),
     [],
   );
