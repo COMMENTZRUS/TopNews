@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
+import { useCommentVote } from "../../hooks/useCommentVote";
 import RenderReplies from "./renderReplies";
-import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
-import { fetchRecentComments, voteComment, type LegacyComment } from "../../lib/commentProtocol/adapter";
+import { fetchRecentComments, type LegacyComment } from "../../lib/commentProtocol/adapter";
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { Og69Badge } from "../Og69Badge";
@@ -15,12 +14,13 @@ import { StreakBadge } from "../StreakBadge";
 type CommentsPageProps = { categoryKey?: string; pathPrefix?: string };
 
 const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pathPrefix }) => {
-  const apiCategory = resolveCategoryFeedKey(categoryKey);
+  const apiCategory = categoryKey;
   const basePathPrefix = pathPrefix ?? pathPrefixForCategoryKey(apiCategory);
   const [comments, setComments] = useState<LegacyComment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const { login, authenticated, getAccessToken } = usePrivy();
-  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { username, upvotedSubmissionIds } = useViewerSession();
 
   useEffect(() => {
     let cancelled = false;
@@ -40,78 +40,68 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
     return () => {
       cancelled = true;
     };
-  }, [pageNumber, apiCategory, authenticated, getAccessToken]);
+  }, [pageNumber, apiCategory, authenticated, getAccessToken, refreshNonce]);
 
-  const handleDeleteComment = async (id: string) => {
-    setComments((prev) => prev.filter((comment) => comment._id !== id));
-  };
+  const adjustPoints = useCallback((id: string, delta: number) => {
+    setComments((prev) =>
+      prev.map((c) => (c._id === id ? { ...c, points: c.points + delta } : c)),
+    );
+  }, []);
 
-  const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    try {
-      const token = await getAccessToken();
-      if (!token) {
-        login();
-        return;
-      }
-      markItemUpvotedLocal(id, isUpvote);
-      setComments((prev) =>
-        prev.map((c) =>
-          c._id === id ? { ...c, points: c.points + (isUpvote ? 1 : -1) } : c,
-        ),
-      );
-      await voteComment(id, isUpvote, token);
-    } catch (error) {
-      console.error("Error voting on comment:", error);
-    }
-  };
+  const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustPoints });
 
   return (
     <div>
       {comments.map((comment) => {
-        const isUpvoted = upvotedSubmissionIds.has(comment._id);
+        const isUpvoted = !comment.isLegacy && upvotedSubmissionIds.has(comment._id);
+        const itemId = String(comment.item ?? "").trim();
+        const replyQuery = itemId ? `?item=${encodeURIComponent(itemId)}` : "";
+
         return (
           <div key={comment._id} style={{ marginBottom: "14px" }}>
             <div className="default">
               <div style={{ marginTop: "2px", marginBottom: "-10px" }}>
                 <span className="comhead">
-                  <span
-                    style={{
-                      fontSize: "10px",
-                      marginRight: "4px",
-                      marginLeft: "4px",
-                    }}
-                  >
-                    <img
+                  {!comment.isLegacy ? (
+                    <span
                       style={{
-                        cursor: "pointer",
-                        marginRight: "8px",
-                        visibility: isUpvoted ? "hidden" : "visible",
+                        fontSize: "10px",
+                        marginRight: "4px",
+                        marginLeft: "4px",
                       }}
-                      id={comment._id}
-                      onClick={() => void handleVoteComment(comment._id, true)}
-                      src="/tpp.png"
-                      height="18"
-                      width="18"
-                      loading="lazy"
-                      decoding="async"
-                      alt="Upvote"
-                      className="cnCommentUpVote"
-                    />
-                  </span>
-                  <Link
-                    className="cnUser"
-                    style={{ cursor: "pointer" }}
-                    to={
-                      comment.author
-                        ? `/user/${encodeURIComponent(String(comment.author))}`
-                        : "/user"
-                    }
-                    onClick={() => {
-                      localStorage.setItem("SelectedUser", String(comment.author ?? ""));
-                    }}
-                  >
-                    {comment.author}
-                  </Link>
+                    >
+                      <img
+                        style={{
+                          cursor: "pointer",
+                          marginRight: "8px",
+                          visibility: isUpvoted ? "hidden" : "visible",
+                        }}
+                        id={comment._id}
+                        onClick={() => void handleVoteComment(comment._id, true, comment.isLegacy)}
+                        src="/tpp.png"
+                        height="18"
+                        width="18"
+                        loading="lazy"
+                        decoding="async"
+                        alt="Upvote"
+                        className="cnCommentUpVote"
+                      />
+                    </span>
+                  ) : null}
+                  {comment.author ? (
+                    <Link
+                      className="cnUser"
+                      style={{ cursor: "pointer" }}
+                      to={`/user/${encodeURIComponent(String(comment.author))}`}
+                      onClick={() => {
+                        localStorage.setItem("SelectedUser", String(comment.author));
+                      }}
+                    >
+                      {comment.author}
+                    </Link>
+                  ) : (
+                    <span className="cnUser">anon</span>
+                  )}
                   <Og69Badge verified={comment.og69Verified} />
                   <StreakBadge days={comment.streakDays} />{" "}
                   <span
@@ -124,45 +114,47 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                   <span style={{ pointerEvents: "none", cursor: "default" }}>
                     | {comment.points} points
                   </span>{" "}
-                  <CommentTrustBadge
-                    commitmentStatus={comment.commitmentStatus}
-                    verifiedOnChain={comment.verifiedOnChain}
-                    humanityTier={comment.humanityTier}
-                    onChainBatchId={comment.onChainBatchId}
-                    authorWallet={comment.authorWallet}
-                    commentId={comment._id}
-                  />{" "}
-                  <span>
-                    <Link
-                      className="cnContext"
-                      style={{ cursor: "pointer" }}
-                      id={`${comment.item}%`}
-                      to={itemThreadHref(basePathPrefix, String(comment.item ?? ""))}
-                      onClick={() =>
-                        primeItemThreadNavigation(basePathPrefix, apiCategory, String(comment.item ?? ""))
-                      }
+                  {!comment.isLegacy ? (
+                    <>
+                      <CommentTrustBadge
+                        commitmentStatus={comment.commitmentStatus}
+                        verifiedOnChain={comment.verifiedOnChain}
+                        humanityTier={comment.humanityTier}
+                        onChainBatchId={comment.onChainBatchId}
+                        authorWallet={comment.authorWallet}
+                        commentId={comment._id}
+                      />{" "}
+                    </>
+                  ) : null}
+                  {itemId ? (
+                    <span>
+                      <Link
+                        className="cnContext"
+                        style={{ cursor: "pointer" }}
+                        id={`${itemId}%`}
+                        to={itemThreadHref(basePathPrefix, itemId)}
+                        onClick={() =>
+                          primeItemThreadNavigation(basePathPrefix, apiCategory, itemId)
+                        }
+                      >
+                        | context
+                      </Link>{" "}
+                    </span>
+                  ) : null}
+                  {!comment.isLegacy ? (
+                    <a
+                      style={{
+                        visibility: isUpvoted ? "visible" : "hidden",
+                        pointerEvents: isUpvoted ? "auto" : "none",
+                        cursor: "pointer",
+                      }}
+                      id={`${comment._id}$`}
+                      className="cnCommentDownVote"
+                      onClick={() => void handleVoteComment(comment._id, false, comment.isLegacy)}
                     >
-                      | context
-                    </Link>{" "}
-                  </span>
-                  <ThreadModerationLink
-                    author={comment.author}
-                    viewerName={username}
-                    anchorId={`${comment._id}[`}
-                    onClick={() => void handleDeleteComment(comment._id)}
-                  />{" "}
-                  <a
-                    style={{
-                      visibility: isUpvoted ? "visible" : "hidden",
-                      pointerEvents: isUpvoted ? "auto" : "none",
-                      cursor: "pointer",
-                    }}
-                    id={`${comment._id}$`}
-                    className="cnCommentDownVote"
-                    onClick={() => void handleVoteComment(comment._id, false)}
-                  >
-                    | unvote
-                  </a>
+                      | unvote
+                    </a>
+                  ) : null}
                 </span>
               </div>
               <br />
@@ -178,7 +170,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                         id={`${comment._id}&`}
                         rel="nofollow"
                         style={{ cursor: "pointer" }}
-                        to={`${basePathPrefix}/comments/selected/${encodeURIComponent(comment._id)}`}
+                        to={`${basePathPrefix}/comments/selected/${encodeURIComponent(comment._id)}${replyQuery}`}
                         onClick={(e) => {
                           const viewer = username ?? localStorage.getItem("username");
                           if (!viewer || viewer === "null") {
@@ -187,6 +179,9 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                             return;
                           }
                           localStorage.setItem("selectedCommentIn", comment._id);
+                          if (itemId) {
+                            primeItemThreadNavigation(basePathPrefix, apiCategory, itemId);
+                          }
                         }}
                       >
                         reply
@@ -202,6 +197,8 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                   replies={comment.replies}
                   replyNodes={comment.replyNodes}
                   pathPrefix={basePathPrefix}
+                  itemId={itemId}
+                  onReplyPosted={() => setRefreshNonce((n) => n + 1)}
                 />
               </div>
             ) : null}

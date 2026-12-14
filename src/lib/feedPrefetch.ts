@@ -1,6 +1,6 @@
 import { getApiBase } from "./apiBase";
-import { resolveCategoryFeedKey } from "./categoryFeedKey";
 import { matchCategoryInstance } from "./categoryInstances";
+import { threadCommentCount } from "./itemThreadPath";
 
 export type CategoryItemsListMode = "main" | "newest" | "ask" | "show";
 
@@ -95,11 +95,11 @@ export function feedCacheKey(
   categoryKey: string,
   pageNum: number,
 ): string {
-  return `${mode}:${resolveCategoryFeedKey(categoryKey)}:${Math.max(0, pageNum || 0)}`;
+  return `${mode}:${categoryKey}:${Math.max(0, pageNum || 0)}`;
 }
 
 function isGatedCategoryKey(categoryKey: string): boolean {
-  return resolveCategoryFeedKey(categoryKey) === "a-rich-mans-news";
+  return categoryKey === "a-rich-mans-news";
 }
 
 function readSessionFeed(key: string): CachedFeedEntry | undefined {
@@ -126,7 +126,6 @@ function writeSessionFeed(key: string, entry: CachedFeedEntry): void {
   try {
     const storage = window.sessionStorage;
     const fullKey = `${SESSION_STORAGE_PREFIX}${key}`;
-    // Keep sessionStorage footprint bounded to the most recent public feeds.
     const feedKeys: Array<{ k: string; at: number }> = [];
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i);
@@ -230,27 +229,13 @@ function preserveKnownCommentCounts(
   const prevCounts = new Map<string, number>();
   for (const item of previous) {
     const id = String(item._id ?? item.id ?? "");
-    const count =
-      typeof item.commentCount === "number"
-        ? item.commentCount
-        : typeof item.comments === "number"
-          ? item.comments
-          : Array.isArray(item.comments)
-            ? item.comments.length
-            : 0;
+    const count = threadCommentCount(item);
     if (id && count > 0) prevCounts.set(id, count);
   }
   if (prevCounts.size === 0) return incoming;
   return incoming.map((item) => {
     const id = String(item._id ?? item.id ?? "");
-    const cur =
-      typeof item.commentCount === "number"
-        ? item.commentCount
-        : typeof item.comments === "number"
-          ? item.comments
-          : Array.isArray(item.comments)
-            ? item.comments.length
-            : 0;
+    const cur = threadCommentCount(item);
     const prev = id ? prevCounts.get(id) : undefined;
     if (cur === 0 && prev && prev > 0) {
       return { ...item, commentCount: prev, comments: prev };
@@ -266,12 +251,12 @@ export async function fetchFeedPage(
   signal?: AbortSignal,
   accessToken?: string | null,
 ): Promise<FeedItem[]> {
-  const resolvedKey = resolveCategoryFeedKey(categoryKey);
   const safePage = Math.max(0, pageNum || 0);
-  const cacheKey = `${mode}:${resolvedKey}:${safePage}`;
-  const isGated = resolvedKey === "a-rich-mans-news";
+  const cacheKey = `${mode}:${categoryKey}:${safePage}`;
+  const isGated = isGatedCategoryKey(categoryKey);
   const dirty = isFeedDirty();
   const inFlightKey = dirty ? `${cacheKey}:fresh` : cacheKey;
+  const canShareInFlight = !isGated && !accessToken;
 
   // 1. Consume early inline HTML prefetch promise if it matches this exact public feed!
   if (
@@ -285,7 +270,7 @@ export async function fetchFeedPage(
     try {
       const earlyItems = await early.promise;
       if (Array.isArray(earlyItems)) {
-        writeCachedFeed(mode, resolvedKey, safePage, earlyItems);
+        writeCachedFeed(mode, categoryKey, safePage, earlyItems);
         return earlyItems;
       }
     } catch {
@@ -293,19 +278,23 @@ export async function fetchFeedPage(
     }
   }
 
-  // 2. Deduplicate concurrent in-flight fetches for public feeds (e.g. hover prefetch + mount).
-  if (!isGated && !accessToken) {
+  // 2. Deduplicate concurrent in-flight fetches for public feeds (e.g. hover prefetch + StrictMode mount).
+  // Shared public requests deliberately omit individual caller AbortSignals so caller #1 unmounting
+  // cannot abort a shared request awaited by caller #2.
+  if (canShareInFlight) {
     const existing = inFlightFeedRequests.get(inFlightKey);
     if (existing) {
       return existing;
     }
   }
 
+  const fetchSignal = canShareInFlight ? undefined : signal;
+
   const runFetch = async (): Promise<FeedItem[]> => {
     const base = getApiBase();
     const params = new URLSearchParams({
       mode,
-      cat: resolvedKey,
+      cat: categoryKey,
       page: String(safePage),
       limit: String(FEED_PAGE_SIZE),
     });
@@ -319,18 +308,18 @@ export async function fetchFeedPage(
       try {
         const edgeRes = await fetch(`/api/edge-feed?${params.toString()}`, {
           method: "GET",
-          signal,
+          signal: fetchSignal,
         });
         if (edgeRes.ok) {
           const data = (await edgeRes.json()) as FeedItem[];
           const rawItems = Array.isArray(data) ? data : [];
           const countsComplete = edgeRes.headers.get("x-feed-counts-complete") !== "0";
-          const existingCached = readCachedFeed(mode, resolvedKey, safePage)?.items;
+          const existingCached = readCachedFeed(mode, categoryKey, safePage)?.items;
           const items = countsComplete
             ? rawItems
             : preserveKnownCommentCounts(rawItems, existingCached);
           if (countsComplete) {
-            writeCachedFeed(mode, resolvedKey, safePage, items);
+            writeCachedFeed(mode, categoryKey, safePage, items);
           }
           return items;
         }
@@ -348,20 +337,20 @@ export async function fetchFeedPage(
         method: "GET",
         headers: authHeaders,
         cache: dirty ? "no-store" : "default",
-        signal,
+        signal: fetchSignal,
       });
       if (getRes.ok) {
         const data = (await getRes.json()) as FeedItem[];
         const rawItems = Array.isArray(data) ? data : [];
         const countsComplete = getRes.headers.get("x-feed-counts-complete") !== "0";
         const existingCached = !isGated
-          ? readCachedFeed(mode, resolvedKey, safePage)?.items
+          ? readCachedFeed(mode, categoryKey, safePage)?.items
           : undefined;
         const items = countsComplete
           ? rawItems
           : preserveKnownCommentCounts(rawItems, existingCached);
         if (!isGated && countsComplete) {
-          writeCachedFeed(mode, resolvedKey, safePage, items);
+          writeCachedFeed(mode, categoryKey, safePage, items);
         }
         return items;
       }
@@ -379,16 +368,16 @@ export async function fetchFeedPage(
           headers: { "Content-Type": "application/json", ...authHeaders },
           body: JSON.stringify(
             useTop100
-              ? { cat: resolvedKey, limit: FEED_PAGE_SIZE }
-              : { pageNumber: safePage, cat: resolvedKey },
+              ? { cat: categoryKey, limit: FEED_PAGE_SIZE }
+              : { pageNumber: safePage, cat: categoryKey },
           ),
-          signal,
+          signal: fetchSignal,
         },
       );
       if (!response.ok) throw new Error(`Error: ${response.status}`);
       const data = (await response.json()) as FeedItem[];
       const items = Array.isArray(data) ? data : [];
-      if (!isGated) writeCachedFeed(mode, resolvedKey, safePage, items);
+      if (!isGated) writeCachedFeed(mode, categoryKey, safePage, items);
       return items;
     } catch (error) {
       if ((error as { name?: string })?.name === "AbortError") throw error;
@@ -397,7 +386,7 @@ export async function fetchFeedPage(
     }
   };
 
-  if (!isGated && !accessToken) {
+  if (canShareInFlight) {
     const p = runFetch().finally(() => {
       inFlightFeedRequests.delete(inFlightKey);
     });

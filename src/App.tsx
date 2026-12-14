@@ -50,19 +50,16 @@ class RouteErrorBoundary extends Component<
   }
 }
 
-const DenizenSection = lazy(() => import("./pages/DenizenSection"));
-const DegenSection = lazy(() => import("./pages/DegenSection"));
+const HubSectionPage = lazy(() => import("./pages/HubSectionPage"));
 const CryptoProfile = lazy(() => import("./pages/cryptoProfile"));
 const CryptoUser = lazy(() => import("./pages/cryptoUser"));
-const CryptoCommentSelected = lazy(() => import("./pages/cryptoCommentSelected"));
-const CryptoReplySelected = lazy(() => import("./pages/cryptoReplySelected"));
-const CryptoNewsItemShell = lazy(() => import("./pages/CryptoNewsItemShell"));
+const CommentReplyPage = lazy(() => import("./pages/CommentReplyPage"));
+const CategoryItemPage = lazy(() => import("./pages/CategoryItemPage"));
 const CategoryJobSelectedPage = lazy(() => import("./pages/CategoryJobSelectedPage"));
 const CryptoUserSubmissions = lazy(() => import("./pages/cryptoUserSubmissions"));
 const CryptoUserComments = lazy(() => import("./pages/cryptoUserComments"));
 const CryptoUserVotes = lazy(() => import("./pages/cryptoUserVotes"));
 const CryptoProfileJobs = lazy(() => import("./pages/cryptoProfileJobs"));
-const AINewsItem = lazy(() => import("./pages/aiNewsItem"));
 const MessagesPage = lazy(() => import("./pages/MessagesPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const LeaderboardPage = lazy(() => import("./pages/LeaderboardPage"));
@@ -77,8 +74,8 @@ function App() {
       <Suspense fallback={<div style={{ padding: 16 }}>Loading...</div>}>
         <Routes>
         <Route path="/" element={<TopNewsNetwork />} />
-        <Route path="/denizen" element={<DenizenSection />} />
-        <Route path="/degen" element={<DegenSection />} />
+        <Route path="/denizen" element={<HubSectionPage hub="denizen" />} />
+        <Route path="/degen" element={<HubSectionPage hub="degen" />} />
         <Route path="/angel" element={<Navigate to="/denizen" replace />} />
         <Route path="/demon" element={<Navigate to="/degen" replace />} />
 
@@ -153,14 +150,14 @@ function App() {
           <Route
             key={`${inst.pathPrefix}-csel`}
             path={`${inst.pathPrefix}/comments/selected/:id`}
-            element={maybeGateCategory(inst.categoryKey, <CryptoCommentSelected />)}
+            element={maybeGateCategory(inst.categoryKey, <CommentReplyPage />)}
           />
         ))}
         {CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-crep`}
             path={`${inst.pathPrefix}/comments/reply/:id`}
-            element={maybeGateCategory(inst.categoryKey, <CryptoReplySelected />)}
+            element={maybeGateCategory(inst.categoryKey, <CommentReplyPage isReply />)}
           />
         ))}
 
@@ -170,11 +167,7 @@ function App() {
             path={`${inst.pathPrefix}/item/:id`}
             element={maybeGateCategory(
               inst.categoryKey,
-              inst.categoryKey === "AI" ? (
-                <AINewsItem />
-              ) : (
-                <CryptoNewsItemShell categoryKey={inst.categoryKey} />
-              ),
+              <CategoryItemPage categoryKey={inst.categoryKey} />,
             )}
           />
         ))}

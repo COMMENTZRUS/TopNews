@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { getHubMenuRows, type HubId } from "../lib/categoryInstances";
 import { prefetchCategoryRoute } from "../lib/feedPrefetch";
 
 const hubLogoSlotBase: CSSProperties = {
@@ -175,7 +176,7 @@ export function HubBrandedLogoImage({
   );
 }
 
-export type HubRoute = "main" | "denizen" | "degen";
+export type HubRoute = HubId;
 
 const CLASSIC_HOME_ARIA = "Back to Top News home menu";
 
@@ -209,65 +210,6 @@ function ClassicEmoji({ src, fallback, alt }: { src?: string; fallback: string; 
   );
 }
 
-type HubMenuItem = {
-  to: string;
-  label: string;
-  color: string;
-  /** Optional emoji-only display (renders without text underline, with tooltip/aria-label from `label`). */
-  emoji?: string;
-};
-
-const HUB_MENU_ROWS: Record<HubRoute, HubMenuItem[][]> = {
-  main: [
-    [
-      { to: "/crypto", label: "Crypto", color: "#053eff" },
-      { to: "/ai", label: "AI", color: "purple" },
-      { to: "/memecoins", label: "Memecoins", color: "green" },
-    ],
-    [
-      { to: "/podcasts", label: "Podcasts", color: "red" },
-      { to: "/nft", label: "NFT", color: "#d1d10a" },
-      { to: "/desci", label: "DeSci", color: "orange" },
-    ],
-    [
-      { to: "/film", label: "Film", color: "#000000" },
-      { to: "/gaming", label: "Gaming", color: "green" },
-    ],
-  ],
-  denizen: [
-    [
-      { to: "/denizen/good-books", label: "Books", color: "#053eff" },
-      { to: "/denizen/open-source-ai", label: "Open Source AI", color: "purple" },
-      { to: "/denizen/cool-hardware", label: "Cool Hardware", color: "green" },
-    ],
-    [
-      { to: "/denizen/nature", label: "Nature", color: "#5d6d2a" },
-      { to: "/denizen/health-and-fitness", label: "Longevity", color: "red" },
-      { to: "/denizen/ai-agriculture", label: "AI Agriculture", color: "orange" },
-    ],
-    [
-      { to: "/denizen/online-courses", label: "Learning Tools", color: "brown" },
-      { to: "/denizen/travel-destinations", label: "AI Hollywood", color: "#122ea8" },
-    ],
-  ],
-  degen: [
-    [
-      { to: "/degen/dark-ai", label: "Dark AI", color: "#053eff" },
-      { to: "/degen/robotics", label: "Robotics", color: "orange" },
-      { to: "/degen/cyberhacks", label: "CyberHacks", color: "green" },
-    ],
-    [
-      { to: "/degen/psychedelia", label: "Psychedelia", color: "#5d6d2a" },
-      { to: "/degen/gangsta-rap", label: "Gangsta Rap", color: "black" },
-      { to: "/degen/politics", label: "Politics", color: "purple" },
-    ],
-    [
-      { to: "/degen/sportsbetting", label: "Sportsbetting", color: "red" },
-      { to: "/degen/degen", label: "DEGEN", color: "#122ea8" },
-    ],
-  ],
-};
-
 /**
  * Centered compact rows matching the original TopNews / Denizen / Degen menu style.
  * Scales smoothly on mobile so rows stay centered and links never wrap mid-label or collide with flanks.
@@ -281,7 +223,7 @@ export function HubCategoryNavigation({
 }) {
   const leftIsHomeSmiley = hub === "denizen";
   const rightIsHomeSmiley = hub === "degen";
-  const rows = HUB_MENU_ROWS[hub];
+  const rows = getHubMenuRows(hub);
 
   return (
     <nav
@@ -316,15 +258,15 @@ export function HubCategoryNavigation({
           <div key={rowIdx} className="tn-hub-row">
             {row.map((item) => (
               <Link
-                key={item.to}
+                key={item.pathPrefix}
                 className="tn-hub-link"
-                style={{ color: item.color }}
-                to={item.to}
-                onPointerEnter={() => prefetchCategoryRoute(item.to)}
-                onFocus={() => prefetchCategoryRoute(item.to)}
-                onTouchStart={() => prefetchCategoryRoute(item.to)}
+                style={{ color: item.accent }}
+                to={item.pathPrefix}
+                onPointerEnter={() => prefetchCategoryRoute(item.pathPrefix)}
+                onFocus={() => prefetchCategoryRoute(item.pathPrefix)}
+                onTouchStart={() => prefetchCategoryRoute(item.pathPrefix)}
               >
-                <u>{item.label}</u>
+                <u>{item.title}</u>
               </Link>
             ))}
           </div>

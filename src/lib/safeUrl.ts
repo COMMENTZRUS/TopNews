@@ -51,15 +51,18 @@ export function timeSince(dateInput: Date | string | undefined | null): string {
   const ts = date.getTime();
   if (Number.isNaN(ts)) return "";
   const seconds = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  let interval = seconds / 31536000;
-  if (interval > 1) return `${Math.floor(interval)} years ago`;
-  interval = seconds / 2592000;
-  if (interval > 1) return `${Math.floor(interval)} months ago`;
-  interval = seconds / 86400;
-  if (interval > 1) return `${Math.floor(interval)} days ago`;
-  interval = seconds / 3600;
-  if (interval > 1) return `${Math.floor(interval)} hours ago`;
-  interval = seconds / 60;
-  if (interval > 1) return `${Math.floor(interval)} minutes ago`;
-  return `${Math.floor(seconds)} seconds ago`;
+  const units: Array<[number, string]> = [
+    [31536000, "year"],
+    [2592000, "month"],
+    [86400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+  ];
+  for (const [unitSeconds, label] of units) {
+    const value = Math.floor(seconds / unitSeconds);
+    if (value >= 1) {
+      return `${value} ${label}${value === 1 ? "" : "s"} ago`;
+    }
+  }
+  return `${seconds} second${seconds === 1 ? "" : "s"} ago`;
 }

@@ -6,7 +6,7 @@ type Props = { fromPrefix: string; toPrefix: string };
 export function HubSlugReplaceRedirect({ fromPrefix, toPrefix }: Props) {
   const { pathname, search, hash } = useLocation();
   if (!pathname.startsWith(fromPrefix)) {
-    return <Navigate to="/denizen" replace />;
+    return <Navigate to={toPrefix} replace />;
   }
   const to = pathname.replace(fromPrefix, toPrefix) + search + hash;
   return <Navigate to={to} replace />;

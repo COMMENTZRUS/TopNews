@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch } from "../../lib/apiClient";
 import { safeExternalHref } from "../../lib/safeUrl";
+import { fmtUsdc } from "../../lib/usdcFormat";
 
 interface StreakSummary {
   currentStreak: number;
@@ -36,25 +37,14 @@ interface PayoutHistoryResponse {
   history: PayoutHistoryRow[];
 }
 
-function fmtUsdc(microStr: string): string {
-  try {
-    const raw = BigInt(microStr || "0");
-    const whole = raw / 1_000_000n;
-    const frac = raw % 1_000_000n;
-    const four = (frac / 100n).toString().padStart(4, "0").replace(/0+$/, "");
-    const dec = four.length < 2 ? four.padEnd(2, "0") : four;
-    return `$${whole.toLocaleString("en-US")}.${dec}`;
-  } catch {
-    return "$0.00";
-  }
-}
-
 export const EarningsHistoryPanel: React.FC<{
   onStreakLoaded?: (streakDays: number) => void;
 }> = ({ onStreakLoaded }) => {
   const { authenticated, getAccessToken } = usePrivy();
   const [data, setData] = useState<PayoutHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const onStreakLoadedRef = useRef(onStreakLoaded);
+  onStreakLoadedRef.current = onStreakLoaded;
 
   const loadHistory = useCallback(async () => {
     if (!authenticated) {
@@ -64,22 +54,22 @@ export const EarningsHistoryPanel: React.FC<{
     try {
       const token = await getAccessToken();
       if (!token) return;
-      const res = await fetch(`${getApiBase()}/pools/me/history`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await apiFetch("/pools/me/history", {
+        token,
         cache: "no-store",
       });
       if (!res.ok) return;
       const json = (await res.json()) as PayoutHistoryResponse;
       setData(json);
-      if (onStreakLoaded) {
-        onStreakLoaded(Number(json?.streak?.currentStreak ?? 0));
+      if (onStreakLoadedRef.current) {
+        onStreakLoadedRef.current(Number(json?.streak?.currentStreak ?? 0));
       }
     } catch {
       /* non-blocking */
     } finally {
       setLoading(false);
     }
-  }, [authenticated, getAccessToken, onStreakLoaded]);
+  }, [authenticated, getAccessToken]);
 
   useEffect(() => {
     void loadHistory();

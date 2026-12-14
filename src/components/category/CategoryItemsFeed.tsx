@@ -1,9 +1,9 @@
-import React, { lazy, Suspense, useEffect, useRef, useState, startTransition } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, startTransition } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
+import { useItemVote } from "../../hooks/useItemVote";
 import { SublineModerationLink } from "../ModerationAnchors";
-import { getApiBase } from "../../lib/apiBase";
-import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
+import { apiFetch } from "../../lib/apiClient";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import {
   CLIENT_FEED_FRESH_MS,
@@ -20,7 +20,6 @@ import { displayItemEmoji } from "../../lib/submitEmojis";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
-/** Keep in sync with `PanoramaFilmReelAd` export. */
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 const INITIAL_VISIBLE_COUNT = 20;
 
@@ -57,31 +56,18 @@ const DeferredAdSlot: React.FC = () => {
   }, [visible]);
 
   if (!visible) {
-    return (
-      <div
-        ref={hostRef}
-        className="panorama-film-sizer"
-        aria-hidden
-      />
-    );
+    return <div ref={hostRef} className="panorama-film-sizer" aria-hidden />;
   }
 
   return (
-    <Suspense
-      fallback={
-        <div
-          className="panorama-film-sizer"
-          aria-hidden
-        />
-      }
-    >
+    <Suspense fallback={<div className="panorama-film-sizer" aria-hidden />}>
       <PanoramaFilmReelAd />
     </Suspense>
   );
 };
 
 const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pathPrefixProp }) => {
-  const feedKey = resolveCategoryFeedKey(categoryKey);
+  const feedKey = categoryKey;
   const isGatedCategory = feedKey === "a-rich-mans-news";
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
   const [currentPage, setCurrentPage] = useState(0);
@@ -95,7 +81,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_COUNT);
 
   const { login, authenticated, getAccessToken } = usePrivy();
-  const { upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { upvotedSubmissionIds } = useViewerSession();
   const getAccessTokenRef = useRef(getAccessToken);
   useEffect(() => {
     getAccessTokenRef.current = getAccessToken;
@@ -104,12 +90,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   const mutatingCountRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
 
-  useEffect(() => {
-    setCurrentPage(0);
-    setVisibleCount(INITIAL_VISIBLE_COUNT);
-  }, [feedKey, mode]);
-
-  // Paint the first 30 headlines immediately (fills above-the-fold), then expand the rest on next frame.
+  // Paint the first 20 headlines immediately (fills above-the-fold), then expand the rest on next frame.
   useEffect(() => {
     if (items.length <= visibleCount) return;
     const raf = requestAnimationFrame(() => {
@@ -149,7 +130,6 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       void loadLatest(false);
     }
 
-    // Keep page 0 near real-time when switching back to the tab or leaving a board open.
     const maybeRefresh = () => {
       if (controller.signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -157,12 +137,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       void loadLatest(true);
     };
 
-    const onVisibilityOrFocus = () => {
-      maybeRefresh();
-    };
-
-    window.addEventListener("focus", onVisibilityOrFocus);
-    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    window.addEventListener("focus", maybeRefresh);
+    document.addEventListener("visibilitychange", maybeRefresh);
     const pollInterval =
       currentPage === 0 && !isGatedCategory
         ? window.setInterval(maybeRefresh, 15_000)
@@ -170,27 +146,13 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
     return () => {
       controller.abort();
-      window.removeEventListener("focus", onVisibilityOrFocus);
-      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      window.removeEventListener("focus", maybeRefresh);
+      document.removeEventListener("visibilitychange", maybeRefresh);
       if (pollInterval !== undefined) window.clearInterval(pollInterval);
     };
   }, [feedKey, isGatedCategory, mode, currentPage, gatedAuthReady]);
 
-  const handleVote = async (id: string, isUpvote: boolean) => {
-    if (!authenticated) {
-      login();
-      return;
-    }
-    const token = await getAccessToken();
-    if (!token) {
-      login();
-      return;
-    }
-
-    // Optimistic update for instant feel
-    mutatingCountRef.current += 1;
-    const delta = isUpvote ? 1 : -1;
-    markItemUpvotedLocal(id, isUpvote);
+  const handleOptimisticPoints = useCallback((id: string, delta: number) => {
     setItems((prev) =>
       prev.map((it) => {
         const rowId = String(it._id ?? it.id ?? "");
@@ -198,43 +160,27 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         return { ...it, points: Math.max(0, (it.points ?? 0) + delta) };
       }),
     );
+  }, []);
 
-    const endpoint = isUpvote ? "upVote" : "downVote";
-    try {
-      const response = await fetch(`${getApiBase()}/items/${endpoint}/${encodeURIComponent(id)}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({}),
-      });
-      if (!response.ok) throw new Error("Vote request failed");
-      const updated = (await response.json()) as FeedItem | null;
-      if (updated && typeof updated.points === "number") {
-        setItems((prev) =>
-          prev.map((it) => {
-            const rowId = String(it._id ?? it.id ?? "");
-            return rowId === id ? { ...it, points: updated.points } : it;
-          }),
-        );
-      }
-      invalidateAllCachedFeeds();
-    } catch (error) {
-      // Revert on failure
-      console.error("Vote error:", error);
-      markItemUpvotedLocal(id, !isUpvote);
-      setItems((prev) =>
-        prev.map((it) => {
-          const rowId = String(it._id ?? it.id ?? "");
-          if (rowId !== id) return it;
-          return { ...it, points: Math.max(0, (it.points ?? 0) - delta) };
-        }),
-      );
-    } finally {
-      mutatingCountRef.current = Math.max(0, mutatingCountRef.current - 1);
-    }
-  };
+  const handleServerItem = useCallback((id: string, updated: FeedItem) => {
+    if (typeof updated.points !== "number") return;
+    setItems((prev) =>
+      prev.map((it) => {
+        const rowId = String(it._id ?? it.id ?? "");
+        return rowId === id ? { ...it, points: updated.points } : it;
+      }),
+    );
+  }, []);
+
+  const handleMutatingChange = useCallback((delta: 1 | -1) => {
+    mutatingCountRef.current = Math.max(0, mutatingCountRef.current + delta);
+  }, []);
+
+  const { voteItem: handleVote } = useItemVote<FeedItem>({
+    onOptimisticPoints: handleOptimisticPoints,
+    onServerItem: handleServerItem,
+    onMutatingChange: handleMutatingChange,
+  });
 
   const handleDelete = async (id: string) => {
     const token = await getAccessToken();
@@ -247,12 +193,9 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     setItems((prev) => prev.filter((it) => String(it._id ?? it.id ?? "") !== id));
     invalidateAllCachedFeeds();
     try {
-      const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`/items/${encodeURIComponent(id)}`, {
         method: "DELETE",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        token,
       });
       if (!response.ok) throw new Error("Delete failed");
     } catch (error) {

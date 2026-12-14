@@ -2,15 +2,16 @@ import React, { useCallback, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { usePopup } from "../../assets/providers/popupContext";
-import { getApiBase } from "../../lib/apiBase";
-import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { apiFetch, extractApiError, isAbortError } from "../../lib/apiClient";
+import { CATEGORY_INSTANCES, pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { timeSince } from "../../lib/safeUrl";
+import { isValidEmail } from "../../lib/validation";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 import { EarningsHistoryPanel } from "./EarningsHistoryPanel";
-import { UserBadgesPanel } from "./UserBadgesPanel";
+import { UserBadgesPanel, type UserBadgesPayload } from "./UserBadgesPanel";
 
 interface User {
   id?: string;
@@ -66,7 +67,13 @@ const IndexCurrentUser: React.FC = () => {
       : normalizedPath === "/profile/messages"
         ? "messages"
         : "overview";
-  const [unlockedBadgeCount, setUnlockedBadgeCount] = useState<number | null>(null);
+  const [badgeCounts, setBadgeCounts] = useState<{ unlocked: number; total: number } | null>(null);
+  const handleBadgesLoaded = useCallback((p: UserBadgesPayload) => {
+    setBadgeCounts({ unlocked: p.unlockedCount, total: p.totalCount });
+    if (typeof p.streakDays === "number" && p.streakDays > 0) {
+      setStreakDays(p.streakDays);
+    }
+  }, []);
 
   const handleNavigateOverviewSection = useCallback(
     (sectionId: "usdc-wallets" | "connected-wallets" | "account-bio-section") => {
@@ -115,15 +122,22 @@ const IndexCurrentUser: React.FC = () => {
   const [emailInput, setEmailInput] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [aboutInput, setAboutInput] = useState("");
+  const [savingAbout, setSavingAbout] = useState(false);
   const [aboutSavedMsg, setAboutSavedMsg] = useState<string | null>(null);
+  const [aboutError, setAboutError] = useState<string | null>(null);
+  const [savingEmail, setSavingEmail] = useState(false);
   const [dmMode, setDmMode] = useState<"open" | "reputation" | "paid">("open");
   const [dmMinRep, setDmMinRep] = useState("10");
   const [dmPrice, setDmPrice] = useState("5");
   const [emailNotifications, setEmailNotifications] = useState(true);
+  const [savingDm, setSavingDm] = useState(false);
   const [dmSavedMsg, setDmSavedMsg] = useState<string | null>(null);
+  const [dmError, setDmError] = useState<string | null>(null);
 
   // Post a Job (collapsible so dashboard stays clean & uncluttered)
   const [showJobForm, setShowJobForm] = useState(false);
+  const [submittingJob, setSubmittingJob] = useState(false);
+  const [jobError, setJobError] = useState<string | null>(null);
   const [jobDetails, setJobDetails] = useState({
     title: "",
     url: "",
@@ -148,19 +162,9 @@ const IndexCurrentUser: React.FC = () => {
           return;
         }
         const [meRes, inboxRes, summaryRes] = await Promise.all([
-          fetch(`${getApiBase()}/users/me`, {
-            method: "GET",
-            headers: { Authorization: `Bearer ${token}` },
-            signal,
-          }),
-          fetch(`${getApiBase()}/messages/inbox`, {
-            headers: { Authorization: `Bearer ${token}` },
-            signal,
-          }).catch(() => null),
-          fetch(`${getApiBase()}/notifications/summary`, {
-            headers: { Authorization: `Bearer ${token}` },
-            signal,
-          }).catch(() => null),
+          apiFetch("/users/me", { method: "GET", token, signal }),
+          apiFetch("/messages/inbox", { token, signal }).catch(() => null),
+          apiFetch("/notifications/summary", { token, signal }).catch(() => null),
         ]);
 
         if (!meRes.ok) {
@@ -211,7 +215,7 @@ const IndexCurrentUser: React.FC = () => {
           }
         }
       } catch (error) {
-        if ((error as { name?: string })?.name === "AbortError") return;
+        if (isAbortError(error)) return;
         console.error("Fetch error:", error);
         if (!signal?.aborted) {
           setProfileError(
@@ -236,40 +240,42 @@ const IndexCurrentUser: React.FC = () => {
     setChangeEmail((prev) => !prev);
   };
 
-  const updateUserField = async (field: string, value: string) => {
+  const updateUserField = async (field: "about" | "email", value: string) => {
     const userId = user?.id ?? user?._id;
     if (!userId) return;
+    if (field === "about" && savingAbout) return;
+    if (field === "email" && savingEmail) return;
+
     if (field === "email") {
       const clean = value.trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      if (!isValidEmail(clean)) {
         setEmailError("Please enter a valid email address.");
         return;
       }
       setEmailError(null);
       value = clean;
+      setSavingEmail(true);
+    } else {
+      setAboutError(null);
+      setAboutSavedMsg(null);
+      setSavingAbout(true);
     }
-    const token = await getAccessToken();
-    if (!token) {
-      login();
-      return;
-    }
+
     try {
-      const response = await fetch(`${getApiBase()}/users/${encodeURIComponent(userId)}`, {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const response = await apiFetch(`/users/${encodeURIComponent(userId)}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ [field]: value }),
+        token,
+        json: { [field]: value },
       });
       if (!response.ok) {
-        const err = (await response.json().catch(() => null)) as {
-          message?: string | string[];
-        } | null;
-        const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
-        if (field === "email") {
-          setEmailError(msg || `Unable to update email (${response.status})`);
-        }
+        const msg = await extractApiError(response, `Unable to update ${field} (${response.status})`);
+        if (field === "email") setEmailError(msg);
+        else setAboutError(msg);
         return;
       }
       const updatedUser = (await response.json()) as User;
@@ -282,60 +288,85 @@ const IndexCurrentUser: React.FC = () => {
     } catch (error) {
       console.error("Update error:", error);
       if (field === "email") setEmailError("Network error updating email.");
+      else setAboutError("Network error updating about.");
+    } finally {
+      if (field === "email") setSavingEmail(false);
+      else setSavingAbout(false);
     }
   };
 
   const createJob = async () => {
-    if (!jobDetails.category) return;
-    const token = await getAccessToken();
-    if (!token) {
-      login();
+    if (submittingJob) return;
+    setJobError(null);
+    if (!jobDetails.category) {
+      setJobError("Please select a job board category.");
       return;
     }
+    if (!jobDetails.title.trim()) {
+      setJobError("Job title is required.");
+      return;
+    }
+    setSubmittingJob(true);
     try {
-      const response = await fetch(`${getApiBase()}/jobs`, {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const response = await apiFetch("/jobs", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          title: jobDetails.title,
-          url: jobDetails.url,
-          text: jobDetails.body || undefined,
+        token,
+        json: {
+          title: jobDetails.title.trim(),
+          url: jobDetails.url.trim(),
+          text: jobDetails.body.trim() || undefined,
           category: jobDetails.category,
-        }),
+        },
       });
-      if (!response.ok) throw new Error("Error posting job");
+      if (!response.ok) {
+        setJobError(await extractApiError(response, `Error posting job (${response.status})`));
+        return;
+      }
       navigate(`${pathPrefixForCategoryKey(jobDetails.category)}/jobs`);
     } catch (error) {
       console.error("Job posting error:", error);
+      setJobError("Network error posting job. Please try again.");
+    } finally {
+      setSubmittingJob(false);
     }
   };
 
   const saveDmSettings = async () => {
-    const token = await getAccessToken();
-    if (!token) {
-      login();
-      return;
-    }
+    if (savingDm) return;
     setDmSavedMsg(null);
-    const res = await fetch(`${getApiBase()}/messages/settings`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        dmMode,
-        dmMinReputationUsdc: Number(dmMinRep) || 0,
-        dmPriceUsdc: Number(dmPrice) || 0,
-        emailNotifications,
-      }),
-    });
-    if (res.ok) {
+    setDmError(null);
+    setSavingDm(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const res = await apiFetch("/messages/settings", {
+        method: "PUT",
+        token,
+        json: {
+          dmMode,
+          dmMinReputationUsdc: Number(dmMinRep) || 0,
+          dmPriceUsdc: Number(dmPrice) || 0,
+          emailNotifications,
+        },
+      });
+      if (!res.ok) {
+        setDmError(await extractApiError(res, `Failed to save DM settings (${res.status})`));
+        return;
+      }
       setDmSavedMsg("Saved");
       setTimeout(() => setDmSavedMsg(null), 2000);
+    } catch {
+      setDmError("Network error saving DM settings.");
+    } finally {
+      setSavingDm(false);
     }
   };
 
@@ -571,8 +602,8 @@ const IndexCurrentUser: React.FC = () => {
               key: "badges",
               to: "/profile/badges",
               label:
-                unlockedBadgeCount !== null
-                  ? `🏅 Badges (${unlockedBadgeCount}/40)`
+                badgeCounts !== null
+                  ? `🏅 Badges (${badgeCounts.unlocked}/${badgeCounts.total})`
                   : "🏅 Badges",
             },
             {
@@ -610,7 +641,7 @@ const IndexCurrentUser: React.FC = () => {
       {activeTab === "badges" && (
         <UserBadgesPanel
           mode="self"
-          onBadgesLoaded={(p) => setUnlockedBadgeCount(p.unlockedCount)}
+          onBadgesLoaded={handleBadgesLoaded}
           onNavigateSection={handleNavigateOverviewSection}
         />
       )}
@@ -619,12 +650,10 @@ const IndexCurrentUser: React.FC = () => {
       {activeTab === "overview" && (
         <>
           {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
-          <div id="connected-wallets">
-            <ConnectedWalletsPanel
-              og69Verified={user.og69Verified}
-              onOg69Updated={() => void loadProfile()}
-            />
-          </div>
+          <ConnectedWalletsPanel
+            og69Verified={user.og69Verified}
+            onOg69Updated={() => void loadProfile()}
+          />
 
           {/* 3. Three USDC Wallets & Karma */}
           <UsdcWalletsPanel karma={user.points ?? 0} />
@@ -794,14 +823,16 @@ const IndexCurrentUser: React.FC = () => {
               />{" "}
               Email me for new DMs, USDC tips, and bounty awards
             </label>
-            <div style={{ marginTop: "6px" }}>
+            <div style={{ marginTop: "6px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <button
                 type="button"
+                disabled={savingDm}
                 onClick={() => void saveDmSettings()}
-                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: savingDm ? "wait" : "pointer" }}
               >
-                Save DM &amp; Notification Settings
+                {savingDm ? "Saving..." : "Save DM & Notification Settings"}
               </button>
+              {dmError ? <span style={{ color: "#c00", fontSize: "11px" }}>{dmError}</span> : null}
             </div>
           </div>
         </div>
@@ -837,14 +868,16 @@ const IndexCurrentUser: React.FC = () => {
               fontFamily: "Verdana, Geneva, sans-serif",
             }}
           />
-          <div style={{ marginTop: "6px" }}>
+          <div style={{ marginTop: "6px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <button
               type="button"
+              disabled={savingAbout}
               onClick={() => void updateUserField("about", aboutInput)}
-              style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+              style={{ fontSize: "11px", padding: "4px 10px", cursor: savingAbout ? "wait" : "pointer" }}
             >
-              {user.about ? "Update About" : "Save About"}
+              {savingAbout ? "Saving..." : user.about ? "Update About" : "Save About"}
             </button>
+            {aboutError ? <span style={{ color: "#c00", fontSize: "11px" }}>{aboutError}</span> : null}
           </div>
         </div>
 
@@ -863,10 +896,11 @@ const IndexCurrentUser: React.FC = () => {
               />
               <button
                 type="button"
+                disabled={savingEmail}
                 onClick={() => void updateUserField("email", emailInput)}
-                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: savingEmail ? "wait" : "pointer" }}
               >
-                Save Email
+                {savingEmail ? "Saving..." : "Save Email"}
               </button>
               <button
                 type="button"
@@ -919,19 +953,13 @@ const IndexCurrentUser: React.FC = () => {
                 }
               >
                 <option value="">Select a job category</option>
-                <option value="Crypto">Crypto</option>
-                <option value="AI">AI</option>
-                <option value="Memecoins">Memecoins</option>
-                <option value="DePIN">Podcasts</option>
-                <option value="NFT">NFT</option>
-                <option value="DeSci">DeSci</option>
-                <option value="Film">Film</option>
-                <option value="Gaming">Gaming</option>
-                <option value="awesome-news">Awesome News</option>
-                {user.og69Verified ? (
-                  <option value="a-rich-mans-news">A Rich Man&apos;s News</option>
-                ) : null}
-                <option value="brutal-news">Brutal News</option>
+                {CATEGORY_INSTANCES.filter(
+                  (inst) => inst.categoryKey !== "a-rich-mans-news" || Boolean(user.og69Verified),
+                ).map((inst) => (
+                  <option key={inst.categoryKey} value={inst.categoryKey}>
+                    {inst.hub === "main" ? inst.title : `${inst.title} (${inst.hub})`}
+                  </option>
+                ))}
               </select>
             </label>
             <label style={{ fontSize: "11px" }}>
@@ -967,14 +995,16 @@ const IndexCurrentUser: React.FC = () => {
                 }
               />
             </label>
-            <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <button
                 type="button"
+                disabled={submittingJob}
                 onClick={() => void createJob()}
-                style={{ fontSize: "11px", padding: "5px 12px", cursor: "pointer" }}
+                style={{ fontSize: "11px", padding: "5px 12px", cursor: submittingJob ? "wait" : "pointer" }}
               >
-                Submit Job Post
+                {submittingJob ? "Submitting..." : "Submit Job Post"}
               </button>
+              {jobError ? <span style={{ color: "#c00", fontSize: "11px" }}>{jobError}</span> : null}
             </div>
           </div>
         )}

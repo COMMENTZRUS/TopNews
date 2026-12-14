@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { usePopup } from "../../assets/providers/popupContext";
-import { getApiBase } from "../../lib/apiBase";
-import { resolveCategoryFeedKey } from "../../lib/categoryFeedKey";
+import { useItemVote } from "../../hooks/useItemVote";
+import { apiFetch, isAbortError } from "../../lib/apiClient";
 import { invalidateAllCachedFeeds } from "../../lib/feedPrefetch";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
@@ -30,19 +30,31 @@ interface Item {
   bountyAwardedTx?: string | null;
 }
 
-const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
+const CryptoSelectedItem: React.FC<{
+  pathPrefix?: string;
+  categoryKey?: string;
+  itemId?: string;
+  liveCommentCount?: number | null;
+}> = ({
+  pathPrefix: pathPrefixProp,
+  categoryKey: categoryKeyProp,
+  itemId: itemIdProp,
   liveCommentCount = null,
 }) => {
   const [item, setItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
   const { login, authenticated, getAccessToken } = usePrivy();
-  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { username, upvotedSubmissionIds } = useViewerSession();
   const { setItemComments, activeItemBounty, setActiveItemBounty } = usePopup();
-  const { id } = useParams<{ id: string }>();
+  const { id: routeId } = useParams<{ id: string }>();
+  const id = itemIdProp ?? routeId;
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
+    setItem(null);
+    setItemComments(undefined);
+    setActiveItemBounty(null);
     if (!id) {
       setLoading(false);
       return;
@@ -51,14 +63,10 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
     const controller = new AbortController();
     void (async () => {
       try {
-        const headers: Record<string, string> = {};
-        if (authenticated) {
-          const token = await getAccessToken();
-          if (token) headers.Authorization = `Bearer ${token}`;
-        }
-        const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(id)}`, {
+        const token = authenticated ? await getAccessToken() : null;
+        const response = await apiFetch(`/items/${encodeURIComponent(id)}`, {
           method: "GET",
-          headers,
+          token,
           cache: "no-store",
           signal: controller.signal,
         });
@@ -99,73 +107,49 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
           setActiveItemBounty(null);
         }
       } catch (error) {
-        if ((error as { name?: string })?.name === "AbortError") return;
+        if (isAbortError(error)) return;
         console.error("Fetch error:", error);
+        if (!controller.signal.aborted) {
+          setItem(null);
+          setItemComments(undefined);
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => {
       controller.abort();
+      setItemComments(undefined);
       setActiveItemBounty(null);
     };
   }, [id, authenticated, getAccessToken, location.pathname, navigate, setItemComments, setActiveItemBounty]);
 
-  const handleVote = async (itemId: string, isUpvote: boolean) => {
-    if (!itemId) return;
-    if (!authenticated) {
-      login();
-      return;
-    }
-    const token = await getAccessToken();
-    if (!token) {
-      login();
-      return;
-    }
-
-    const delta = isUpvote ? 1 : -1;
-    markItemUpvotedLocal(itemId, isUpvote);
+  const handleOptimisticPoints = useCallback((_itemId: string, delta: number) => {
     setItem((prev) =>
       prev ? { ...prev, points: Math.max(0, (prev.points ?? 0) + delta) } : prev,
     );
+  }, []);
 
-    const endpoint = isUpvote ? "upVote" : "downVote";
-    try {
-      const response = await fetch(`${getApiBase()}/items/${endpoint}/${encodeURIComponent(itemId)}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({}),
-      });
-      if (!response.ok) throw new Error("Network response was not ok");
-      const updated = (await response.json()) as Item | null;
-      if (updated) setItem(updated);
-      invalidateAllCachedFeeds();
-    } catch (error) {
-      console.error("Vote error:", error);
-      markItemUpvotedLocal(itemId, !isUpvote);
-      setItem((prev) =>
-        prev ? { ...prev, points: Math.max(0, (prev.points ?? 0) - delta) } : prev,
-      );
-    }
-  };
+  const handleServerItem = useCallback((_itemId: string, updated: Item) => {
+    setItem(updated);
+  }, []);
 
-  const handleDelete = async (itemId: string) => {
-    if (!itemId) return;
+  const { voteItem: handleVote } = useItemVote<Item>({
+    onOptimisticPoints: handleOptimisticPoints,
+    onServerItem: handleServerItem,
+  });
+
+  const handleDelete = async (targetItemId: string) => {
+    if (!targetItemId) return;
     const token = await getAccessToken();
     if (!token) {
       login();
       return;
     }
     try {
-      const response = await fetch(`${getApiBase()}/items/${encodeURIComponent(itemId)}`, {
+      const response = await apiFetch(`/items/${encodeURIComponent(targetItemId)}`, {
         method: "DELETE",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        token,
       });
       if (response.ok) {
         invalidateAllCachedFeeds();
@@ -177,14 +161,15 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
   };
 
   const pathPrefix =
-    typeof localStorage !== "undefined"
+    pathPrefixProp ??
+    (typeof localStorage !== "undefined"
       ? (localStorage.getItem("tnItemPathPrefix") ?? "/crypto")
-      : "/crypto";
-  const feedKey = resolveCategoryFeedKey(
-    typeof localStorage !== "undefined"
+      : "/crypto");
+  const feedKey =
+    categoryKeyProp ??
+    (typeof localStorage !== "undefined"
       ? (localStorage.getItem("tnCommentCategory") ?? "Crypto")
-      : "Crypto",
-  );
+      : "Crypto");
 
   const rowId = String(item?._id ?? item?.id ?? id ?? "");
   const isUpvoted = Boolean(rowId) && upvotedSubmissionIds.has(rowId);
@@ -284,16 +269,20 @@ const CryptoSelectedItem: React.FC<{ liveCommentCount?: number | null }> = ({
                   }}
                 >
                   <span className="score">{item?.points ?? 0} points</span> | by{" "}
-                  <Link
-                    className="cnUser"
-                    style={{ cursor: "pointer" }}
-                    to={`/user/${encodeURIComponent(String(item?.author ?? ""))}`}
-                    onClick={() => {
-                      localStorage.setItem("SelectedUser", String(item?.author ?? ""));
-                    }}
-                  >
-                    {item?.author}
-                  </Link>{" "}
+                  {item?.author ? (
+                    <Link
+                      className="cnUser"
+                      style={{ cursor: "pointer" }}
+                      to={`/user/${encodeURIComponent(item.author)}`}
+                      onClick={() => {
+                        localStorage.setItem("SelectedUser", item.author);
+                      }}
+                    >
+                      {item.author}
+                    </Link>
+                  ) : (
+                    <span>anon</span>
+                  )}{" "}
                   <span className="age" title={item?.createdAt}>
                     | {timeSince(item?.createdAt)}
                   </span>{" "}

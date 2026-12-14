@@ -64,19 +64,23 @@ function EmojiLibraryWebPicker({
       }
     };
 
-    void import("emoji-picker-element/picker.js").then(() => {
-      if (cancelled || !mountRef.current) return;
-      mount.replaceChildren();
-      picker = document.createElement("emoji-picker");
-      picker.classList.add("light");
-      /** Show full catalog even when the OS/font would otherwise hide “unsupported” glyphs. */
-      picker.setAttribute("emoji-version", "15.0");
-      picker.style.width = `${width}px`;
-      picker.style.height = `${height}px`;
-      picker.style.maxWidth = "100%";
-      picker.addEventListener("emoji-click", onEmojiClick as EventListener);
-      mount.appendChild(picker);
-    });
+    void import("emoji-picker-element/picker.js")
+      .then(() => {
+        if (cancelled || !mountRef.current) return;
+        mount.replaceChildren();
+        picker = document.createElement("emoji-picker");
+        picker.classList.add("light");
+        /** Show full catalog even when the OS/font would otherwise hide “unsupported” glyphs. */
+        picker.setAttribute("emoji-version", "15.0");
+        picker.style.width = `${width}px`;
+        picker.style.height = `${height}px`;
+        picker.style.maxWidth = "100%";
+        picker.addEventListener("emoji-click", onEmojiClick as EventListener);
+        mount.appendChild(picker);
+      })
+      .catch(() => {
+        /* fallback to quick picks below if picker fails to load */
+      });
 
     return () => {
       cancelled = true;
@@ -186,8 +190,15 @@ export function SubmitEmojiRow({ value, onChange, titleHint = "" }: Props) {
       if (anc && path.includes(anc)) return;
       setOpen(false);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
 
   const popover =

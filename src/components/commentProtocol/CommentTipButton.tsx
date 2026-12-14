@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, extractApiError } from "../../lib/apiClient";
 
 type Props = {
   commentId: string;
@@ -45,32 +45,26 @@ export function CommentTipButton({ commentId, authorLabel }: Props) {
         login();
         return;
       }
-      const res = await fetch(`${getApiBase()}/wallets/me/tip`, {
+      const res = await apiFetch("/wallets/me/tip", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        token,
+        json: {
           recipientUsername: cleanAuthor,
           amountUsdc: value,
           commentId,
-        }),
+        },
       });
-      const payload = (await res.json().catch(() => null)) as {
-        amountUsdc?: number;
-        message?: string | string[];
-      } | null;
-
       if (!res.ok) {
-        const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
-        const text = msg || `Tip failed (${res.status})`;
+        const text = await extractApiError(res, `Tip failed (${res.status})`);
         setError(text);
         if (/insufficient tip jar/i.test(text)) {
           setNeedsFunding(true);
         }
         return;
       }
+      const payload = (await res.json().catch(() => null)) as {
+        amountUsdc?: number;
+      } | null;
 
       setSuccess(`Tipped $${(payload?.amountUsdc ?? value).toFixed(2)} USDC`);
       setAmount("1");

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, extractApiError } from "../../lib/apiClient";
 
 type Props = {
   pathPrefix: string;
@@ -39,31 +39,24 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`${getApiBase()}/jobs`, {
+      const res = await apiFetch("/jobs", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        token,
+        json: {
           title,
           url,
           text: text || undefined,
           category: categoryKey,
-        }),
+        },
       });
       if (!res.ok) {
-        let details = "";
-        try {
-          const err = await res.json();
-          details = String(err?.message || "");
-        } catch {
-          details = "";
-        }
+        const details = await extractApiError(res, "");
         alert(details ? `Submit failed: ${details}` : "Submit failed. Please try again.");
         return;
       }
       navigate(`${pathPrefix}/jobs`);
+    } catch {
+      alert("Network error submitting job. Please try again.");
     } finally {
       setSubmitting(false);
     }

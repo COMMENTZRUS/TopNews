@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import "./Popup.css";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
-import { getApiBase } from "../lib/apiBase";
+import { apiFetch, extractApiError } from "../lib/apiClient";
+import { isValidEmail } from "../lib/validation";
 
 interface UserResponse {
   id: string;
@@ -11,8 +12,6 @@ interface UserResponse {
   email?: string;
   privyId: string;
 }
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function extractPrivyEmail(
   user: {
@@ -53,7 +52,7 @@ const Popup: React.FC = () => {
     setErrorMessage(null);
 
     const cleanEmail = (verifiedPrivyEmail || emailInput).trim().toLowerCase();
-    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
       setErrorMessage("Please enter a valid email address.");
       return;
     }
@@ -62,20 +61,15 @@ const Popup: React.FC = () => {
       setSubmitting(true);
       try {
         const token = await getAccessToken();
-        const response = await fetch(`${getApiBase()}/users/${encodeURIComponent(userId)}`, {
+        const response = await apiFetch(`/users/${encodeURIComponent(userId)}`, {
           method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ email: cleanEmail }),
+          token,
+          json: { email: cleanEmail },
         });
         if (!response.ok) {
-          const err = (await response.json().catch(() => null)) as {
-            message?: string | string[];
-          } | null;
-          const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
-          setErrorMessage(msg || `Unable to save email (${response.status})`);
+          setErrorMessage(
+            await extractApiError(response, `Unable to save email (${response.status})`),
+          );
           return;
         }
         setEmailCompleted();
@@ -98,27 +92,22 @@ const Popup: React.FC = () => {
     setSubmitting(true);
     try {
       const token = await getAccessToken();
-      const response = await fetch(`${getApiBase()}/users`, {
+      const response = await apiFetch("/users", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
+        token,
+        json: {
           username: trimmedUsername,
           email: cleanEmail,
-        }),
+        },
       });
       if (!response.ok) {
-        const err = (await response.json().catch(() => null)) as {
-          message?: string | string[];
-        } | null;
-        const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
-        setErrorMessage(msg || `Unable to create account (${response.status})`);
+        setErrorMessage(
+          await extractApiError(response, `Unable to create account (${response.status})`),
+        );
         return;
       }
       const data: UserResponse = await response.json();
-      setCachedUsername(data.username || trimmedUsername);
+      setCachedUsername(data.username || trimmedUsername, data.id);
       setEmailCompleted();
       setPopupOpen(false);
     } catch (error) {

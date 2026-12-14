@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, extractApiError, extractErrorMessage, isAbortError } from "../../lib/apiClient";
+import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 import {
   confirmSolanaSignatureHttp,
@@ -10,10 +11,22 @@ import {
   getInjectedSolanaProvider,
   getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
+import {
+  fmtMicroUsdc,
+  fmtMinimalPoolAmount,
+  parseUsdcMicro,
+  shortAddress,
+} from "../../lib/usdcFormat";
+import {
+  CANONICAL_ETHEREUM_USDC_CONTRACT,
+  CANONICAL_SOLANA_USDC_MINT,
+  createSplUsdcInstructionBuilders,
+  getInjectedEthereumProvider,
+  selectEthereumWallet,
+  selectSolanaWallet,
+  sendEthereumUsdcTransfer,
+} from "../../lib/usdcTransfers";
 import { Og69Badge } from "../Og69Badge";
-
-const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
 type PayoutChain = "solana" | "ethereum";
 
@@ -86,55 +99,6 @@ interface PoolDetailResponse {
   } | null;
 }
 
-function fmtMicroUsdc(microStr: string | bigint): string {
-  const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
-  const whole = raw / 1_000_000n;
-  const frac = raw % 1_000_000n;
-  const cents = frac / 10_000n;
-  if (whole === 0n && cents === 0n && frac > 0n) {
-    return `$0.${frac.toString().padStart(6, "0").replace(/0+$/, "")}`;
-  }
-  return `$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
-}
-
-/** Minimal menu-bar format with cents: e.g. "15,000.00", "965.33", or "0.00" */
-function fmtMinimalPoolAmount(microStr: string | bigint): string {
-  const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
-  const whole = raw / 1_000_000n;
-  const cents = (raw % 1_000_000n) / 10_000n;
-  const wholeFormatted = whole.toLocaleString("en-US");
-  return `${wholeFormatted}.${cents.toString().padStart(2, "0")}`;
-}
-
-function parseUsdcMicro(input: string): bigint | null {
-  const clean = input.trim().replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d{1,6})?$/.test(clean)) return null;
-  const [whole, frac = ""] = clean.split(".");
-  try {
-    const v = BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, "0"));
-    return v >= 10_000n ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function encodeErc20Transfer(toAddress: string, amountMicro: bigint): string {
-  const addrHex = toAddress.toLowerCase().replace(/^0x/, "").padStart(64, "0");
-  const amtHex = amountMicro.toString(16).padStart(64, "0");
-  return `0xa9059cbb${addrHex}${amtHex}`;
-}
-
-function encodeSplTransferData(amountMicro: bigint): Uint8Array {
-  const buf = new Uint8Array(9);
-  buf[0] = 3; // SPL Token Program opcode 3 = Transfer
-  let rem = amountMicro;
-  for (let i = 0; i < 8; i++) {
-    buf[1 + i] = Number(rem & 0xffn);
-    rem >>= 8n;
-  }
-  return buf;
-}
-
 type Props = {
   categoryKey: string;
   boardTitle: string;
@@ -143,19 +107,17 @@ type Props = {
 export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) => {
   const { authenticated, getAccessToken, linkWallet } = usePrivy();
   const { wallets } = useWallets();
+  const { search } = useLocation();
 
   const [data, setData] = useState<PoolDetailResponse | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [modalOpen, setModalOpen] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      return params.get("donate") === "1";
-    }
-    return false;
-  });
+  const [modalOpen, setModalOpen] = useState<boolean>(
+    () => new URLSearchParams(search).get("donate") === "1",
+  );
   const [modalTab, setModalTab] = useState<"donate" | "leaderboard">("donate");
   const [showManualVerify, setShowManualVerify] = useState(false);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const lastLoadAtRef = useRef(0);
 
   const [donateChain, setDonateChain] = useState<PayoutChain>("solana");
   const [donateAmount, setDonateAmount] = useState("1,000");
@@ -168,23 +130,32 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const [donateErr, setDonateErr] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
-  const isSolWallet = (w: (typeof wallets)[number]) =>
-    w.chainType === "solana" ||
-    (!String(w.address || w.walletAddress || "").startsWith("0x") &&
-      Boolean(w.address || w.walletAddress));
-  const privySolWallet =
-    wallets.find((w) => isSolWallet(w) && !w.isEmbedded) ?? wallets.find(isSolWallet);
-  const privyEthWallet = wallets.find(
-    (w) => w.chainType === "ethereum" || String(w.address || w.walletAddress || "").startsWith("0x"),
-  );
+  // Sync `?donate=1` when navigating between boards or links
+  useEffect(() => {
+    if (new URLSearchParams(search).get("donate") === "1") {
+      setModalTab("donate");
+      setModalOpen(true);
+    }
+  }, [search]);
+
+  // Reset board-scoped state when switching category boards
+  useEffect(() => {
+    setData(null);
+    setForbidden(false);
+    setDonateMsg(null);
+    setDonateErr(null);
+    setManualTxHash("");
+  }, [categoryKey]);
+
+  const privySolWallet = selectSolanaWallet(wallets);
+  const privyEthWallet = selectEthereumWallet(wallets);
   const activeSolAddress =
     injectedSolAddress || privySolWallet?.address || privySolWallet?.walletAddress || null;
   const activeEthAddress =
     injectedEthAddress || privyEthWallet?.address || privyEthWallet?.walletAddress || null;
   const activeChainAddress = donateChain === "solana" ? activeSolAddress : activeEthAddress;
 
-  const shortAddr = (addr: string) =>
-    addr.length > 12 ? `${addr.slice(0, 4)}…${addr.slice(-4)}` : addr;
+  const shortAddr = (addr: string) => shortAddress(addr, 4, 4);
 
   const handleConnectWalletInModal = async () => {
     setDonateErr(null);
@@ -209,13 +180,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           );
         }
       } else {
-        const ethProvider = (
-          window as unknown as {
-            ethereum?: {
-              request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-            };
-          }
-        ).ethereum;
+        const ethProvider = getInjectedEthereumProvider();
         if (ethProvider) {
           const accounts = (await ethProvider.request({
             method: "eth_requestAccounts",
@@ -233,24 +198,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         }
       }
     } catch (err) {
-      setDonateErr(err instanceof Error ? err.message : "Could not connect wallet.");
+      setDonateErr(extractErrorMessage(err, "Could not connect wallet."));
     } finally {
       setConnectBusy(false);
     }
   };
 
   const loadPool = useCallback(
-    async (opts?: { forceFresh?: boolean }) => {
+    async (opts?: { forceFresh?: boolean; signal?: AbortSignal }) => {
+      const signal = opts?.signal;
+      lastLoadAtRef.current = Date.now();
       try {
         const isGated = categoryKey === "a-rich-mans-news";
         const forceFresh = Boolean(opts?.forceFresh);
 
         // 1. Consume early inline HTML edge-pool prefetch on first paint when available.
-        if (
-          !forceFresh &&
-          !isGated &&
-          typeof window !== "undefined"
-        ) {
+        if (!forceFresh && !isGated && typeof window !== "undefined") {
           const win = window as Window & {
             __tnPrefetchPool?: { key: string; promise: Promise<PoolDetailResponse | null> };
           };
@@ -258,7 +221,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             const early = win.__tnPrefetchPool;
             win.__tnPrefetchPool = undefined;
             const earlyJson = await early.promise.catch(() => null);
-            if (earlyJson && earlyJson.pool) {
+            if (!signal?.aborted && earlyJson && earlyJson.pool) {
               setForbidden(false);
               setData(earlyJson);
               if (!authenticated) return;
@@ -270,10 +233,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         if (!forceFresh && !isGated && !authenticated && !import.meta.env.DEV) {
           const edgeRes = await fetch(
             `/api/edge-pool?cat=${encodeURIComponent(categoryKey)}`,
+            { signal },
           );
           if (edgeRes.ok) {
             const edgeJson = (await edgeRes.json()) as PoolDetailResponse;
-            if (edgeJson && edgeJson.pool) {
+            if (!signal?.aborted && edgeJson && edgeJson.pool) {
               setForbidden(false);
               setData(edgeJson);
               return;
@@ -281,24 +245,26 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           }
         }
 
-        const headers: Record<string, string> = {};
-        if (authenticated) {
-          const token = await getAccessToken().catch(() => null);
-          if (token) headers.Authorization = `Bearer ${token}`;
-        }
-        const res = await fetch(`${getApiBase()}/pools/${encodeURIComponent(categoryKey)}`, {
-          headers,
+        const token = authenticated ? await getAccessToken().catch(() => null) : null;
+        if (signal?.aborted) return;
+        const res = await apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
+          token,
           cache: "no-store",
+          signal,
         });
+        if (signal?.aborted) return;
         if (res.status === 401 || res.status === 403) {
           setForbidden(true);
           return;
         }
         if (!res.ok) return;
         const json = (await res.json()) as PoolDetailResponse;
-        setForbidden(false);
-        setData(json);
-      } catch {
+        if (!signal?.aborted) {
+          setForbidden(false);
+          setData(json);
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
         /* non-blocking: never disrupt feed rendering */
       }
     },
@@ -306,16 +272,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   );
 
   useEffect(() => {
-    void loadPool();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void loadPool({ forceFresh: true });
+    const controller = new AbortController();
+    void loadPool({ signal: controller.signal });
+    const maybeRefresh = () => {
+      if (controller.signal.aborted) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (Date.now() - lastLoadAtRef.current < 2_000) return;
+      void loadPool({ forceFresh: true, signal: controller.signal });
     };
-    const onFocus = () => void loadPool({ forceFresh: true });
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", maybeRefresh);
+    window.addEventListener("focus", maybeRefresh);
     return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onFocus);
+      controller.abort();
+      document.removeEventListener("visibilitychange", maybeRefresh);
+      window.removeEventListener("focus", maybeRefresh);
     };
   }, [loadPool]);
 
@@ -335,24 +305,18 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   }, [modalOpen, modalTab]);
 
   const verifyDonation = async (chain: PayoutChain, txHash: string) => {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (authenticated) {
-      const token = await getAccessToken().catch(() => null);
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
-    const res = await fetch(`${getApiBase()}/pools/donate`, {
+    const token = authenticated ? await getAccessToken().catch(() => null) : null;
+    const res = await apiFetch("/pools/donate", {
       method: "POST",
-      headers,
-      body: JSON.stringify({ categoryKey, chain, txHash: txHash.trim() }),
+      token,
+      json: { categoryKey, chain, txHash: txHash.trim() },
     });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `Donation verification failed (${res.status})`));
+    }
     const json = (await res.json().catch(() => null)) as {
-      message?: string | string[];
       donation?: { poolMicroUsdc: string; protocolFeeMicroUsdc: string };
     } | null;
-    if (!res.ok) {
-      const msg = Array.isArray(json?.message) ? json?.message[0] : json?.message;
-      throw new Error(msg || `Donation verification failed (${res.status})`);
-    }
     const poolCredited = json?.donation?.poolMicroUsdc
       ? fmtMicroUsdc(json.donation.poolMicroUsdc)
       : "96.5%";
@@ -393,13 +357,10 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
 
-        // Always prefer the installed browser Phantom/Solflare extension directly unless the user
-        // specifically has only a Privy embedded wallet — this avoids Privy's external connector
-        // ever redirecting to the Chrome Web Store on stale Wallet Standard sessions.
         const foundInjected = getInjectedSolanaProvider();
         const injected = foundInjected?.provider ?? null;
 
-        let payerAddress: string | undefined = undefined;
+        let payerAddress: string | undefined;
         let useInjected = false;
         if (injected) {
           setDonateMsg(`Connecting ${foundInjected?.label || "Solana wallet"}...`);
@@ -417,50 +378,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         if (!useInjected) {
           payerAddress = fromAddress;
           if (!payerAddress || !signTx) {
-            if (injected) {
-              setDonateMsg(`Connecting ${foundInjected?.label || "Solana wallet"}...`);
-              const connectedAddr =
-                (await connectInjectedSolanaProvider(injected, false).catch(() => null)) ||
-                injected.publicKey?.toBase58() ||
-                undefined;
-              if (connectedAddr) {
-                payerAddress = connectedAddr;
-                setInjectedSolAddress(connectedAddr);
-                useInjected = true;
-              }
-            } else {
-              throw new Error(
-                "Phantom / Solflare extension was not detected in this browser window. Unlock your extension and refresh, or use manual transfer below.",
-              );
-            }
+            throw new Error(
+              "Phantom / Solflare extension was not detected or connection was cancelled. Unlock your extension and retry, or use manual transfer below.",
+            );
           }
         }
         if (!payerAddress) throw new Error("Could not read Solana wallet address.");
 
         setDonateMsg("Preparing Solana USDC transaction...");
-        const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
-          "@solana/web3.js"
-        );
+        const { Connection, Transaction } = await import("@solana/web3.js");
+        const { PublicKey, fromPk, fromAta, findAta, makeCreateAtaIx, makeTransferIx } =
+          await createSplUsdcInstructionBuilders(payerAddress);
         const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
-        const fromPk = new PublicKey(payerAddress);
         const reservePk = new PublicKey(reserveAddr);
         const revenuePk = new PublicKey(revenueAddr || reserveAddr);
-        const mintPk = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
-        const tokenProgramId = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-        const ataProgramId = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-        const systemProgramId = new PublicKey("11111111111111111111111111111111");
+        const reserveAta = findAta(reservePk);
 
-        const [fromAta] = PublicKey.findProgramAddressSync(
-          [fromPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
-          ataProgramId,
-        );
-        const [reserveAta] = PublicKey.findProgramAddressSync(
-          [reservePk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
-          ataProgramId,
-        );
-
-        // Pre-flight check sender USDC balance BEFORE prompting Phantom so we never hand
-        // Phantom/Blowfish a failing InsufficientFunds transaction.
         try {
           const balRes = await connection.getTokenAccountBalance(fromAta, "confirmed");
           const availMicro = BigInt(balRes?.value?.amount || "0");
@@ -479,38 +412,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const poolMicro = (totalMicro * poolShareBps) / 10_000n;
         const feeMicro = totalMicro - poolMicro;
 
-        const makeCreateAtaIx = (ata: InstanceType<typeof PublicKey>, owner: InstanceType<typeof PublicKey>) =>
-          new TransactionInstruction({
-            programId: ataProgramId,
-            keys: [
-              { pubkey: fromPk, isSigner: true, isWritable: true },
-              { pubkey: ata, isSigner: false, isWritable: true },
-              { pubkey: owner, isSigner: false, isWritable: false },
-              { pubkey: mintPk, isSigner: false, isWritable: false },
-              { pubkey: systemProgramId, isSigner: false, isWritable: false },
-              { pubkey: tokenProgramId, isSigner: false, isWritable: false },
-            ],
-            data: Buffer.from([1]),
-          });
-
-        const makeTransferIx = (destAta: InstanceType<typeof PublicKey>, amt: bigint) =>
-          new TransactionInstruction({
-            programId: tokenProgramId,
-            keys: [
-              { pubkey: fromAta, isSigner: false, isWritable: true },
-              { pubkey: destAta, isSigner: false, isWritable: true },
-              { pubkey: fromPk, isSigner: true, isWritable: false },
-            ],
-            data: Buffer.from(encodeSplTransferData(amt)),
-          });
-
         const tx = new Transaction();
         if (revenueAddr && revenueAddr !== reserveAddr && feeMicro > 0n) {
-          // Atomic 2-leg split in 1 tx: 96.5% -> Prize Pool Reserve + 3.5% -> TopNews Revenue
-          const [revenueAta] = PublicKey.findProgramAddressSync(
-            [revenuePk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
-            ataProgramId,
-          );
+          const revenueAta = findAta(revenuePk);
           const [reserveAtaInfo, revenueAtaInfo] = await connection
             .getMultipleAccountsInfo([reserveAta, revenueAta], "confirmed")
             .catch(() => [null, null]);
@@ -533,7 +437,6 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         setDonateMsg("Approve the USDC prize pool donation in your Solana wallet...");
         let sig = "";
         if (useInjected && injected) {
-          // Prefer signAndSendTransaction first (Phantom's recommended method & Side Panel compatible).
           if (injected.signAndSendTransaction) {
             const res = await injected.signAndSendTransaction(tx);
             sig = typeof res === "string" ? res : String(res?.signature || "");
@@ -565,46 +468,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         if (pool.ethereumUsdcContract.toLowerCase() !== CANONICAL_ETHEREUM_USDC_CONTRACT) {
           throw new Error("Invalid Ethereum USDC contract configured on server.");
         }
-        const ethProvider = (
-          window as unknown as {
-            ethereum?: {
-              request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-            };
-          }
-        ).ethereum;
-        if (!ethProvider) {
-          throw new Error(
+        const txHash = await sendEthereumUsdcTransfer({
+          recipientAddress: ethReserve,
+          amountMicro: totalMicro,
+          onAwaitingApproval: () => setDonateMsg("Approve the USDC transfer in your Ethereum wallet..."),
+          noProviderMessage:
             "No Ethereum browser wallet detected. Send USDC-ETH to the reserve address below and paste the tx hash.",
-          );
-        }
-        const accounts = (await ethProvider.request({
-          method: "eth_requestAccounts",
-        })) as string[];
-        const from = accounts?.[0];
-        if (!from) throw new Error("No Ethereum account connected.");
-
-        const chainId = String(
-          (await ethProvider.request({ method: "eth_chainId" })) ?? "",
-        ).toLowerCase();
-        if (chainId !== "0x1") {
-          await ethProvider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: "0x1" }],
-          });
-        }
-
-        setDonateMsg("Approve the USDC transfer in your Ethereum wallet...");
-        const txHash = (await ethProvider.request({
-          method: "eth_sendTransaction",
-          params: [
-            {
-              from,
-              to: CANONICAL_ETHEREUM_USDC_CONTRACT,
-              data: encodeErc20Transfer(ethReserve, totalMicro),
-              value: "0x0",
-            },
-          ],
-        })) as string;
+        });
 
         setManualTxHash(txHash);
         setShowManualVerify(true);
@@ -613,15 +483,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         );
       }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : typeof (err as { message?: unknown })?.message === "string"
-              ? String((err as { message?: unknown }).message)
-              : "Donation failed.";
-      setDonateErr(msg || "Donation failed.");
+      setDonateErr(extractErrorMessage(err, "Donation failed."));
     } finally {
       setDonateBusy(false);
     }
@@ -846,7 +708,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                     onClick={() => setModalOpen(false)}
                     style={{ fontSize: "10px", color: "#555", textDecoration: "underline" }}
                   >
-                    all 27 pools
+                    all {CATEGORY_INSTANCES.length} pools
                   </Link>
                 </div>
               </div>

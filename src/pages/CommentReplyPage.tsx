@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { usePrivy } from "../assets/providers/authBridge";
+import { usePopup } from "../assets/providers/popupContext";
+import SelectedCommentCard from "../components/crypto/SelectedCommentCard";
+import { CommentPostError } from "../components/commentProtocol/CommentPostError";
+import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
+import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
+import { fetchSingleComment, type LegacyComment } from "../lib/commentProtocol/adapter";
+import { CATEGORY_INSTANCES, matchCategoryByPathname } from "../lib/categoryInstances";
+import { itemThreadHref } from "../lib/itemThreadPath";
+
+export default function CommentReplyPage({ isReply = false }: { isReply?: boolean }) {
+  const { id } = useParams<{ id: string }>();
+  const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { authenticated, getAccessToken } = usePrivy();
+  const { setItemComments } = usePopup();
+
+  const instance = useMemo(
+    () => matchCategoryByPathname(pathname) ?? CATEGORY_INSTANCES[0],
+    [pathname],
+  );
+  const { pathPrefix, categoryKey, title, accent } = instance;
+
+  const [comment, setComment] = useState<LegacyComment | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [bodyInput, setBodyInput] = useState("");
+  const { posting, postError, setPostError, submitComment } = useProtocolCommentSubmit();
+
+  const queryItemId = (searchParams.get("item") || "").trim();
+
+  useEffect(() => {
+    localStorage.setItem("tnItemPathPrefix", pathPrefix);
+    localStorage.setItem("tnCommentCategory", categoryKey);
+  }, [pathPrefix, categoryKey]);
+
+  useEffect(() => {
+    if (!id) {
+      setComment(null);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setComment(null);
+    setPostError(null);
+    void (async () => {
+      const token = authenticated ? await getAccessToken().catch(() => null) : null;
+      const fetched = await fetchSingleComment(id, {
+        category: categoryKey,
+        itemId: queryItemId || undefined,
+        accessToken: token,
+        isReply,
+      });
+      if (cancelled) return;
+      setComment(fetched);
+      setItemComments(fetched?.replies);
+      if (fetched?.item) {
+        localStorage.setItem("selectedItem", fetched.item);
+      }
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id, authenticated, getAccessToken, categoryKey, queryItemId, isReply, setItemComments, setPostError]);
+
+  const handleAdjustPoints = useCallback((delta: number) => {
+    setComment((prev) => (prev ? { ...prev, points: prev.points + delta } : prev));
+  }, []);
+
+  const resolvedItemId = String(
+    comment?.item || queryItemId || localStorage.getItem("selectedItem") || "",
+  ).trim();
+
+  const handleSubmitReply = async () => {
+    if (!resolvedItemId) {
+      setPostError("Could not determine the parent story for this comment. Open the story thread directly to reply.");
+      return;
+    }
+    const created = await submitComment({
+      body: bodyInput,
+      pathPrefix,
+      itemId: resolvedItemId,
+      parentId: comment?.isLegacy ? null : id || null,
+      parentAuthor: comment?.author ?? null,
+      parentAuthorWallet: comment?.authorWallet ?? null,
+      missingWalletMessage: "Connect a Solana wallet to post replies.",
+    });
+    if (created) {
+      setBodyInput("");
+      navigate(resolvedItemId ? itemThreadHref(pathPrefix, resolvedItemId) : `${pathPrefix}/comments`);
+    }
+  };
+
+  return (
+    <HnPageShell
+      accentColor={accent}
+      pathPrefix={pathPrefix}
+      navLeft={<CategoryNavLinks pathPrefix={pathPrefix} title={title} />}
+      pageSpaceHeight={10}
+      footerMode="full"
+    >
+      <table border={0} cellPadding={0} cellSpacing={0} style={{ marginLeft: "10px" }}>
+        <tbody>
+          <tr>
+            <td>
+              <table className="fatitem" border={0}>
+                <tbody>
+                  <tr>
+                    <td>
+                      <SelectedCommentCard
+                        comment={comment}
+                        loading={loading}
+                        showContextLink={!isReply}
+                        onAdjustPoints={handleAdjustPoints}
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={{ paddingTop: "12px" }}>
+                      <textarea
+                        id="reply"
+                        name="text"
+                        rows={8}
+                        cols={80}
+                        wrap="virtual"
+                        value={bodyInput}
+                        onChange={(e) => setBodyInput(e.target.value)}
+                      />
+                      <br />
+                      <br />
+                      <button
+                        type="button"
+                        onClick={() => void handleSubmitReply()}
+                        disabled={posting || !bodyInput.trim()}
+                      >
+                        {posting ? "Posting..." : "Reply"}
+                      </button>
+                      <CommentPostError error={postError} />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <br />
+              <br />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </HnPageShell>
+  );
+}

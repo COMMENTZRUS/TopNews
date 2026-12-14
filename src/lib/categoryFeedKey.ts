@@ -1,15 +1,14 @@
-import { HUB_INSTANCE_FEED_KEYS, hubPrefixForFeedKey } from "./hubCategoryKeys";
+import { matchCategoryByPathname } from "./categoryInstances";
 
-const CATEGORY_ROUTE_OVERRIDES: Array<{ prefix: string; key: string }> = HUB_INSTANCE_FEED_KEYS.map(
-  (key) => ({
-    prefix: hubPrefixForFeedKey(key),
-    key,
-  }),
-).sort((a, b) => b.prefix.length - a.prefix.length);
-
-export function resolveCategoryFeedKey(defaultKey: string): string {
-  if (typeof window === "undefined") return defaultKey;
-  const path = window.location.pathname;
-  const match = CATEGORY_ROUTE_OVERRIDES.find((item) => path.startsWith(item.prefix));
-  return match?.key ?? defaultKey;
+/**
+ * Resolves the canonical category feed key.
+ * When `defaultKey` is explicitly provided, it is returned directly so cross-category
+ * prefetches and invalidations are never poisoned by `window.location.pathname`.
+ * Only falls back to matching `window.location.pathname` (with segment boundaries) when omitted.
+ */
+export function resolveCategoryFeedKey(defaultKey?: string): string {
+  const trimmed = defaultKey?.trim();
+  if (trimmed) return trimmed;
+  if (typeof window === "undefined") return "Crypto";
+  return matchCategoryByPathname(window.location.pathname)?.categoryKey ?? "Crypto";
 }

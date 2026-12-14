@@ -1,38 +1,11 @@
+import { CATEGORY_INSTANCES, pathPrefixForCategoryKey } from "./categoryInstances";
+
 /**
- * Canonical API `category` values for the 16 hub instances.
- * These intentionally match the URL slug segment after `/denizen/` or `/degen/`.
+ * Canonical API `category` values for the 16 hub instances (`/denizen/*` and `/degen/*`),
+ * derived from `CATEGORY_INSTANCES`.
  */
-export const HUB_INSTANCE_FEED_KEYS = [
-  "good-books",
-  "open-source-ai",
-  "cool-hardware",
-  "nature",
-  "health-and-fitness",
-  "ai-agriculture",
-  "online-courses",
-  "travel-destinations",
-  "dark-ai",
-  "robotics",
-  "cyberhacks",
-  "psychedelia",
-  "gangsta-rap",
-  "politics",
-  "sportsbetting",
-  "degen",
-] as const;
+export const HUB_INSTANCE_FEED_KEYS: readonly string[] = CATEGORY_INSTANCES.filter(
+  (c) => c.hub === "denizen" || c.hub === "degen",
+).map((c) => c.categoryKey);
 
-export type HubInstanceFeedKey = (typeof HUB_INSTANCE_FEED_KEYS)[number];
-
-export const hubPrefixForFeedKey = (key: HubInstanceFeedKey) =>
-  [
-    "good-books",
-    "open-source-ai",
-    "cool-hardware",
-    "nature",
-    "health-and-fitness",
-    "ai-agriculture",
-    "online-courses",
-    "travel-destinations",
-  ].includes(key)
-    ? `/denizen/${key}`
-    : `/degen/${key}`;
+export const hubPrefixForFeedKey = (key: string): string => pathPrefixForCategoryKey(key);

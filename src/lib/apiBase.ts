@@ -1,10 +1,4 @@
 /**
- * Railway API origin (no trailing slash). Used as the Vite proxy target; avoid calling
- * this from the browser in production or the host must send CORS for your web origin.
- */
-export const CANONICAL_PROD_API_ORIGIN = "https://topnews-api-production.up.railway.app";
-
-/**
  * Production browser base path — same-origin so the host (e.g. Vercel rewrites) can
  * reverse-proxy to Railway without CORS (see vercel.json).
  */
@@ -44,8 +38,4 @@ export function getApiBase(): string {
   }
 
   return PRODUCTION_BROWSER_API_BASE;
-}
-
-export function installApiFetchRewrite(): void {
-  // No-op: migration complete, direct API usage only.
 }

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import HeaderMain from "./header";
 import { usePrivy } from "../assets/providers/authBridge";
-import { getApiBase } from "../lib/apiBase";
+import { HnPageShell } from "../components/layout/HnPageShell";
+import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
+import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
+import { fmtMicroUsdc } from "../lib/usdcFormat";
 import { Og69Badge } from "../components/Og69Badge";
 
 interface LeaderRow {
@@ -56,17 +58,6 @@ interface AllBoardLeaderboardsPayload {
 type LeaderTab = "boards" | "reputation" | "karma" | "tips";
 type HubFilter = "all" | "main" | "denizen" | "degen";
 
-function fmtMicroUsdc(microStr: string | bigint): string {
-  const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
-  const whole = raw / 1_000_000n;
-  const frac = raw % 1_000_000n;
-  const cents = frac / 10_000n;
-  if (whole === 0n && cents === 0n && frac > 0n) {
-    return `$0.${frac.toString().padStart(6, "0").replace(/0+$/, "")}`;
-  }
-  return `$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
-}
-
 export default function LeaderboardPage() {
   const { authenticated, getAccessToken } = usePrivy();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,9 +77,11 @@ export default function LeaderboardPage() {
 
   const [globalData, setGlobalData] = useState<LeaderboardPayload | null>(null);
   const [globalLoading, setGlobalLoading] = useState(true);
+  const [globalError, setGlobalError] = useState<string | null>(null);
 
   const [boardsData, setBoardsData] = useState<AllBoardLeaderboardsPayload | null>(null);
   const [boardsLoading, setBoardsLoading] = useState(true);
+  const [boardsError, setBoardsError] = useState<string | null>(null);
 
   // Sync URL query params into local state when navigating from board popups
   useEffect(() => {
@@ -100,14 +93,25 @@ export default function LeaderboardPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setGlobalError(null);
     void (async () => {
       try {
-        const res = await fetch(`${getApiBase()}/wallets/leaderboard`, {
+        const res = await apiFetch("/wallets/leaderboard", {
           signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!controller.signal.aborted) {
+            setGlobalError(await extractApiError(res, `Failed to load leaderboard (${res.status})`));
+          }
+          return;
+        }
         const json = (await res.json()) as LeaderboardPayload;
         if (!controller.signal.aborted) setGlobalData(json);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        if (!controller.signal.aborted) {
+          setGlobalError("Network error loading leaderboard.");
+        }
       } finally {
         if (!controller.signal.aborted) setGlobalLoading(false);
       }
@@ -118,20 +122,29 @@ export default function LeaderboardPage() {
   useEffect(() => {
     const controller = new AbortController();
     setBoardsLoading(true);
+    setBoardsError(null);
     void (async () => {
       try {
-        const headers: Record<string, string> = {};
-        if (authenticated) {
-          const token = await getAccessToken().catch(() => null);
-          if (token) headers.Authorization = `Bearer ${token}`;
-        }
-        const res = await fetch(
-          `${getApiBase()}/pools/leaderboards?window=${encodeURIComponent(boardWindow)}`,
-          { headers, signal: controller.signal },
+        const token = authenticated ? await getAccessToken().catch(() => null) : null;
+        const res = await apiFetch(
+          `/pools/leaderboards?window=${encodeURIComponent(boardWindow)}`,
+          { token, signal: controller.signal },
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!controller.signal.aborted) {
+            setBoardsError(
+              await extractApiError(res, `Failed to load board leaderboards (${res.status})`),
+            );
+          }
+          return;
+        }
         const json = (await res.json()) as AllBoardLeaderboardsPayload;
         if (!controller.signal.aborted) setBoardsData(json);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        if (!controller.signal.aborted) {
+          setBoardsError("Network error loading board leaderboards.");
+        }
       } finally {
         if (!controller.signal.aborted) setBoardsLoading(false);
       }
@@ -151,9 +164,22 @@ export default function LeaderboardPage() {
     return allBoards.find((b) => b.categoryKey === selectedBoardKey) ?? null;
   }, [allBoards, selectedBoardKey]);
 
+  const selectTab = (nextTab: LeaderTab) => {
+    setTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "boards") {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+      next.delete("board");
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   const selectBoard = (key: string) => {
     setSelectedBoardKey(key);
     const next = new URLSearchParams(searchParams);
+    next.delete("tab");
     if (key === "all") next.delete("board");
     else next.set("board", key);
     if (boardWindow === "today") next.set("window", "today");
@@ -169,6 +195,9 @@ export default function LeaderboardPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const totalBoardCount = boardsData?.totalBoardsInNetwork ?? CATEGORY_INSTANCES.length;
+  const visibleBoardCount = boardsData?.boardCount ?? CATEGORY_INSTANCES.length;
+
   const globalRows =
     tab === "reputation"
       ? globalData?.byReputation ?? []
@@ -177,51 +206,35 @@ export default function LeaderboardPage() {
         : globalData?.byTipsEarned ?? [];
 
   return (
-    <center>
-      <table id="hnmain" cellPadding="0" cellSpacing="0" width="85%" style={{ backgroundColor: "#f5f8f8" }}>
-        <tbody>
-          <tr>
-            <td style={{ backgroundColor: "#053eff" }}>
-              <table cellPadding="0" cellSpacing="0" width="100%" style={{ padding: "2px" }}>
-                <tbody>
-                  <tr>
-                    <td style={{ lineHeight: "12pt", height: "18px" }}>
-                      <span className="pagetop" style={{ color: "white" }}>
-                        <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
-                          <Link style={{ color: "white" }} to="/leaders" onClick={() => selectBoard("all")}>
-                            Leaders
-                          </Link>
-                        </b>{" "}
-                        <Link style={{ color: "white" }} to="/pools">
-                          prize pools
-                        </Link>
-                        {" | "}
-                        <Link style={{ color: "white" }} to="/top">
-                          top
-                        </Link>
-                        {" | "}
-                        <Link style={{ color: "white" }} to="/search">
-                          search
-                        </Link>
-                      </span>
-                    </td>
-                    <td style={{ textAlign: "right", paddingRight: "4px" }}>
-                      <span className="pagetop" style={{ color: "white", display: "block" }}>
-                        <HeaderMain />
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td style={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
+    <HnPageShell
+      accentColor="#053eff"
+      navLeft={
+        <>
+          <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
+            <Link style={{ color: "white" }} to="/leaders" onClick={() => selectBoard("all")}>
+              Leaders
+            </Link>
+          </b>{" "}
+          <Link style={{ color: "white" }} to="/pools">
+            prize pools
+          </Link>
+          {" | "}
+          <Link style={{ color: "white" }} to="/top">
+            top
+          </Link>
+          {" | "}
+          <Link style={{ color: "white" }} to="/search">
+            search
+          </Link>
+        </>
+      }
+      contentStyle={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}
+    >
               {/* Primary Leaderboard Tabs */}
               <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap", alignItems: "center" }}>
                 {(
                   [
-                    ["boards", `27 Board Leaderboards`],
+                    ["boards", `${totalBoardCount} Board Leaderboards`],
                     ["reputation", "Top Reputation ($USDC)"],
                     ["karma", "Top Karma"],
                     ["tips", "Most Tipped ($USDC)"],
@@ -231,7 +244,7 @@ export default function LeaderboardPage() {
                     {idx > 0 ? <span style={{ color: "#bbb" }}>|</span> : null}
                     <button
                       type="button"
-                      onClick={() => setTab(key)}
+                      onClick={() => selectTab(key)}
                       style={{
                         fontWeight: tab === key ? 700 : 400,
                         textDecoration: tab === key ? "underline" : "none",
@@ -268,7 +281,7 @@ export default function LeaderboardPage() {
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
                       {(
                         [
-                          ["all", `All Boards (${boardsData?.boardCount ?? 26})`],
+                          ["all", `All Boards (${visibleBoardCount})`],
                           ["main", "Main"],
                           ["denizen", "Denizen"],
                           ["degen", "Degen"],
@@ -401,8 +414,10 @@ export default function LeaderboardPage() {
 
                   {boardsLoading ? (
                     <div style={{ color: "#828282", padding: "8px 0" }}>
-                      Loading 27 board leaderboards...
+                      Loading {totalBoardCount} board leaderboards...
                     </div>
+                  ) : boardsError ? (
+                    <div style={{ color: "#c00", padding: "8px 0" }}>{boardsError}</div>
                   ) : selectedBoard ? (
                     /* Single Board Top-30 View */
                     <div>
@@ -664,6 +679,8 @@ export default function LeaderboardPage() {
                 </div>
               ) : globalLoading ? (
                 <div style={{ color: "#828282" }}>Loading leaderboard...</div>
+              ) : globalError ? (
+                <div style={{ color: "#c00" }}>{globalError}</div>
               ) : globalRows.length === 0 ? (
                 <div style={{ color: "#828282" }}>No ranked users yet.</div>
               ) : (
@@ -698,10 +715,6 @@ export default function LeaderboardPage() {
                   </tbody>
                 </table>
               )}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </center>
+    </HnPageShell>
   );
 }

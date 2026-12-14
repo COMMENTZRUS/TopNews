@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, extractApiError } from "../../lib/apiClient";
 
 export interface ItemBountyInfo {
   itemId: string;
@@ -97,7 +97,10 @@ export function AwardBountyButton({
   const [needsFunding, setNeedsFunding] = useState(false);
 
   const recipient = (recipientUsername || "").trim();
-  const amountLabel = `$${bounty.bountyAmount} USDC`;
+  const amountLabel =
+    bounty.bountyMint === "USDC"
+      ? `$${bounty.bountyAmount} USDC`
+      : `${bounty.bountyAmount} ${bounty.bountyMint}`;
 
   const handleAward = async () => {
     if (pending) return;
@@ -111,7 +114,7 @@ export function AwardBountyButton({
     }
 
     const ok = window.confirm(
-      `Award ${amountLabel} bounty to ${recipient}? This will be paid in USDC from your Tip Jar.`,
+      `Award ${amountLabel} bounty to ${recipient}? This will be paid from your Tip Jar.`,
     );
     if (!ok) return;
 
@@ -125,23 +128,16 @@ export function AwardBountyButton({
         return;
       }
 
-      const res = await fetch(
-        `${getApiBase()}/items/${encodeURIComponent(bounty.itemId)}/bounty/award`,
+      const res = await apiFetch(
+        `/items/${encodeURIComponent(bounty.itemId)}/bounty/award`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ commentId, recipientUsername: recipient }),
+          token,
+          json: { commentId, recipientUsername: recipient },
         },
       );
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as {
-          message?: string | string[];
-        } | null;
-        const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
-        const text = msg || "Failed to award bounty";
+        const text = await extractApiError(res, "Failed to award bounty");
         if (/insufficient tip jar/i.test(text)) {
           setNeedsFunding(true);
         }

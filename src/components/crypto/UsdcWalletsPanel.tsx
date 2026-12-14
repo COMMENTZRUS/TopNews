@@ -1,9 +1,20 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, extractApiError } from "../../lib/apiClient";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
+import { formatUsdc, shortAddress } from "../../lib/usdcFormat";
+import {
+  CANONICAL_ETHEREUM_USDC_CONTRACT,
+  CANONICAL_SOLANA_USDC_MINT,
+  createSplUsdcInstructionBuilders,
+  selectSolanaWallet,
+  sendEthereumUsdcTransfer,
+  txExplorerHref,
+} from "../../lib/usdcTransfers";
+
+const MIN_WITHDRAW_USDC = 5;
 
 type WalletBucket = "comment_earnings" | "reputation" | "tip_jar";
 type FundableWallet = "reputation" | "tip_jar";
@@ -69,31 +80,6 @@ interface WalletsMePayload {
   withdrawals: WithdrawalEntry[];
 }
 
-function formatUsdc(val: number): string {
-  return `$${(Number.isFinite(val) ? val : 0).toFixed(2)}`;
-}
-
-function txExplorerHref(chain?: string | null, rawTxHash?: string | null): string | null {
-  const raw = (rawTxHash || "").trim();
-  if (!raw || raw.startsWith("stripe:")) return null;
-  if (raw.startsWith("sol:")) {
-    return `https://solscan.io/tx/${encodeURIComponent(raw.slice(4))}`;
-  }
-  if (raw.startsWith("eth:")) {
-    return `https://etherscan.io/tx/${encodeURIComponent(raw.slice(4))}`;
-  }
-  if (chain === "ethereum" || /^0x[a-fA-F0-9]{64}$/.test(raw)) {
-    return `https://etherscan.io/tx/${encodeURIComponent(raw)}`;
-  }
-  if (chain === "solana" || /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(raw)) {
-    return `https://solscan.io/tx/${encodeURIComponent(raw)}`;
-  }
-  return null;
-}
-
-const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
-
 function validateCheckoutRedirectUrl(
   rawUrl: string,
   mode: string | undefined,
@@ -141,6 +127,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingDest, setSavingDest] = useState(false);
   const [destSavedMsg, setDestSavedMsg] = useState<string | null>(null);
+  const [destError, setDestError] = useState<string | null>(null);
 
   // Funding panel state
   const [fundingWallet, setFundingWallet] = useState<FundableWallet | null>(null);
@@ -181,12 +168,9 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         setLoading(false);
         return;
       }
-      const res = await fetch(`${getApiBase()}/wallets/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await apiFetch("/wallets/me", { token });
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as { message?: string } | null;
-        setLoadError(err?.message || `Unable to load USDC wallets (${res.status})`);
+        setLoadError(await extractApiError(res, `Unable to load USDC wallets (${res.status})`));
         return;
       }
       const payload = (await res.json()) as WalletsMePayload;
@@ -209,31 +193,40 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     const sessionId = params.get("stripe_session_id");
     if (!sessionId) return;
 
+    const stripSessionParam = () => {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.delete("stripe_session_id");
+      const cleanUrl = `${window.location.pathname}${nextParams.toString() ? `?${nextParams.toString()}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
+    };
+
     void (async () => {
       try {
         const token = await getAccessToken();
         if (!token) return;
-        const res = await fetch(`${getApiBase()}/wallets/me/fund/card-confirm`, {
+        const res = await apiFetch("/wallets/me/fund/card-confirm", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ sessionId }),
+          token,
+          json: { sessionId },
         });
         if (res.ok) {
           const result = (await res.json()) as { creditedUsdc?: number; wallet?: string };
+          setFundError(null);
           setFundStatus(
             `Credited ${formatUsdc(result.creditedUsdc ?? 0)} USDC to your ${
               result.wallet === "reputation" ? "Reputation Wallet" : "Tip Jar"
             }.`,
           );
+          stripSessionParam();
           await loadWallets();
+        } else {
+          setFundError(await extractApiError(res, `Card payment confirmation failed (${res.status}).`));
+          if (res.status >= 400 && res.status < 500) {
+            stripSessionParam();
+          }
         }
-      } finally {
-        params.delete("stripe_session_id");
-        const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
-        window.history.replaceState({}, "", cleanUrl);
+      } catch {
+        setFundError("Network error confirming card payment. Refresh to retry.");
       }
     })();
   }, [authenticated, getAccessToken, loadWallets]);
@@ -241,25 +234,27 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const handleTipDestinationChange = async (next: WalletBucket) => {
     setSavingDest(true);
     setDestSavedMsg(null);
+    setDestError(null);
     try {
       const token = await getAccessToken();
       if (!token) {
         login();
         return;
       }
-      const res = await fetch(`${getApiBase()}/wallets/me/tip-destination`, {
+      const res = await apiFetch("/wallets/me/tip-destination", {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ tipDestination: next }),
+        token,
+        json: { tipDestination: next },
       });
-      if (res.ok) {
-        setData((prev) => (prev ? { ...prev, tipDestination: next } : prev));
-        setDestSavedMsg("Saved");
-        setTimeout(() => setDestSavedMsg(null), 2000);
+      if (!res.ok) {
+        setDestError(await extractApiError(res, `Could not save tip destination (${res.status})`));
+        return;
       }
+      setData((prev) => (prev ? { ...prev, tipDestination: next } : prev));
+      setDestSavedMsg("Saved");
+      setTimeout(() => setDestSavedMsg(null), 2000);
+    } catch {
+      setDestError("Network error saving tip destination.");
     } finally {
       setSavingDest(false);
     }
@@ -275,22 +270,15 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       login();
       return;
     }
-    const res = await fetch(`${getApiBase()}/wallets/me/fund/crypto`, {
+    const res = await apiFetch("/wallets/me/fund/crypto", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ wallet, chain, txHash: txHash.trim() }),
+      token,
+      json: { wallet, chain, txHash: txHash.trim() },
     });
-    const payload = (await res.json().catch(() => null)) as {
-      creditedUsdc?: number;
-      message?: string | string[];
-    } | null;
     if (!res.ok) {
-      const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
-      throw new Error(msg || `Verification failed (${res.status})`);
+      throw new Error(await extractApiError(res, `Verification failed (${res.status})`));
     }
+    const payload = (await res.json().catch(() => null)) as { creditedUsdc?: number } | null;
     setFundStatus(
       `Verified & credited ${formatUsdc(payload?.creditedUsdc ?? 0)} USDC to your ${
         wallet === "reputation" ? "Reputation Wallet" : "Tip Jar"
@@ -325,69 +313,24 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         if (data.config.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
           throw new Error("Invalid Solana USDC mint configured on server.");
         }
-        const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0];
+        const solWallet = selectSolanaWallet(wallets);
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
         if (!fromAddress || !signTx) {
-          linkWallet();
+          linkWallet("solana-only");
           throw new Error("Connect or link a Solana wallet to send USDC.");
         }
 
-        const { Connection, PublicKey, Transaction, TransactionInstruction } = await import(
-          "@solana/web3.js"
-        );
+        const { Connection, Transaction } = await import("@solana/web3.js");
+        const { PublicKey, fromPk, findAta, makeCreateAtaIx, makeTransferIx } =
+          await createSplUsdcInstructionBuilders(fromAddress);
         const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
-        const fromPk = new PublicKey(fromAddress);
         const toPk = new PublicKey(treasury);
-        const mintPk = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
-        const tokenProgramId = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-        const ataProgramId = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-        const systemProgramId = new PublicKey("11111111111111111111111111111111");
-
-        const [fromAta] = PublicKey.findProgramAddressSync(
-          [fromPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
-          ataProgramId,
-        );
-        const [toAta] = PublicKey.findProgramAddressSync(
-          [toPk.toBuffer(), tokenProgramId.toBuffer(), mintPk.toBuffer()],
-          ataProgramId,
-        );
+        const toAta = findAta(toPk);
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
 
-        // Associated Token Account Program opcode 1 = CreateIdempotent
-        const createToAtaIx = new TransactionInstruction({
-          programId: ataProgramId,
-          keys: [
-            { pubkey: fromPk, isSigner: true, isWritable: true },
-            { pubkey: toAta, isSigner: false, isWritable: true },
-            { pubkey: toPk, isSigner: false, isWritable: false },
-            { pubkey: mintPk, isSigner: false, isWritable: false },
-            { pubkey: systemProgramId, isSigner: false, isWritable: false },
-            { pubkey: tokenProgramId, isSigner: false, isWritable: false },
-          ],
-          data: Buffer.from([1]),
-        });
-
-        // SPL Token Program opcode 3 = Transfer (u64 LE amount)
-        const transferData = Buffer.alloc(9);
-        transferData[0] = 3;
-        let rem = microUsdc;
-        for (let i = 0; i < 8; i++) {
-          transferData[1 + i] = Number(rem & 0xffn);
-          rem >>= 8n;
-        }
-        const transferIx = new TransactionInstruction({
-          programId: tokenProgramId,
-          keys: [
-            { pubkey: fromAta, isSigner: false, isWritable: true },
-            { pubkey: toAta, isSigner: false, isWritable: true },
-            { pubkey: fromPk, isSigner: true, isWritable: false },
-          ],
-          data: transferData,
-        });
-
         const tx = new Transaction();
-        tx.add(createToAtaIx, transferIx);
+        tx.add(makeCreateAtaIx(toAta, toPk), makeTransferIx(toAta, microUsdc));
         const { blockhash } = await connection.getLatestBlockhash("confirmed");
         tx.recentBlockhash = blockhash;
         tx.feePayer = fromPk;
@@ -406,77 +349,23 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         if (!treasury) {
           throw new Error("Ethereum USDC treasury address is not configured yet.");
         }
-        if (!/^0x[a-fA-F0-9]{40}$/.test(treasury)) {
-          throw new Error("Invalid Ethereum USDC treasury address.");
-        }
         if (
           data.config.ethereumUsdcContract.toLowerCase() !== CANONICAL_ETHEREUM_USDC_CONTRACT
         ) {
           throw new Error("Invalid Ethereum USDC contract configured on server.");
         }
-        const ethProvider = (
-          window as unknown as {
-            ethereum?: {
-              request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-            };
-          }
-        ).ethereum;
-        if (!ethProvider) {
-          throw new Error(
-            "No Ethereum browser wallet detected. Send USDC to the address below and paste the tx hash.",
-          );
-        }
-        const accounts = (await ethProvider.request({
-          method: "eth_requestAccounts",
-        })) as string[];
-        const from = accounts?.[0];
-        if (!from) throw new Error("No Ethereum account connected.");
-
-        const currentChainId = String(
-          (await ethProvider.request({ method: "eth_chainId" })) ?? "",
-        ).toLowerCase();
-        if (currentChainId !== "0x1") {
-          try {
-            await ethProvider.request({
-              method: "wallet_switchEthereumChain",
-              params: [{ chainId: "0x1" }],
-            });
-          } catch {
-            throw new Error(
-              "Please switch your Ethereum wallet to Ethereum Mainnet (chain 0x1) to send USDC.",
-            );
-          }
-          const switchedChainId = String(
-            (await ethProvider.request({ method: "eth_chainId" })) ?? "",
-          ).toLowerCase();
-          if (switchedChainId !== "0x1") {
-            throw new Error("Ethereum Mainnet (chain 0x1) is required to send USDC.");
-          }
-        }
-
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
-        const toPadded = treasury.toLowerCase().replace(/^0x/, "").padStart(64, "0");
-        const amtPadded = microUsdc.toString(16).padStart(64, "0");
-        const callData = `0xa9059cbb${toPadded}${amtPadded}`;
-
-        setFundStatus("Approve the USDC transfer in your Ethereum wallet...");
-        const txHash = (await ethProvider.request({
-          method: "eth_sendTransaction",
-          params: [
-            {
-              from,
-              to: CANONICAL_ETHEREUM_USDC_CONTRACT,
-              data: callData,
-            },
-          ],
-        })) as string;
+        const txHash = await sendEthereumUsdcTransfer({
+          recipientAddress: treasury,
+          amountMicro: microUsdc,
+          onAwaitingApproval: () =>
+            setFundStatus("Approve the USDC transfer in your Ethereum wallet..."),
+        });
 
         setManualTxHash(txHash);
         setFundStatus(
-          "Transaction sent! Waiting a few seconds for confirmation, then verifying...",
+          `Submitted Ethereum tx ${txHash.slice(0, 14)}… Once it reaches 12 confirmations (~2.5 min), click "Verify Tx" below to credit your wallet.`,
         );
-        await new Promise((r) => setTimeout(r, 8000));
-        await verifyCryptoDeposit(fundingWallet, "ethereum", txHash);
       }
     } catch (err) {
       setFundError(err instanceof Error ? err.message : "USDC funding failed.");
@@ -515,22 +404,22 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         login();
         return;
       }
-      const res = await fetch(`${getApiBase()}/wallets/me/fund/card-checkout`, {
+      const res = await apiFetch("/wallets/me/fund/card-checkout", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ wallet: fundingWallet, amountUsdc: amount }),
+        token,
+        json: { wallet: fundingWallet, amountUsdc: amount },
       });
+      if (!res.ok) {
+        throw new Error(
+          await extractApiError(res, "Credit card checkout is not available right now."),
+        );
+      }
       const payload = (await res.json().catch(() => null)) as {
         checkoutUrl?: string;
         mode?: string;
-        message?: string | string[];
       } | null;
-      if (!res.ok || !payload?.checkoutUrl) {
-        const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
-        throw new Error(msg || "Credit card checkout is not available right now.");
+      if (!payload?.checkoutUrl) {
+        throw new Error("Credit card checkout is not available right now.");
       }
       const safeCheckoutUrl = validateCheckoutRedirectUrl(
         payload.checkoutUrl,
@@ -551,8 +440,8 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     setWithdrawSuccess(null);
 
     const amount = Number(withdrawAmount.trim());
-    if (!Number.isFinite(amount) || amount < 0.01) {
-      setWithdrawError("Enter a valid USDC amount.");
+    if (!Number.isFinite(amount) || amount < MIN_WITHDRAW_USDC) {
+      setWithdrawError(`Minimum withdrawal is $${MIN_WITHDRAW_USDC.toFixed(2)} USDC.`);
       return;
     }
     if (amount > data.commentEarningsUsdc) {
@@ -571,24 +460,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         login();
         return;
       }
-      const res = await fetch(`${getApiBase()}/wallets/me/withdraw`, {
+      const res = await apiFetch("/wallets/me/withdraw", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        token,
+        json: {
           amountUsdc: amount,
           chain: withdrawChain,
           destinationAddress: withdrawAddress.trim(),
-        }),
+        },
       });
-      const payload = (await res.json().catch(() => null)) as {
-        message?: string | string[];
-      } | null;
       if (!res.ok) {
-        const msg = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
-        throw new Error(msg || `Withdrawal request failed (${res.status})`);
+        throw new Error(await extractApiError(res, `Withdrawal request failed (${res.status})`));
       }
       setWithdrawSuccess(
         `Withdrawal of ${formatUsdc(amount)} USDC (${withdrawChain}) requested.`,
@@ -617,7 +499,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   if (!authenticated) return null;
   if (loading) {
     return (
-      <div style={{ margin: "14px 0", fontSize: "12px", color: "#828282" }}>
+      <div id="usdc-wallets" style={{ margin: "14px 0", fontSize: "12px", color: "#828282" }}>
         Loading USDC wallets...
       </div>
     );
@@ -625,6 +507,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   if (loadError || !data) {
     return (
       <div
+        id="usdc-wallets"
         style={{
           margin: "14px 0",
           padding: "10px",
@@ -658,12 +541,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
 
       // If on-chain Solana Multi-Splitter vaults have accrued payouts for this user,
       // prefer trustless self-claim directly from their category splitter_vault PDAs.
-      const solWallet = wallets.find((w) => w.chainType === "solana") ?? wallets[0] ?? null;
+      const solWallet = selectSolanaWallet(wallets);
       const solAddr = solWallet?.address || solWallet?.walletAddress || "";
       if (solAddr && typeof window !== "undefined") {
-        const prepRes = await fetch(
-          `${getApiBase()}/pools/claim/splitter?wallet=${encodeURIComponent(solAddr)}`,
-          { headers: { Authorization: `Bearer ${token}` } },
+        const prepRes = await apiFetch(
+          `/pools/claim/splitter?wallet=${encodeURIComponent(solAddr)}`,
+          { token },
         ).catch(() => null);
         if (prepRes?.ok) {
           const prep = (await prepRes.json().catch(() => null)) as {
@@ -697,26 +580,26 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               );
             }
             await confirmSolanaSignatureHttp(connection, sig, "confirmed");
-            const confRes = await fetch(`${getApiBase()}/pools/claim/splitter`, {
+            const confRes = await apiFetch("/pools/claim/splitter", {
               method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({
+              token,
+              json: {
                 txSignature: sig,
                 walletAddress: solAddr,
                 splitterPdas: prep.claimablePools.map((p) => p.splitterPda),
-              }),
+              },
             });
+            if (!confRes.ok) {
+              throw new Error(
+                await extractApiError(
+                  confRes,
+                  "On-chain withdraw succeeded, confirmation failed.",
+                ),
+              );
+            }
             const conf = (await confRes.json().catch(() => null)) as {
               claimedMicroUsdc?: string;
-              message?: string | string[];
             } | null;
-            if (!confRes.ok) {
-              const msg = Array.isArray(conf?.message) ? conf?.message[0] : conf?.message;
-              throw new Error(msg || "On-chain withdraw succeeded, confirmation failed.");
-            }
             const claimedUsdc = Number(BigInt(conf?.claimedMicroUsdc || "0")) / 1_000_000;
             setCollectMsg(
               `Withdrew ${formatUsdc(claimedUsdc)} USDC directly from ${prep.claimablePools.length} on-chain Solana splitter ${
@@ -729,22 +612,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         }
       }
 
-      const res = await fetch(`${getApiBase()}/pools/collect`, {
+      const res = await apiFetch("/pools/collect", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({}),
+        token,
+        json: {},
       });
-      const json = (await res.json().catch(() => null)) as {
-        collectedUsdc?: number;
-        message?: string | string[];
-      } | null;
       if (!res.ok) {
-        const msg = Array.isArray(json?.message) ? json?.message[0] : json?.message;
-        throw new Error(msg || `Could not collect prize pool rewards (${res.status})`);
+        throw new Error(
+          await extractApiError(res, `Could not collect prize pool rewards (${res.status})`),
+        );
       }
+      const json = (await res.json().catch(() => null)) as { collectedUsdc?: number } | null;
       setCollectMsg(`Collected ${formatUsdc(json?.collectedUsdc ?? 0)} USDC into Comment Earnings!`);
       await loadWallets();
     } catch (err) {
@@ -863,6 +741,18 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           )
         )}
       </div>
+
+      {/* Top-level funding feedback (e.g. Stripe redirect confirmation when drawer is closed) */}
+      {!fundingWallet && fundStatus && (
+        <div style={{ marginBottom: "10px", fontSize: "11px", color: "#0d7a4f", fontWeight: 600 }}>
+          {fundStatus}
+        </div>
+      )}
+      {!fundingWallet && fundError && (
+        <div style={{ marginBottom: "10px", fontSize: "11px", color: "#c00", fontWeight: 600 }}>
+          {fundError}
+        </div>
+      )}
 
       {/* 3 USDC Wallet Cards + Karma Score */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
@@ -1052,6 +942,11 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           {destSavedMsg ? (
             <span style={{ marginLeft: "8px", color: "#0d7a4f", fontWeight: 400, fontSize: "11px" }}>
               ({destSavedMsg})
+            </span>
+          ) : null}
+          {destError ? (
+            <span style={{ marginLeft: "8px", color: "#c00", fontWeight: 400, fontSize: "11px" }}>
+              ({destError})
             </span>
           ) : null}
         </div>
@@ -1313,8 +1208,9 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             Withdraw Comment Earnings (USDC)
           </div>
           <div style={{ fontSize: "11px", color: "#666", marginBottom: "10px" }}>
-            Available to withdraw: <strong>{formatUsdc(data.commentEarningsUsdc)} USDC</strong>.
-            (Reputation Wallet and Tip Jar balances cannot be withdrawn.)
+            Available to withdraw: <strong>{formatUsdc(data.commentEarningsUsdc)} USDC</strong>.{" "}
+            Minimum withdrawal: <strong>${MIN_WITHDRAW_USDC.toFixed(2)} USDC</strong>. (Reputation
+            Wallet and Tip Jar balances cannot be withdrawn.)
           </div>
           {data.reserveLiquidity &&
             (() => {
@@ -1369,12 +1265,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
               <input
                 type="number"
-                min="0.01"
+                min={MIN_WITHDRAW_USDC}
                 step="0.01"
                 max={data.commentEarningsUsdc}
                 value={withdrawAmount}
                 onChange={(e) => setWithdrawAmount(e.target.value)}
-                placeholder="Amount (USDC)"
+                placeholder="Min $5.00 USDC"
                 style={{ width: "130px", padding: "4px 6px", fontSize: "12px" }}
               />
               <button
@@ -1407,7 +1303,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             <div>
               <button
                 type="button"
-                disabled={withdrawBusy || data.commentEarningsUsdc < 0.01}
+                disabled={withdrawBusy || data.commentEarningsUsdc < MIN_WITHDRAW_USDC}
                 onClick={() => void handleWithdraw()}
                 style={{ fontSize: "12px", padding: "5px 12px", cursor: "pointer" }}
               >
@@ -1518,7 +1414,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                         }}
                       >
                         <span>
-                          <strong>{w.chain.toUpperCase()}</strong> → {w.destinationAddress.slice(0, 8)}…{" "}
+                          <strong>{w.chain.toUpperCase()}</strong> → {shortAddress(w.destinationAddress, 8, 4)}{" "}
                           <span
                             style={{
                               color:

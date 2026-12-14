@@ -23,21 +23,27 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId, inline = false }: Pr
 
   useEffect(() => {
     setExpanded(false);
+    setIntel(null);
     if (!itemId) return;
+    const controller = new AbortController();
     const target = itemThreadTargetUrl(pathPrefix, itemId);
     void (async () => {
       try {
         const hash = await computeTargetHash(target.type, target.id);
+        if (controller.signal.aborted) return;
         const base = getCommentProtocolApiBase();
         const res = await fetch(
           `${base}/api/v1/target/${hash}/intelligence?appId=topnews`,
+          { signal: controller.signal },
         );
-        if (!res.ok) return;
-        setIntel((await res.json()) as Intel);
+        if (!res.ok || controller.signal.aborted) return;
+        const next = (await res.json()) as Intel;
+        if (!controller.signal.aborted) setIntel(next);
       } catch {
-        /* optional */
+        /* optional or aborted */
       }
     })();
+    return () => controller.abort();
   }, [pathPrefix, itemId]);
 
   if (!intel || (intel.commentCount ?? 0) === 0) return null;

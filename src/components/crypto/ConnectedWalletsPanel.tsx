@@ -1,14 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, extractApiError } from "../../lib/apiClient";
+import { shortAddress } from "../../lib/usdcFormat";
+import { addressExplorerHref } from "../../lib/usdcTransfers";
+import { collectLinkedWallets, type NormalizedWallet } from "../../lib/walletNormalize";
 
-interface ConnectedWalletItem {
-  address: string;
-  chainType: "ethereum" | "solana";
-  walletClientType: string;
-  isEmbedded: boolean;
-  isLinkedAccount: boolean;
-}
+type ConnectedWalletItem = NormalizedWallet;
 
 function formatWalletClientLabel(raw?: string, isEmbedded?: boolean): string {
   if (isEmbedded) return "Privy Embedded";
@@ -38,17 +35,6 @@ function formatWalletClientLabel(raw?: string, isEmbedded?: boolean): string {
     .join(" ");
 }
 
-function shortAddress(address: string): string {
-  if (address.length <= 14) return address;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
-}
-
-function explorerUrl(chainType: "ethereum" | "solana", address: string): string {
-  return chainType === "ethereum"
-    ? `https://etherscan.io/address/${encodeURIComponent(address)}`
-    : `https://solscan.io/account/${encodeURIComponent(address)}`;
-}
-
 type Props = {
   og69Verified?: boolean;
   onOg69Updated?: () => void;
@@ -67,74 +53,10 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const connectedWallets = useMemo<ConnectedWalletItem[]>(() => {
-    const byKey = new Map<string, ConnectedWalletItem>();
-    const makeKey = (addr: string, chain: "ethereum" | "solana") =>
-      chain === "ethereum" ? `eth:${addr.toLowerCase()}` : `sol:${addr}`;
-
-    // 1. Persisted Privy linked accounts (multi-wallet source of truth, OpenSea-style)
-    if (Array.isArray(user?.linkedAccounts)) {
-      for (const acc of user.linkedAccounts) {
-        if (acc?.type !== "wallet" || !acc.address) continue;
-        const chain: "ethereum" | "solana" =
-          acc.chainType === "solana" || !acc.address.startsWith("0x")
-            ? "solana"
-            : "ethereum";
-        const client = acc.walletClientType || chain;
-        const isEmbedded =
-          client === "privy" ||
-          client === "privy-v2" ||
-          acc.connectorType === "embedded";
-        const key = makeKey(acc.address, chain);
-        if (!byKey.has(key)) {
-          byKey.set(key, {
-            address: acc.address,
-            chainType: chain,
-            walletClientType: client,
-            isEmbedded,
-            isLinkedAccount: true,
-          });
-        }
-      }
-    }
-
-    // 2. Active session wallets (external browser extensions or newly created embedded wallets)
-    for (const w of wallets) {
-      const addr = (w.address || w.walletAddress || "").trim();
-      if (!addr) continue;
-      const chain: "ethereum" | "solana" =
-        w.chainType === "solana" || !addr.startsWith("0x") ? "solana" : "ethereum";
-      const key = makeKey(addr, chain);
-      const existing = byKey.get(key);
-      if (existing) {
-        if (!existing.isEmbedded && w.walletClientType && existing.walletClientType === chain) {
-          existing.walletClientType = w.walletClientType;
-        }
-        continue;
-      }
-      const client = w.walletClientType || chain;
-      const isEmbedded = Boolean(
-        w.isEmbedded ||
-          client === "privy" ||
-          client === "privy-v2" ||
-          w.connectorType === "embedded",
-      );
-      byKey.set(key, {
-        address: addr,
-        chainType: chain,
-        walletClientType: client,
-        isEmbedded,
-        isLinkedAccount: false,
-      });
-    }
-
-    // Show external user-connected wallets first, then Privy embedded wallets
-    return Array.from(byKey.values()).sort((a, b) => {
-      if (a.isEmbedded !== b.isEmbedded) return a.isEmbedded ? 1 : -1;
-      if (a.chainType !== b.chainType) return a.chainType === "ethereum" ? -1 : 1;
-      return a.address.localeCompare(b.address);
-    });
-  }, [user, wallets]);
+  const connectedWallets = useMemo<ConnectedWalletItem[]>(
+    () => collectLinkedWallets(user, wallets),
+    [user, wallets],
+  );
 
   const ethCount = connectedWallets.filter((w) => w.chainType === "ethereum").length;
   const solCount = connectedWallets.filter((w) => w.chainType === "solana").length;
@@ -184,21 +106,22 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
         return;
       }
       const addresses = connectedWallets.map((w) => w.address);
-      const res = await fetch(`${getApiBase()}/users/me/rich-mans-access`, {
+      const res = await apiFetch("/users/me/rich-mans-access", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ addresses }),
+        token,
+        json: { wallets: addresses },
       });
+      if (!res.ok) {
+        setErrorMsg(await extractApiError(res, `OG69 verification failed (${res.status}).`));
+        return;
+      }
       const json = (await res.json().catch(() => null)) as {
         hasAccess?: boolean;
         matchedWallet?: string;
         checkedWallets?: number;
         reason?: string;
       } | null;
-      if (res.ok && json?.hasAccess) {
+      if (json?.hasAccess) {
         setStatusMsg(
           `OG69 verified${json.matchedWallet ? ` on ${shortAddress(json.matchedWallet)}` : ""}!`,
         );
@@ -496,7 +419,7 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
                     {copiedAddress === w.address ? "Copied!" : "Copy"}
                   </button>
                   <a
-                    href={explorerUrl(w.chainType, w.address)}
+                    href={addressExplorerHref(w.chainType, w.address)}
                     target="_blank"
                     rel="noreferrer noopener"
                     style={{

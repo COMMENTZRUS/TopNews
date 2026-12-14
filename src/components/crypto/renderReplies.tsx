@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
-import { ThreadModerationLink } from "../ModerationAnchors";
+import { useCommentVote } from "../../hooks/useCommentVote";
 import {
   fetchLegacyRepliesByIds,
   fetchSingleComment,
-  voteComment,
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
@@ -81,7 +80,9 @@ const fetchReplies = async (
   accessToken?: string | null,
 ): Promise<Reply[]> => {
   try {
-    const protocolRows = await Promise.all(replyIds.map((id) => fetchSingleComment(id)));
+    const protocolRows = await Promise.all(
+      replyIds.map((id) => fetchSingleComment(id, { itemId, accessToken, isReply: true })),
+    );
     const foundById = new Map<string, LegacyComment>();
     for (const row of protocolRows) {
       if (row) foundById.set(row._id, row);
@@ -131,8 +132,8 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   const [loading, setLoading] = useState<boolean>(() => !hasPreloaded && Boolean(replies?.length));
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
-  const { login, authenticated, getAccessToken } = usePrivy();
-  const { username } = useViewerSession();
+  const { authenticated, getAccessToken } = usePrivy();
+  const { username, upvotedSubmissionIds } = useViewerSession();
 
   useEffect(() => {
     if (Array.isArray(replyNodes)) {
@@ -170,27 +171,13 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     });
   };
 
-  const handleDeleteComment = async (id: string) => {
-    setNestedReplies((prev) => prev.filter((r) => r._id !== id));
-  };
+  const adjustPoints = useCallback((id: string, delta: number) => {
+    setNestedReplies((prev) =>
+      prev.map((r) => (r._id === id ? { ...r, points: r.points + delta } : r)),
+    );
+  }, []);
 
-  const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    try {
-      const token = await getAccessToken();
-      if (!token) {
-        login();
-        return;
-      }
-      setNestedReplies((prev) =>
-        prev.map((r) =>
-          r._id === id ? { ...r, points: r.points + (isUpvote ? 1 : -1) } : r,
-        ),
-      );
-      await voteComment(id, isUpvote, token);
-    } catch (error) {
-      console.error("Error voting on comment:", error);
-    }
-  };
+  const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustPoints });
 
   const marginLeft = 10 + depth * 20;
 
@@ -215,6 +202,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
           pathPrefix ?? pathPrefixForCategoryKey(reply.category ?? "Crypto");
         const resolvedItemId = itemId || reply.item || localStorage.getItem("selectedItem") || "";
         const isCollapsed = collapsedIds.has(reply._id);
+        const isUpvoted = !reply.isLegacy && upvotedSubmissionIds.has(reply._id);
         const hiddenCount = 1 + countSubtreeReplies(reply);
         const isWinner =
           Boolean(bounty?.bountyAwardedTx) &&
@@ -224,7 +212,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
           <div
             key={reply._id}
             className="athing"
-            id={reply._id}
+            id={`reply-${reply._id}`}
             style={{
               marginLeft: `${marginLeft}px`,
               marginBottom: "8px",
@@ -233,7 +221,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
             <div className="default">
               <div style={{ marginBottom: isCollapsed ? "2px" : "-10px" }}>
                 <span className="comhead">
-                  {!isCollapsed ? (
+                  {!isCollapsed && !reply.isLegacy ? (
                     <span
                       style={{
                         fontSize: "10px",
@@ -242,9 +230,13 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       }}
                     >
                       <img
-                        style={{ cursor: "pointer", marginRight: "8px" }}
+                        style={{
+                          cursor: "pointer",
+                          marginRight: "8px",
+                          visibility: isUpvoted ? "hidden" : "visible",
+                        }}
                         id={reply._id}
-                        onClick={() => void handleVoteComment(reply._id, true)}
+                        onClick={() => void handleVoteComment(reply._id, true, reply.isLegacy)}
                         src="/tpp.png"
                         height="18"
                         width="18"
@@ -256,14 +248,18 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                     </span>
                   ) : null}
                   <span className="cnUser" style={{ cursor: "pointer" }}>
-                    <Link
-                      to={`/user/${encodeURIComponent(reply.author || "")}`}
-                      onClick={() => {
-                        localStorage.setItem("SelectedUser", reply.author || "");
-                      }}
-                    >
-                      {reply.author || ""}
-                    </Link>
+                    {reply.author ? (
+                      <Link
+                        to={`/user/${encodeURIComponent(reply.author)}`}
+                        onClick={() => {
+                          localStorage.setItem("SelectedUser", reply.author);
+                        }}
+                      >
+                        {reply.author}
+                      </Link>
+                    ) : (
+                      <span>anon</span>
+                    )}
                     <Og69Badge verified={reply.og69Verified} />
                     <StreakBadge days={reply.streakDays} />
                   </span>{" "}
@@ -296,17 +292,15 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                   {!isCollapsed ? (
                     <>
                       {!reply.isLegacy ? (
-                        <>
-                          <CommentTrustBadge
-                            commitmentStatus={reply.commitmentStatus}
-                            verifiedOnChain={reply.verifiedOnChain}
-                            humanityTier={reply.humanityTier}
-                            onChainBatchId={reply.onChainBatchId}
-                            authorWallet={reply.authorWallet}
-                            commentId={reply._id}
-                          />{" "}
-                        </>
-                      ) : null}
+                        <CommentTrustBadge
+                          commitmentStatus={reply.commitmentStatus}
+                          verifiedOnChain={reply.verifiedOnChain}
+                          humanityTier={reply.humanityTier}
+                          onChainBatchId={reply.onChainBatchId}
+                          authorWallet={reply.authorWallet}
+                          commentId={reply._id}
+                        />
+                      ) : null}{" "}
                       <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
                       {isWinner && bounty?.bountyAwardedTx ? (
                         <WinningAnswerBadge
@@ -322,12 +316,20 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           onAwarded={onBountyAwarded}
                         />
                       ) : null}
-                      <ThreadModerationLink
-                        author={reply.author}
-                        viewerName={username}
-                        anchorId={`${reply._id}[`}
-                        onClick={() => void handleDeleteComment(reply._id)}
-                      />{" "}
+                      {!reply.isLegacy ? (
+                        <a
+                          style={{
+                            visibility: isUpvoted ? "visible" : "hidden",
+                            pointerEvents: isUpvoted ? "auto" : "none",
+                            cursor: "pointer",
+                          }}
+                          id={`${reply._id}$`}
+                          className="cnReplyDownVote"
+                          onClick={() => void handleVoteComment(reply._id, false, reply.isLegacy)}
+                        >
+                          | unvote
+                        </a>
+                      ) : null}
                     </>
                   ) : null}
                 </span>

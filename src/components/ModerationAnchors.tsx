@@ -24,27 +24,3 @@ export function SublineModerationLink(props: {
     </a>
   );
 }
-
-/** Comments / replies: same label rules; hidden when logged out. */
-export function ThreadModerationLink(props: {
-  author: string | undefined | null;
-  viewerName: string | null;
-  anchorId: string;
-  onClick: () => void;
-  className?: string;
-}) {
-  const label = itemModerationLabel(props.author, props.viewerName);
-  if (!label) return null;
-  const visible =
-    props.viewerName && props.viewerName !== "null" ? "visible" : "hidden";
-  return (
-    <a
-      {...(props.className ? { className: props.className } : {})}
-      style={{ cursor: "pointer", visibility: visible }}
-      id={props.anchorId}
-      onClick={props.onClick}
-    >
-      | {label}
-    </a>
-  );
-}

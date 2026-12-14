@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ThreadModerationLink } from "../ModerationAnchors";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { usePopup } from "../../assets/providers/popupContext";
+import { useCommentVote } from "../../hooks/useCommentVote";
 import RenderReplies from "./renderReplies";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
@@ -12,7 +12,6 @@ import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import {
   fetchItemThreadComments,
-  voteComment,
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
@@ -21,6 +20,8 @@ import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 import { timeSince } from "../../lib/safeUrl";
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
+
+const COMMENTS_PER_PAGE = 30;
 
 function countCommentTree(comment: LegacyComment): number {
   if (comment.replyNodes?.length) {
@@ -33,11 +34,29 @@ function countCommentTree(comment: LegacyComment): number {
 }
 
 const SelectedItemComments: React.FC<{
+  pathPrefix?: string;
+  categoryKey?: string;
+  itemId?: string;
   refreshSignal?: number;
   optimisticComments?: LegacyComment[];
   onTotalCountChange?: (totalCount: number) => void;
-}> = ({ refreshSignal = 0, optimisticComments = [], onTotalCountChange }) => {
-  const { id: routeItemId } = useParams<{ id: string }>();
+}> = ({
+  pathPrefix: pathPrefixProp,
+  categoryKey: categoryKeyProp,
+  itemId: itemIdProp,
+  refreshSignal = 0,
+  optimisticComments = [],
+  onTotalCountChange,
+}) => {
+  const { id: paramItemId } = useParams<{ id: string }>();
+  const routeItemId = itemIdProp ?? paramItemId;
+  const resolvedPathPrefix =
+    pathPrefixProp ??
+    (categoryKeyProp ? pathPrefixForCategoryKey(categoryKeyProp) : undefined) ??
+    (typeof localStorage !== "undefined"
+      ? localStorage.getItem("tnItemPathPrefix") || "/crypto"
+      : "/crypto");
+
   const [comments, setComments] = useState<LegacyComment[]>([]);
   const [pageNumber, setPageNumber] = useState(0);
   const [threadSort, setThreadSort] = useState<ThreadSort>("reputation");
@@ -46,9 +65,13 @@ const SelectedItemComments: React.FC<{
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
 
-  const { login, authenticated, getAccessToken } = usePrivy();
-  const { username, upvotedSubmissionIds, markItemUpvotedLocal } = useViewerSession();
+  const { authenticated, getAccessToken } = usePrivy();
+  const { username, upvotedSubmissionIds } = useViewerSession();
   const { itemComments, activeItemBounty, setActiveItemBounty } = usePopup();
+
+  useEffect(() => {
+    setPageNumber(0);
+  }, [routeItemId, threadSort, threadFilter]);
 
   const loadComments = useCallback(async () => {
     try {
@@ -57,9 +80,9 @@ const SelectedItemComments: React.FC<{
           ? await getAccessToken()
           : null;
       return await fetchItemThreadComments(
-        undefined,
+        resolvedPathPrefix,
         routeItemId,
-        undefined,
+        categoryKeyProp,
         {
           sort: threadSort,
           filter: threadFilter,
@@ -71,7 +94,16 @@ const SelectedItemComments: React.FC<{
       console.error("Error fetching comments:", error);
       return [];
     }
-  }, [routeItemId, threadSort, threadFilter, itemComments, authenticated, getAccessToken]);
+  }, [
+    resolvedPathPrefix,
+    routeItemId,
+    categoryKeyProp,
+    threadSort,
+    threadFilter,
+    itemComments,
+    authenticated,
+    getAccessToken,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +128,6 @@ const SelectedItemComments: React.FC<{
       cancelled = true;
     };
   }, [
-    pageNumber,
     itemComments,
     refreshSignal,
     localRefresh,
@@ -115,28 +146,15 @@ const SelectedItemComments: React.FC<{
     });
   };
 
-  const handleDeleteComment = async (id: string) => {
-    setComments((prev) => prev.filter((comment) => comment._id !== id));
-  };
+  const adjustCommentPoints = useCallback((commentId: string, delta: number) => {
+    setComments((prev) =>
+      prev.map((c) =>
+        c._id === commentId ? { ...c, points: c.points + delta } : c,
+      ),
+    );
+  }, []);
 
-  const handleVoteComment = async (id: string, isUpvote: boolean) => {
-    try {
-      const token = await getAccessToken();
-      if (!token) {
-        login();
-        return;
-      }
-      markItemUpvotedLocal(id, isUpvote);
-      setComments((prev) =>
-        prev.map((c) =>
-          c._id === id ? { ...c, points: c.points + (isUpvote ? 1 : -1) } : c,
-        ),
-      );
-      await voteComment(id, isUpvote, token);
-    } catch (error) {
-      console.error("Error voting on comment:", error);
-    }
-  };
+  const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustCommentPoints });
 
   const handleBountyAwarded = useCallback(
     (winnerCommentId: string, txSignature: string) => {
@@ -161,6 +179,10 @@ const SelectedItemComments: React.FC<{
     Boolean(username) &&
     threadBounty?.itemAuthor === username;
 
+  const pageStart = pageNumber * COMMENTS_PER_PAGE;
+  const pageComments = comments.slice(pageStart, pageStart + COMMENTS_PER_PAGE);
+  const hasNextPage = pageStart + COMMENTS_PER_PAGE < comments.length;
+
   return (
     <div>
       <ThreadTrustControls
@@ -168,13 +190,13 @@ const SelectedItemComments: React.FC<{
         filter={threadFilter}
         onSortChange={setThreadSort}
         onFilterChange={setThreadFilter}
-        pathPrefix={comments[0]?.item ? pathPrefixForCategoryKey(comments[0].category) : undefined}
-        itemId={comments[0]?.item ? String(comments[0].item) : undefined}
+        pathPrefix={resolvedPathPrefix}
+        itemId={routeItemId}
       />
-      {comments.map((comment) => {
+      {pageComments.map((comment) => {
         if (!comment) return null;
         const prefix = pathPrefixForCategoryKey(comment.category);
-        const isUpvoted = upvotedSubmissionIds.has(comment._id);
+        const isUpvoted = !comment.isLegacy && upvotedSubmissionIds.has(comment._id);
         const isCollapsed = collapsedIds.has(comment._id);
         const hiddenCount = 1 + countCommentTree(comment);
         const resolvedItemId = String(routeItemId || comment.item || "");
@@ -187,7 +209,7 @@ const SelectedItemComments: React.FC<{
             <div className="default">
               <div style={{ marginTop: "2px", marginBottom: isCollapsed ? "2px" : "-10px" }}>
                 <span className="comhead">
-                  {!isCollapsed ? (
+                  {!isCollapsed && !comment.isLegacy ? (
                     <span
                       style={{
                         fontSize: "10px",
@@ -202,7 +224,7 @@ const SelectedItemComments: React.FC<{
                           visibility: isUpvoted ? "hidden" : "visible",
                         }}
                         id={comment._id}
-                        onClick={() => void handleVoteComment(comment._id, true)}
+                        onClick={() => void handleVoteComment(comment._id, true, comment.isLegacy)}
                         src="/tpp.png"
                         height="18"
                         width="18"
@@ -213,21 +235,21 @@ const SelectedItemComments: React.FC<{
                       />
                     </span>
                   ) : null}
-                  <Link
-                    id={`${comment._id}*`}
-                    className="cnUser"
-                    style={{ cursor: "pointer" }}
-                    to={
-                      comment.author
-                        ? `/user/${encodeURIComponent(String(comment.author))}`
-                        : "/user"
-                    }
-                    onClick={() => {
-                      localStorage.setItem("SelectedUser", String(comment.author ?? ""));
-                    }}
-                  >
-                    {comment.author}
-                  </Link>
+                  {comment.author ? (
+                    <Link
+                      id={`${comment._id}*`}
+                      className="cnUser"
+                      style={{ cursor: "pointer" }}
+                      to={`/user/${encodeURIComponent(String(comment.author))}`}
+                      onClick={() => {
+                        localStorage.setItem("SelectedUser", String(comment.author));
+                      }}
+                    >
+                      {comment.author}
+                    </Link>
+                  ) : (
+                    <span className="cnUser">anon</span>
+                  )}
                   <Og69Badge verified={comment.og69Verified} />
                   <StreakBadge days={comment.streakDays} />{" "}
                   <span
@@ -293,37 +315,35 @@ const SelectedItemComments: React.FC<{
                           onAwarded={handleBountyAwarded}
                         />
                       ) : null}
-                      <span>
-                        <Link
-                          className="cnContext"
-                          style={{ cursor: "pointer" }}
-                          id={`${comment.item}%`}
-                          to={itemThreadHref(prefix, String(comment.item ?? ""))}
-                          onClick={() =>
-                            primeItemThreadNavigation(prefix, comment.category, String(comment.item ?? ""))
-                          }
+                      {resolvedItemId ? (
+                        <span>
+                          <Link
+                            className="cnContext"
+                            style={{ cursor: "pointer" }}
+                            id={`${resolvedItemId}%`}
+                            to={itemThreadHref(prefix, resolvedItemId)}
+                            onClick={() =>
+                              primeItemThreadNavigation(prefix, comment.category, resolvedItemId)
+                            }
+                          >
+                            | context
+                          </Link>{" "}
+                        </span>
+                      ) : null}
+                      {!comment.isLegacy ? (
+                        <a
+                          style={{
+                            visibility: isUpvoted ? "visible" : "hidden",
+                            pointerEvents: isUpvoted ? "auto" : "none",
+                            cursor: "pointer",
+                          }}
+                          id={`${comment._id}$`}
+                          className="cnCommentDownVote"
+                          onClick={() => void handleVoteComment(comment._id, false, comment.isLegacy)}
                         >
-                          | context
-                        </Link>{" "}
-                      </span>
-                      <ThreadModerationLink
-                        author={comment.author}
-                        viewerName={username}
-                        anchorId={`${comment._id}[`}
-                        onClick={() => void handleDeleteComment(comment._id)}
-                      />{" "}
-                      <a
-                        style={{
-                          visibility: isUpvoted ? "visible" : "hidden",
-                          pointerEvents: isUpvoted ? "auto" : "none",
-                          cursor: "pointer",
-                        }}
-                        id={`${comment._id}$`}
-                        className="cnCommentDownVote"
-                        onClick={() => void handleVoteComment(comment._id, false)}
-                      >
-                        | unvote
-                      </a>
+                          | unvote
+                        </a>
+                      ) : null}
                     </>
                   ) : null}
                 </span>
@@ -389,33 +409,35 @@ const SelectedItemComments: React.FC<{
         );
       })}
 
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          marginTop: "20px",
-          marginLeft: "30px",
-        }}
-      >
-        {pageNumber > 0 ? (
-          <div
-            id="back-page"
-            style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
-            onClick={() => setPageNumber((prevPage) => prevPage - 1)}
-          >
-            Back
-          </div>
-        ) : null}
-        {comments.length >= 30 ? (
-          <div
-            id="next-page"
-            style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
-            onClick={() => setPageNumber((prevPage) => prevPage + 1)}
-          >
-            Next
-          </div>
-        ) : null}
-      </div>
+      {pageNumber > 0 || hasNextPage ? (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            marginTop: "20px",
+            marginLeft: "30px",
+          }}
+        >
+          {pageNumber > 0 ? (
+            <div
+              id="back-page"
+              style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
+              onClick={() => setPageNumber((prevPage) => Math.max(0, prevPage - 1))}
+            >
+              Back
+            </div>
+          ) : null}
+          {hasNextPage ? (
+            <div
+              id="next-page"
+              style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
+              onClick={() => setPageNumber((prevPage) => prevPage + 1)}
+            >
+              Next
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import type { BodyFormat, CanonicalCommentV1, CommentTarget } from "./constants";
 import { COMMENT_SCHEMA, PROTOCOL_NAME, SIGNATURE_DOMAIN } from "./constants";
-import { computeTargetHash, normalizeTargetId } from "./target";
+import { computeTargetHash, normalizeTargetId, sha256Hex } from "./target";
 
 export function generateNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -50,9 +50,7 @@ export async function buildUnsignedComment(
 export async function buildSignatureMessageAsync(
   comment: Omit<CanonicalCommentV1, "signature">,
 ): Promise<string> {
-  const data = new TextEncoder().encode(comment.body);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  const bodyHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const bodyHash = await sha256Hex(comment.body);
   return [
     SIGNATURE_DOMAIN,
     comment.schema,

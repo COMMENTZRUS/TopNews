@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, fetchByIdsChunked, isAbortError } from "../../lib/apiClient";
 import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
@@ -36,7 +36,7 @@ interface UserCommentRow {
 }
 
 const IndexSelectedUser: React.FC = () => {
-  const { authenticated, logout, linkWallet } = usePrivy();
+  const { authenticated, logout, linkWallet, getAccessToken } = usePrivy();
   const { username: viewerUsername } = useViewerSession();
   const [user, setUser] = useState<User | null>(null);
   const [streakDays, setStreakDays] = useState(0);
@@ -44,6 +44,7 @@ const IndexSelectedUser: React.FC = () => {
   const [showComments, setShowComments] = useState(false);
   const [userComments, setUserComments] = useState<UserCommentRow[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const { id } = useParams<{ id: string }>();
 
@@ -57,11 +58,12 @@ const IndexSelectedUser: React.FC = () => {
     setStreakDays(0);
     setShowComments(false);
     setUserComments([]);
+    setCommentsError(null);
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch(
-          `${getApiBase()}/users/findProtected/${encodeURIComponent(id)}`,
+        const response = await apiFetch(
+          `/users/findProtected/${encodeURIComponent(id)}`,
           { method: "GET", signal: controller.signal },
         );
         if (!response.ok) throw new Error(`Error: ${response.status}`);
@@ -70,8 +72,8 @@ const IndexSelectedUser: React.FC = () => {
         if (!controller.signal.aborted) {
           setUser(data);
           if (data?.username) {
-            void fetch(
-              `${getApiBase()}/wallets/author-badges?usernames=${encodeURIComponent(data.username)}`,
+            void apiFetch(
+              `/wallets/author-badges?usernames=${encodeURIComponent(data.username)}`,
               { signal: controller.signal },
             )
               .then((r) => (r.ok ? r.json() : null))
@@ -84,7 +86,7 @@ const IndexSelectedUser: React.FC = () => {
           }
         }
       } catch (error) {
-        if ((error as { name?: string })?.name === "AbortError") return;
+        if (isAbortError(error)) return;
         console.error("Fetch error:", error);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -102,18 +104,18 @@ const IndexSelectedUser: React.FC = () => {
     const ids = Array.isArray(user?.comments) ? user.comments : [];
     if (ids.length === 0 || userComments.length > 0) return;
     setCommentsLoading(true);
+    setCommentsError(null);
     try {
-      const res = await fetch(`${getApiBase()}/comments/comments/findbyIds`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comments: ids }),
+      const token = authenticated ? await getAccessToken().catch(() => null) : null;
+      const rows = await fetchByIdsChunked<UserCommentRow>({
+        path: "/comments/comments/findbyIds",
+        bodyKey: "comments",
+        ids,
+        token,
       });
-      if (res.ok) {
-        const rows = (await res.json()) as UserCommentRow[];
-        setUserComments(Array.isArray(rows) ? rows : []);
-      }
-    } catch {
-      /* ignore */
+      setUserComments(rows);
+    } catch (err) {
+      setCommentsError(err instanceof Error ? err.message : "Failed to load comments.");
     } finally {
       setCommentsLoading(false);
     }
@@ -208,7 +210,7 @@ const IndexSelectedUser: React.FC = () => {
             <td style={{ paddingTop: "8px" }}>
               <div>
                 <Link
-                  to="/user-submissions"
+                  to={`/user-submissions?user=${encodeURIComponent(user.username)}`}
                   onClick={() => localStorage.setItem("SelectedUser", user.username)}
                   style={{ textDecoration: "underline", color: "#000" }}
                 >
@@ -259,6 +261,8 @@ const IndexSelectedUser: React.FC = () => {
         <div style={{ marginTop: "14px", paddingLeft: "4px" }}>
           {commentsLoading ? (
             <div style={{ fontSize: "12px", color: "#828282" }}>Loading comments...</div>
+          ) : commentsError ? (
+            <div style={{ fontSize: "12px", color: "#c00" }}>{commentsError}</div>
           ) : userComments.length === 0 ? (
             <div style={{ fontSize: "12px", color: "#828282" }}>No comments yet.</div>
           ) : (

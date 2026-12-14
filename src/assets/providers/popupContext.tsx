@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode } from "react";
+import React, { createContext, useContext, useMemo, useState, ReactNode } from "react";
 import type { ItemBountyInfo } from "../../components/commentProtocol/BountyBadge";
 
 interface PopupContextType {
@@ -10,7 +10,6 @@ interface PopupContextType {
   setItemComments: (itemComments: string[] | undefined) => void;
   activeItemBounty: ItemBountyInfo | null;
   setActiveItemBounty: (bounty: ItemBountyInfo | null) => void;
-  togglePopup: () => void;
 }
 
 const PopupContext = createContext<PopupContextType | null>(null);
@@ -25,25 +24,21 @@ export const PopupProvider: React.FC<PopupProviderProps> = ({ children }) => {
   const [itemComments, setItemComments] = useState<string[] | undefined>([]);
   const [activeItemBounty, setActiveItemBounty] = useState<ItemBountyInfo | null>(null);
 
-  const togglePopup = () => setPopupOpen((prev) => !prev);
-
-  return (
-    <PopupContext.Provider
-      value={{
-        isPopupOpen,
-        setPopupOpen,
-        usernameInput,
-        setUsernameInput,
-        itemComments,
-        setItemComments,
-        activeItemBounty,
-        setActiveItemBounty,
-        togglePopup,
-      }}
-    >
-      {children}
-    </PopupContext.Provider>
+  const value = useMemo<PopupContextType>(
+    () => ({
+      isPopupOpen,
+      setPopupOpen,
+      usernameInput,
+      setUsernameInput,
+      itemComments,
+      setItemComments,
+      activeItemBounty,
+      setActiveItemBounty,
+    }),
+    [isPopupOpen, usernameInput, itemComments, activeItemBounty],
   );
+
+  return <PopupContext.Provider value={value}>{children}</PopupContext.Provider>;
 };
 
 export const usePopup = (): PopupContextType => {

@@ -194,35 +194,48 @@ export class CommentProtocolClient {
   }
 }
 
+export function extractItemIdFromTargetId(targetId?: string): string {
+  if (!targetId) return "";
+  const match = /\/item\/([^/?#]+)/i.exec(targetId);
+  return match?.[1] ? decodeURIComponent(match[1]) : "";
+}
+
+export function protocolNodeToLegacyComment(
+  n: ProtocolCommentNode,
+  category?: string,
+  itemId = "",
+): LegacyComment {
+  const cat = category ?? n.categoryTag ?? "Crypto";
+  const resolvedItem = itemId || extractItemIdFromTargetId(n.targetId);
+  const childNodes = Array.isArray(n.replies)
+    ? n.replies.map((r) => protocolNodeToLegacyComment(r, cat, resolvedItem))
+    : [];
+  return {
+    _id: n.id,
+    author: n.authorUsername ?? n.authorWallet.slice(0, 8),
+    comment: n.body,
+    createdAt: n.createdAt,
+    points: n.score,
+    replies: childNodes.map((r) => r._id),
+    replyNodes: childNodes,
+    item: resolvedItem,
+    category: cat,
+    commitmentStatus: n.commitmentStatus,
+    verifiedOnChain: n.verifiedOnChain,
+    humanityTier: n.authorHumanityTier,
+    onChainBatchId: n.onChainBatchId,
+    authorReputation: n.authorReputation,
+    authorWallet: n.authorWallet,
+    categoryTag: n.categoryTag,
+    hasActiveStake: n.hasActiveStake,
+    commentKind: n.commentKind,
+  };
+}
+
 export function flattenProtocolRoots(
   nodes: ProtocolCommentNode[],
   category?: string,
   itemId = "",
 ): LegacyComment[] {
-  return nodes.map((n) => {
-    const cat = category ?? n.categoryTag ?? "Crypto";
-    const childNodes = Array.isArray(n.replies)
-      ? flattenProtocolRoots(n.replies, cat, itemId)
-      : [];
-    return {
-      _id: n.id,
-      author: n.authorUsername ?? n.authorWallet.slice(0, 8),
-      comment: n.body,
-      createdAt: n.createdAt,
-      points: n.score,
-      replies: childNodes.map((r) => r._id),
-      replyNodes: childNodes,
-      item: itemId,
-      category: cat,
-      commitmentStatus: n.commitmentStatus,
-      verifiedOnChain: n.verifiedOnChain,
-      humanityTier: n.authorHumanityTier,
-      onChainBatchId: n.onChainBatchId,
-      authorReputation: n.authorReputation,
-      authorWallet: n.authorWallet,
-      categoryTag: n.categoryTag,
-      hasActiveStake: n.hasActiveStake,
-      commentKind: n.commentKind,
-    };
-  });
+  return nodes.map((n) => protocolNodeToLegacyComment(n, category, itemId));
 }

@@ -22,6 +22,7 @@ import {
   getInjectedSolanaProvider,
   getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
+import { isEmbeddedWallet, walletDedupeKey } from "../../lib/walletNormalize";
 
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -129,8 +130,6 @@ function PrivyStateSync({
   useEffect(() => {
     const mergedWallets: WalletLike[] = [];
     const seenAddresses = new Set<string>();
-    const normalizeSeenKey = (addr: string, chain: string) =>
-      chain === "ethereum" ? addr.toLowerCase() : addr;
 
     const linkedAccounts = (
       user as {
@@ -150,8 +149,12 @@ function PrivyStateSync({
     >();
     if (Array.isArray(linkedAccounts)) {
       for (const acc of linkedAccounts) {
-        if (acc?.type === "wallet" && acc.address && acc.chainType) {
-          linkedMetaByKey.set(normalizeSeenKey(acc.address, acc.chainType), {
+        if (
+          acc?.type === "wallet" &&
+          acc.address &&
+          (acc.chainType === "solana" || acc.chainType === "ethereum")
+        ) {
+          linkedMetaByKey.set(walletDedupeKey(acc.address, acc.chainType), {
             walletClientType: acc.walletClientType,
             connectorType: acc.connectorType,
           });
@@ -161,7 +164,7 @@ function PrivyStateSync({
 
     for (const sw of solanaWallets) {
       if (!sw?.address) continue;
-      const key = normalizeSeenKey(sw.address, "solana");
+      const key = walletDedupeKey(sw.address, "solana");
       if (seenAddresses.has(key)) continue;
       seenAddresses.add(key);
       const meta = linkedMetaByKey.get(key);
@@ -176,10 +179,10 @@ function PrivyStateSync({
         swMeta.standardWallet?.name ||
         "solana";
       const connectorType = meta?.connectorType || swMeta.connectorType;
-      const isEmbedded =
-        clientType === "privy" ||
-        clientType === "privy-v2" ||
-        connectorType === "embedded";
+      const isEmbedded = isEmbeddedWallet({
+        walletClientType: clientType,
+        connectorType,
+      });
       mergedWallets.push({
         address: sw.address,
         walletAddress: sw.address,
@@ -216,16 +219,16 @@ function PrivyStateSync({
 
     for (const ew of evmWallets) {
       if (!ew?.address) continue;
-      const key = normalizeSeenKey(ew.address, "ethereum");
+      const key = walletDedupeKey(ew.address, "ethereum");
       if (seenAddresses.has(key)) continue;
       seenAddresses.add(key);
       const meta = linkedMetaByKey.get(key);
       const clientType = meta?.walletClientType || ew.walletClientType || "ethereum";
       const connectorType = meta?.connectorType || ew.connectorType;
-      const isEmbedded =
-        clientType === "privy" ||
-        clientType === "privy-v2" ||
-        connectorType === "embedded";
+      const isEmbedded = isEmbeddedWallet({
+        walletClientType: clientType,
+        connectorType,
+      });
       mergedWallets.push({
         address: ew.address,
         walletAddress: ew.address,
@@ -244,17 +247,18 @@ function PrivyStateSync({
           (acc.chainType === "solana" || acc.chainType === "ethereum") &&
           acc.address
         ) {
-          const key = normalizeSeenKey(acc.address, acc.chainType);
+          const key = walletDedupeKey(acc.address, acc.chainType);
           if (seenAddresses.has(key)) continue;
           seenAddresses.add(key);
           const clientType = acc.walletClientType || acc.chainType;
-          const isEmbedded =
-            clientType === "privy" ||
-            clientType === "privy-v2" ||
-            acc.connectorType === "embedded";
+          const isEmbedded = isEmbeddedWallet({
+            walletClientType: clientType,
+            connectorType: acc.connectorType,
+          });
+          const expectedAddress = acc.address;
           mergedWallets.push({
-            address: acc.address,
-            walletAddress: acc.address,
+            address: expectedAddress,
+            walletAddress: expectedAddress,
             chainType: acc.chainType,
             walletClientType: clientType,
             connectorType: acc.connectorType,
@@ -268,7 +272,15 @@ function PrivyStateSync({
                         "Phantom / Solflare extension was not detected in this browser window. Unlock your extension and refresh.",
                       );
                     }
-                    await connectInjectedSolanaProvider(found.provider, false);
+                    const connectedAddr =
+                      (await connectInjectedSolanaProvider(found.provider, false)) ||
+                      found.provider.publicKey?.toBase58() ||
+                      null;
+                    if (!connectedAddr || connectedAddr !== expectedAddress) {
+                      throw new Error(
+                        `Active Solana wallet (${connectedAddr || "none"}) does not match linked wallet ${expectedAddress}. Switch accounts in your wallet extension and retry.`,
+                      );
+                    }
                     return found.provider.signTransaction(tx);
                   },
                 }

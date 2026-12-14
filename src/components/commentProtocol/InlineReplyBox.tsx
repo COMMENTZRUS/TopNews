@@ -1,13 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import {
-  usePrivy,
-  useSignMessage,
-  useViewerSession,
-  useWallets,
-} from "../../assets/providers/authBridge";
-import { postItemComment } from "../../lib/commentProtocol/adapter";
-import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
+import { useProtocolCommentSubmit } from "../../hooks/useProtocolCommentSubmit";
+import { CommentPostError } from "./CommentPostError";
 
 type Props = {
   parentId: string | null;
@@ -29,65 +22,21 @@ export function InlineReplyBox({
   onCancel,
 }: Props) {
   const [body, setBody] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { authenticated, login, getAccessToken } = usePrivy();
-  const { resolveUsername } = useViewerSession();
-  const { signMessage } = useSignMessage();
-  const { wallets, ensureSolanaWallet } = useWallets();
-
-  const solanaWallet =
-    wallets.find((w) => (w as { chainType?: string }).chainType === "solana") ??
-    wallets[0] ??
-    null;
+  const { posting, postError, submitComment } = useProtocolCommentSubmit();
 
   const handleSubmit = async () => {
-    const trimmed = body.trim();
-    if (!trimmed || submitting) return;
-    setError(null);
-
-    if (!authenticated) {
-      login();
-      return;
-    }
-    const username = await resolveUsername();
-    if (!username) {
-      login();
-      return;
-    }
-    const walletAddress = solanaWallet?.address ?? (await ensureSolanaWallet());
-    if (!walletAddress) {
-      setError("Connect a Solana wallet to post replies.");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const token = await getAccessToken();
-      await postItemComment({
-        body: trimmed,
-        pathPrefix,
-        itemId,
-        parentId,
-        parentAuthor,
-        parentAuthorWallet,
-        walletAddress,
-        accessToken: token,
-        signMessage: async (message, address) => {
-          const { signature } = await signMessage(
-            { message },
-            { address, uiOptions: { showWalletUIs: false } },
-          );
-          return signature;
-        },
-        signTransaction: solanaSignTransactionFromWallet(solanaWallet),
-      });
+    const created = await submitComment({
+      body,
+      pathPrefix,
+      itemId,
+      parentId,
+      parentAuthor,
+      parentAuthorWallet,
+      missingWalletMessage: "Connect a Solana wallet to post replies.",
+    });
+    if (created) {
       setBody("");
       onSuccess();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Reply failed.");
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -112,15 +61,15 @@ export function InlineReplyBox({
         <button
           type="button"
           onClick={() => void handleSubmit()}
-          disabled={submitting || !body.trim()}
-          style={{ fontSize: 11, cursor: submitting ? "wait" : "pointer" }}
+          disabled={posting || !body.trim()}
+          style={{ fontSize: 11, cursor: posting ? "wait" : "pointer" }}
         >
-          {submitting ? "Posting..." : "Post reply"}
+          {posting ? "Posting..." : "Post reply"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          disabled={submitting}
+          disabled={posting}
           style={{
             fontSize: 11,
             background: "none",
@@ -132,22 +81,7 @@ export function InlineReplyBox({
         >
           cancel
         </button>
-        {error ? (
-          <span style={{ fontSize: 11, color: "#c00" }}>
-            {error}
-            {/human verification required/i.test(error) ? (
-              <>
-                {" "}
-                <Link
-                  to="/profile?verifyHuman=1#usdc-wallets"
-                  style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
-                >
-                  Add $1.00 USDC on Profile →
-                </Link>
-              </>
-            ) : null}
-          </span>
-        ) : null}
+        <CommentPostError error={postError} marginLeft={0} />
       </div>
     </div>
   );

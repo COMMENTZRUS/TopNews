@@ -6,12 +6,14 @@ import {
 import {
   CommentProtocolClient,
   flattenProtocolRoots,
+  protocolNodeToLegacyComment,
   TOPNEWS_APP_ID,
   type LegacyComment,
 } from "./constants";
 import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget } from "./target";
 import { ensureOnChainProfile } from "./profile";
-import { getApiBase } from "../apiBase";
+import { apiFetch } from "../apiClient";
+import { categoryKeyForPathPrefix } from "../categoryInstances";
 import { invalidateAllCachedFeeds } from "../feedPrefetch";
 import type { ThreadFilter, ThreadSort } from "./thread-options";
 import type { Transaction } from "@solana/web3.js";
@@ -87,13 +89,10 @@ async function fetchLegacyCommentsByIds(
   const cleanIds = commentIds.map((x) => String(x || "").trim()).filter(Boolean);
   if (cleanIds.length === 0) return [];
   try {
-    const res = await fetch(`${getApiBase()}/comments/comments/findbyIds`, {
+    const res = await apiFetch("/comments/comments/findbyIds", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
-      body: JSON.stringify({ comments: cleanIds }),
+      token: accessToken,
+      json: { comments: cleanIds },
     });
     if (!res.ok) return [];
     const rows = (await res.json()) as LegacyApiCommentRow[];
@@ -115,13 +114,10 @@ export async function fetchLegacyRepliesByIds(
   const cleanIds = replyIds.map((x) => String(x || "").trim()).filter(Boolean);
   if (cleanIds.length === 0) return [];
   try {
-    const res = await fetch(`${getApiBase()}/replies/replies/findbyIds`, {
+    const res = await apiFetch("/replies/replies/findbyIds", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
-      body: JSON.stringify({ replies: cleanIds }),
+      token: accessToken,
+      json: { replies: cleanIds },
     });
     if (!res.ok) return [];
     const rows = (await res.json()) as LegacyApiCommentRow[];
@@ -174,7 +170,7 @@ async function fetchAuthorBadges(
     const params = new URLSearchParams();
     if (cleanUsernames.length > 0) params.set("usernames", cleanUsernames.join(","));
     if (cleanWallets.length > 0) params.set("wallets", cleanWallets.join(","));
-    const res = await fetch(`${getApiBase()}/wallets/author-badges?${params.toString()}`);
+    const res = await apiFetch(`/wallets/author-badges?${params.toString()}`);
     if (!res.ok) return {};
     const data = (await res.json()) as Record<string, AuthorBadgeInfo> | null;
     return data && typeof data === "object" ? data : {};
@@ -245,7 +241,7 @@ export async function fetchItemThreadComments(
   const id = itemId ?? getItemId();
   if (!id) return [];
 
-  const cat = category ?? getCategoryKey();
+  const cat = category ?? categoryKeyForPathPrefix(prefix);
   const threadOpts = {
     sort: opts?.sort ?? "reputation",
     filter: opts?.filter ?? "all",
@@ -295,28 +291,6 @@ export async function fetchItemThreadComments(
   return enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
 }
 
-export async function fetchReplyComments(parentId: string): Promise<LegacyComment[]> {
-  const node = await client.fetchComment(parentId);
-  const category = getCategoryKey();
-  const mapped: LegacyComment[] = node.replies.map((r) => ({
-    _id: r.id,
-    author: r.authorUsername ?? r.authorWallet.slice(0, 8),
-    comment: r.body,
-    createdAt: r.createdAt,
-    points: r.score,
-    replies: r.replies.map((x) => x.id),
-    item: getItemId(),
-    category,
-    commitmentStatus: r.commitmentStatus,
-    verifiedOnChain: r.verifiedOnChain,
-    humanityTier: r.authorHumanityTier,
-    onChainBatchId: r.onChainBatchId,
-    authorReputation: r.authorReputation,
-    authorWallet: r.authorWallet,
-  }));
-  return enrichCommentsWithAuthors(mapped, false);
-}
-
 export class HumanVerificationRequiredError extends Error {
   readonly code = "HUMAN_VERIFICATION_REQUIRED";
   readonly verifyUrl: string;
@@ -335,15 +309,6 @@ export class HumanVerificationRequiredError extends Error {
   }
 }
 
-export function isHumanVerificationError(err: unknown): err is HumanVerificationRequiredError {
-  return (
-    err instanceof HumanVerificationRequiredError ||
-    (err instanceof Error &&
-      ((err as { code?: string }).code === "HUMAN_VERIFICATION_REQUIRED" ||
-        /human verification required/i.test(err.message)))
-  );
-}
-
 export async function postItemComment(input: {
   body: string;
   pathPrefix?: string;
@@ -359,13 +324,14 @@ export async function postItemComment(input: {
 }): Promise<LegacyComment> {
   const prefix = input.pathPrefix ?? getPathPrefix();
   const id = input.itemId ?? getItemId();
+  const resolvedCategory = categoryKeyForPathPrefix(prefix);
   const target = itemThreadTargetUrl(prefix, id);
 
   // Enforce the 100-free-comment human verification gate ($1 USDC wallet deposit) before signing.
   if (input.accessToken) {
-    const gateRes = await fetch(`${getApiBase()}/users/me/comment-gate`, {
+    const gateRes = await apiFetch("/users/me/comment-gate", {
       method: "POST",
-      headers: { Authorization: `Bearer ${input.accessToken}` },
+      token: input.accessToken,
     }).catch(() => null);
     if (gateRes && gateRes.status === 403) {
       const gateErr = (await gateRes.json().catch(() => null)) as {
@@ -411,17 +377,14 @@ export async function postItemComment(input: {
   if (input.accessToken) {
     // Wait briefly so Railway clears its comment-count & feed caches before the user navigates back.
     await Promise.race([
-      fetch(`${getApiBase()}/users/me/comment-gate/record`, {
+      apiFetch("/users/me/comment-gate/record", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${input.accessToken}`,
-        },
-        body: JSON.stringify({
+        token: input.accessToken,
+        json: {
           itemId: id,
-          category: getCategoryKey(),
+          category: resolvedCategory,
           pathPrefix: prefix,
-        }),
+        },
       }).catch(() => {
         /* counter update is best-effort */
       }),
@@ -441,19 +404,16 @@ export async function postItemComment(input: {
               parentAuthorWallet = parentNode.authorWallet ?? null;
             }
           }
-          await fetch(`${getApiBase()}/notifications/comment-activity`, {
+          await apiFetch("/notifications/comment-activity", {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${input.accessToken}`,
-            },
-            body: JSON.stringify({
+            token: input.accessToken,
+            json: {
               body: signed.body,
               itemId: id,
               pathPrefix: prefix,
               parentAuthor,
               parentAuthorWallet,
-            }),
+            },
           });
         } catch {
           /* notification dispatch is best-effort */
@@ -481,7 +441,7 @@ export async function postItemComment(input: {
     replies: [],
     replyNodes: [],
     item: id,
-    category: getCategoryKey(),
+    category: resolvedCategory,
     authorWallet: input.walletAddress,
   };
 }
@@ -501,13 +461,10 @@ export async function fetchRecentComments(
 ): Promise<LegacyComment[]> {
   const [protocolComments, legacyComments] = await Promise.all([
     client.fetchRecentComments({ category: categoryKey, page }).catch(() => []),
-    fetch(`${getApiBase()}/comments/comments/newest/pages/cat`, {
+    apiFetch("/comments/comments/newest/pages/cat", {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
-      body: JSON.stringify({ pageNumber: page || 0, cat: categoryKey }),
+      token: accessToken,
+      json: { pageNumber: page || 0, cat: categoryKey },
     })
       .then((res) => (res.ok ? (res.json() as Promise<LegacyApiCommentRow[]>) : []))
       .then((rows) =>
@@ -531,32 +488,43 @@ export async function fetchRecentComments(
   return enrichCommentsWithAuthors(merged, false);
 }
 
-export async function fetchSingleComment(commentId: string): Promise<LegacyComment | null> {
+export async function fetchSingleComment(
+  commentId: string,
+  opts?: { category?: string; itemId?: string; accessToken?: string | null; isReply?: boolean },
+): Promise<LegacyComment | null> {
+  const fallbackCategory = opts?.category ?? getCategoryKey();
+  const fallbackItemId = opts?.itemId ?? getItemId();
   try {
     const node = await client.fetchComment(commentId);
-    const category = node.categoryTag ?? getCategoryKey();
-    const mapped: LegacyComment = {
-      _id: node.id,
-      author: node.authorUsername ?? node.authorWallet.slice(0, 8),
-      comment: node.body,
-      createdAt: node.createdAt,
-      points: node.score,
-      replies: node.replies.map((r) => r.id),
-      item: getItemId(),
-      category,
-      commitmentStatus: node.commitmentStatus,
-      verifiedOnChain: node.verifiedOnChain,
-      humanityTier: node.authorHumanityTier,
-      onChainBatchId: node.onChainBatchId,
-      authorReputation: node.authorReputation,
-      authorWallet: node.authorWallet,
-      categoryTag: node.categoryTag,
-      hasActiveStake: node.hasActiveStake,
-      commentKind: node.commentKind,
-    };
+    const mapped = protocolNodeToLegacyComment(
+      node,
+      node.categoryTag ?? fallbackCategory,
+      fallbackItemId,
+    );
     const [enriched] = await enrichCommentsWithAuthors([mapped], false);
     return enriched ?? mapped;
   } catch {
+    // Fallback to legacy Postgres comments or replies tables when not found on Comment Protocol.
+    const legacyList = opts?.isReply
+      ? await fetchLegacyRepliesByIds([commentId], fallbackCategory, fallbackItemId, opts?.accessToken)
+      : await fetchLegacyCommentsByIds([commentId], fallbackCategory, fallbackItemId, opts?.accessToken);
+    const legacy = legacyList[0] ?? null;
+    if (legacy) {
+      const [enriched] = await enrichCommentsWithAuthors([legacy], false);
+      return enriched ?? legacy;
+    }
+    if (!opts?.isReply) {
+      const replyFallback = await fetchLegacyRepliesByIds(
+        [commentId],
+        fallbackCategory,
+        fallbackItemId,
+        opts?.accessToken,
+      );
+      if (replyFallback[0]) {
+        const [enriched] = await enrichCommentsWithAuthors([replyFallback[0]], false);
+        return enriched ?? replyFallback[0];
+      }
+    }
     return null;
   }
 }

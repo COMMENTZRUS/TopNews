@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch } from "../../lib/apiClient";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
@@ -85,7 +85,7 @@ interface AuthBridgeContextValue {
   usernameLoading: boolean;
   usernameMissing: boolean;
   emailMissing: boolean;
-  setCachedUsername: (name: string | null) => void;
+  setCachedUsername: (name: string | null, id?: string | null) => void;
   setEmailCompleted: () => void;
   resolveUsername: () => Promise<string | null>;
   /** Shared upvoted IDs set (deduplicates `/users/findProtected/:username` calls). */
@@ -133,6 +133,8 @@ function isImmediateAuthRoute(): boolean {
     p.startsWith("/a-rich-mans-news") ||
     p.startsWith("/profile") ||
     p.startsWith("/user/") ||
+    p.startsWith("/user-comments") ||
+    p.startsWith("/user-votes") ||
     p.startsWith("/messages") ||
     p.startsWith("/notifications") ||
     p.startsWith("/admin") ||
@@ -253,6 +255,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           (a, i) =>
             a.type === nextAccounts[i]?.type &&
             a.address === nextAccounts[i]?.address &&
+            a.username === nextAccounts[i]?.username &&
             a.chainType === nextAccounts[i]?.chainType &&
             a.walletClientType === nextAccounts[i]?.walletClientType,
         );
@@ -260,6 +263,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         prev?.id === snapshot.user?.id &&
         prev?.email?.address === snapshot.user?.email?.address &&
         prev?.wallet?.address === snapshot.user?.wallet?.address &&
+        prev?.twitter?.username === snapshot.user?.twitter?.username &&
         sameAccounts
       ) {
         return prev;
@@ -317,6 +321,19 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const logout = useCallback(async () => {
     if (privyEnabled && ready) {
       await actionsRef.current.logout();
+    } else {
+      try {
+        const privyKeys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("privy:")) privyKeys.push(k);
+        }
+        for (const k of privyKeys) {
+          localStorage.removeItem(k);
+        }
+      } catch {
+        /* ignore */
+      }
     }
     try {
       localStorage.removeItem("username");
@@ -384,12 +401,19 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
   }, []);
 
-  const setCachedUsername = useCallback((name: string | null) => {
+  const setCachedUsername = useCallback((name: string | null, id?: string | null) => {
     const clean = name && name !== "null" && name.trim() ? name.trim() : null;
     setUsername(clean);
+    if (id !== undefined) {
+      setUserId(id ? String(id) : null);
+    }
     setUsernameMissing(false);
     try {
-      localStorage.setItem("username", clean ?? "");
+      if (clean) {
+        localStorage.setItem("username", clean);
+      } else {
+        localStorage.removeItem("username");
+      }
     } catch {
       /* ignore */
     }
@@ -410,9 +434,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         try {
           const token = await actionsRef.current.getAccessToken();
           if (!token) return readCachedUsername();
-          const res = await fetch(`${getApiBase()}/users/me`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
+          const res = await apiFetch("/users/me", { token });
           if (res.ok) {
             const rawText = await res.text();
             const doc = (rawText ? JSON.parse(rawText) : null) as {
@@ -430,7 +452,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               );
             }
             if (fetched) {
-              setCachedUsername(fetched);
+              setCachedUsername(fetched, doc?.id ? String(doc.id) : undefined);
               setEmailMissing(!fetchedEmail);
               return fetched;
             }
@@ -439,17 +461,10 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             setUsernameMissing(true);
             return null;
           }
-          const cached = readCachedUsername();
-          if (!cached) {
-            setUsernameMissing(true);
-          }
-          return cached;
+          // Transient error (5xx / 429 / 401): do NOT force account creation popup for existing users.
+          return readCachedUsername();
         } catch {
-          const cached = readCachedUsername();
-          if (!cached) {
-            setUsernameMissing(true);
-          }
-          return cached;
+          return readCachedUsername();
         } finally {
           setUsernameLoading(false);
           usernameFetchPromiseRef.current = null;
@@ -466,10 +481,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (authenticated && user?.id) {
       void resolveUsername();
     } else if (!authenticated && ready) {
+      setUsername(null);
       setUserId(null);
       setUsernameMissing(false);
       setEmailMissing(false);
       setUpvotedSubmissionIds(new Set());
+      try {
+        localStorage.removeItem("username");
+      } catch {
+        /* ignore */
+      }
     }
   }, [authenticated, user?.id, ready, resolveUsername]);
 
@@ -486,10 +507,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       try {
         const token = await actionsRef.current.getAccessToken();
         if (!token) return upvotedRef.current;
-        const res = await fetch(`${getApiBase()}/users/me`, {
-          method: "GET",
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await apiFetch("/users/me", { method: "GET", token });
         if (!res.ok) throw new Error(`Error: ${res.status}`);
         const data = (await res.json()) as { upvotedSubmissions?: unknown[] } | null;
         const ids = Array.isArray(data?.upvotedSubmissions)

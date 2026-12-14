@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
-import { getApiBase } from "../../lib/apiBase";
+import { apiFetch, isAbortError } from "../../lib/apiClient";
+import { collectLinkedWallets } from "../../lib/walletNormalize";
 
 export type BadgeCategory =
   | "identity"
@@ -55,7 +56,7 @@ export interface UserBadgesPayload {
 type FilterKey = "all" | "earned" | BadgeCategory;
 
 const CATEGORY_TABS: Array<{ key: FilterKey; label: string }> = [
-  { key: "all", label: "All (40)" },
+  { key: "all", label: "All" },
   { key: "earned", label: "Earned" },
   { key: "identity", label: "Identity" },
   { key: "comments", label: "Comments" },
@@ -142,6 +143,8 @@ export const UserBadgesPanel: React.FC<Props> = ({
   const [expandedPublic, setExpandedPublic] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const onBadgesLoadedRef = useRef(onBadgesLoaded);
+  onBadgesLoadedRef.current = onBadgesLoaded;
 
   const loadBadges = useCallback(
     async (signal?: AbortSignal, silent = false) => {
@@ -169,15 +172,15 @@ export const UserBadgesPanel: React.FC<Props> = ({
             }
             return;
           }
-          res = await fetch(`${getApiBase()}/users/me/badges`, {
+          res = await apiFetch("/users/me/badges", {
             method: "GET",
-            headers: { Authorization: `Bearer ${token}` },
+            token,
             cache: "no-store",
             signal,
           });
         } else {
-          res = await fetch(
-            `${getApiBase()}/users/badges/${encodeURIComponent(username!.trim())}`,
+          res = await apiFetch(
+            `/users/badges/${encodeURIComponent(username!.trim())}`,
             {
               method: "GET",
               signal,
@@ -191,10 +194,10 @@ export const UserBadgesPanel: React.FC<Props> = ({
         const data = (text ? JSON.parse(text) : null) as UserBadgesPayload | null;
         if (!signal?.aborted) {
           setPayload(data);
-          if (data && onBadgesLoaded) onBadgesLoaded(data);
+          if (data && onBadgesLoadedRef.current) onBadgesLoadedRef.current(data);
         }
       } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
+        if (isAbortError(err)) return;
         if (!signal?.aborted) {
           setError(err instanceof Error ? err.message : "Failed to load badges");
         }
@@ -205,7 +208,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
         }
       }
     },
-    [mode, authenticated, username, getAccessToken, onBadgesLoaded],
+    [mode, authenticated, username, getAccessToken],
   );
 
   // Refetch whenever auth, username, or linked accounts change (e.g. right after Connect X / Wallet).
@@ -240,19 +243,9 @@ export const UserBadgesPanel: React.FC<Props> = ({
         .trim()
         .replace(/^@+/, "") || null;
 
-    let hasSol = false;
-    let hasEth = false;
-    for (const a of linked) {
-      if ((a.type || "").toLowerCase() !== "wallet" || !a.address) continue;
-      if (a.chainType === "solana" || !a.address.startsWith("0x")) hasSol = true;
-      else hasEth = true;
-    }
-    for (const w of wallets) {
-      const addr = (w.address || w.walletAddress || "").trim();
-      if (!addr) continue;
-      if (w.chainType === "solana" || !addr.startsWith("0x")) hasSol = true;
-      else hasEth = true;
-    }
+    const normalizedWallets = collectLinkedWallets(privyUser, wallets);
+    const hasSol = normalizedWallets.some((w) => w.chainType === "solana");
+    const hasEth = normalizedWallets.some((w) => w.chainType === "ethereum");
     const clientWalletConnected = hasSol || hasEth;
     const clientMultiChain = hasSol && hasEth;
 
@@ -381,7 +374,30 @@ export const UserBadgesPanel: React.FC<Props> = ({
   }
 
   if (error || !effectivePayload) {
-    return null;
+    if (!error) return null;
+    return (
+      <div
+        id="user-badges"
+        style={{
+          margin: "14px 0",
+          padding: "14px",
+          backgroundColor: "#ffffff",
+          border: "1px solid #d5dede",
+          borderRadius: "6px",
+          fontFamily: "Verdana, Geneva, sans-serif",
+          fontSize: "12px",
+        }}
+      >
+        <div style={{ color: "#c00", marginBottom: "8px" }}>{error}</div>
+        <button
+          type="button"
+          onClick={() => void loadBadges(undefined, false)}
+          style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
 
   const earnedBadges = effectivePayload.badges.filter((b) => b.unlocked);
@@ -453,7 +469,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
           ) : null}
           <div style={{ fontSize: "11px", color: "#666", marginTop: "3px" }}>
             {mode === "self"
-              ? "Unlock 40 collectible emoji badges by verifying accounts, commenting, earning karma & USDC reputation."
+              ? `Unlock ${effectivePayload.totalCount} collectible emoji badges by verifying accounts, commenting, earning karma & USDC reputation.`
               : `${effectivePayload.username} has unlocked ${effectivePayload.unlockedCount} of ${effectivePayload.totalCount} TopNews badges (${completionPct}%).`}
           </div>
         </div>
@@ -652,9 +668,11 @@ export const UserBadgesPanel: React.FC<Props> = ({
             {CATEGORY_TABS.map((tab) => {
               const active = filter === tab.key;
               const label =
-                tab.key === "earned"
-                  ? `Earned (${effectivePayload.unlockedCount})`
-                  : tab.label;
+                tab.key === "all"
+                  ? `All (${effectivePayload.totalCount})`
+                  : tab.key === "earned"
+                    ? `Earned (${effectivePayload.unlockedCount})`
+                    : tab.label;
               return (
                 <button
                   key={tab.key}

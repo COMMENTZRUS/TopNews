@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
-import { getApiBase } from "../lib/apiBase";
+import { apiFetch, isAbortError } from "../lib/apiClient";
+import { shortAddress } from "../lib/usdcFormat";
+import { collectLinkedWallets } from "../lib/walletNormalize";
 import Popup from "../pages/usernamePopup";
 
 const DEFAULT_OPENSEA_URL =
@@ -60,11 +62,6 @@ interface RichMansAccessResponse {
   reason?: string;
 }
 
-function shortAddress(addr: string): string {
-  if (addr.length <= 12) return addr;
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
-}
-
 export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
@@ -88,7 +85,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     const controller = new AbortController();
     void (async () => {
       try {
-        const res = await fetch(`${getApiBase()}/users/rich-mans-config`, {
+        const res = await apiFetch("/users/rich-mans-config", {
           signal: controller.signal,
         });
         if (!res.ok) return;
@@ -103,24 +100,10 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     return () => controller.abort();
   }, []);
 
-  const walletAddresses = useMemo(() => {
-    const set = new Set<string>();
-    for (const w of wallets) {
-      const addr = (w.address || w.walletAddress || "").trim();
-      if (addr) set.add(addr);
-    }
-    if (user?.wallet?.address?.trim()) {
-      set.add(user.wallet.address.trim());
-    }
-    if (Array.isArray(user?.linkedAccounts)) {
-      for (const acc of user.linkedAccounts) {
-        if (acc?.type === "wallet" && acc.address?.trim()) {
-          set.add(acc.address.trim());
-        }
-      }
-    }
-    return Array.from(set);
-  }, [wallets, user]);
+  const walletAddresses = useMemo(
+    () => collectLinkedWallets(user, wallets).map((w) => w.address),
+    [wallets, user],
+  );
 
   const walletKey = walletAddresses.join(",");
 
@@ -138,17 +121,17 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         const token = await getAccessToken();
         if (!token || signal?.aborted) {
-          if (!signal?.aborted) setStatus("denied");
+          if (!signal?.aborted) {
+            setStatus("denied");
+            setReason("verification_failed");
+          }
           return;
         }
         const addresses = walletKey ? walletKey.split(",") : [];
-        const res = await fetch(`${getApiBase()}/users/me/rich-mans-access`, {
+        const res = await apiFetch("/users/me/rich-mans-access", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ wallets: addresses }),
+          token,
+          json: { wallets: addresses },
           signal,
         });
         if (signal?.aborted) return;
@@ -167,7 +150,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
           setReason(data.reason || "nft_not_found");
         }
       } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
+        if (isAbortError(err)) return;
         setStatus("denied");
         setReason("verification_failed");
       }
@@ -366,9 +349,11 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               >
                 {reason === "server_privy_secret_required"
                   ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
-                  : reason === "no_matching_chain_wallet"
-                    ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
-                    : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
+                  : reason === "verification_failed"
+                    ? "Could not verify your wallet right now. Click Re-check wallet to try again."
+                    : reason === "no_matching_chain_wallet"
+                      ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
+                      : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
               </p>
               {handleLabel && (
                 <div
@@ -385,7 +370,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   {walletAddresses.length > 0 && (
                     <div style={{ marginTop: "3px" }}>
                       Wallet{walletAddresses.length > 1 ? "s" : ""}:{" "}
-                      {walletAddresses.slice(0, 2).map(shortAddress).join(", ")}
+                      {walletAddresses.slice(0, 2).map((a) => shortAddress(a)).join(", ")}
                     </div>
                   )}
                 </div>
@@ -393,7 +378,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <button
                   type="button"
-                  onClick={linkWallet}
+                  onClick={() => linkWallet("ethereum-only")}
                   style={{
                     backgroundColor: "#ff6600",
                     color: "#fff",

@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLogin, usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
-import { getApiBase } from "../lib/apiBase";
+import { apiFetch } from "../lib/apiClient";
 import Popup from "./usernamePopup";
+
+export const NOTIFICATIONS_UPDATED_EVENT = "topnews:notifications-updated";
 
 function HeaderMain() {
   const { authenticated, user, getAccessToken } = usePrivy();
@@ -33,8 +35,8 @@ function HeaderMain() {
       try {
         const token = await getAccessToken();
         if (!token || cancelled) return;
-        const res = await fetch(`${getApiBase()}/notifications/summary`, {
-          headers: { Authorization: `Bearer ${token}` },
+        const res = await apiFetch("/notifications/summary", {
+          token,
           cache: "no-store",
         });
         if (!res.ok) return;
@@ -54,17 +56,27 @@ function HeaderMain() {
       if (document.visibilityState === "visible") void fetchSummary();
     };
     const onFocus = () => void fetchSummary();
+    const onNotificationsUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ unreadCount?: number }>).detail;
+      if (typeof detail?.unreadCount === "number") {
+        setUnreadAlerts(Math.max(0, detail.unreadCount));
+      } else {
+        void fetchSummary();
+      }
+    };
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void fetchSummary();
     }, 60_000);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
     };
   }, [authenticated, user?.id, getAccessToken]);
 
@@ -128,9 +140,20 @@ function HeaderMain() {
           </Link>
         </>
       ) : (
-        <a style={{ color: "white", cursor: "pointer" }} onClick={login}>
+        <button
+          type="button"
+          onClick={login}
+          style={{
+            color: "white",
+            cursor: "pointer",
+            background: "none",
+            border: "none",
+            padding: 0,
+            font: "inherit",
+          }}
+        >
           Connect
-        </a>
+        </button>
       )}
     </>
   );
