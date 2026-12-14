@@ -220,7 +220,11 @@ export default function MessagesPage() {
           </b>
           {" | "}
           <Link style={{ color: "white" }} to="/messages">
-            Direct Messages
+            Inbox
+          </Link>
+          {" | "}
+          <Link style={{ color: "white" }} to="/profile/messages">
+            DM Settings
           </Link>
         </>
       }

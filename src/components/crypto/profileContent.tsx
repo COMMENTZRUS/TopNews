@@ -507,7 +507,7 @@ const IndexCurrentUser: React.FC = () => {
             + Connect Wallet
           </button>
           <Link
-            to="/profile/messages"
+            to="/messages"
             style={{
               padding: "5px 10px",
               backgroundColor: unreadDms > 0 ? "#ff6600" : "#053eff",
@@ -517,7 +517,7 @@ const IndexCurrentUser: React.FC = () => {
               fontWeight: 700,
             }}
           >
-            Direct Messages{unreadDms > 0 ? ` (${unreadDms})` : ""}
+            Inbox{unreadDms > 0 ? ` (${unreadDms})` : ""}
           </Link>
           <Link
             to="/notifications"
@@ -609,7 +609,12 @@ const IndexCurrentUser: React.FC = () => {
             {
               key: "messages",
               to: "/profile/messages",
-              label: unreadDms > 0 ? `✉️ Direct Messages (${unreadDms})` : "✉️ Direct Messages",
+              label: "⚙️ DM Settings",
+            },
+            {
+              key: "inbox",
+              to: "/messages",
+              label: unreadDms > 0 ? `✉️ Inbox (${unreadDms})` : "✉️ Inbox",
             },
           ] as const
         ).map((tab) => {
@@ -663,7 +668,7 @@ const IndexCurrentUser: React.FC = () => {
         </>
       )}
 
-      {/* Subpage: Direct Messages (/profile/messages) */}
+      {/* Subpage: DM Settings (/profile/messages) */}
       {activeTab === "messages" && (
       <div style={sectionCardStyle}>
         <div
@@ -677,10 +682,10 @@ const IndexCurrentUser: React.FC = () => {
           }}
         >
           <strong style={{ fontSize: "13px" }}>
-            Direct Messages{unreadDms > 0 ? ` (${unreadDms} unread)` : ""}
+            DM Settings
           </strong>
           <Link to="/messages" style={{ fontSize: "11px", color: "#053eff", textDecoration: "underline" }}>
-            Open full inbox →
+            Open Inbox{unreadDms > 0 ? ` (${unreadDms} unread)` : ""} →
           </Link>
         </div>
 
