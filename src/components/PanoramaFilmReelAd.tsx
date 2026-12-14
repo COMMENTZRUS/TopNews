@@ -23,6 +23,7 @@ type FilmSlot = {
   alt: string;
   caption?: string;
   compactCaption?: boolean;
+  imgClassName?: string;
 };
 
 const FILM_STRIP_SLOTS: readonly {
@@ -30,6 +31,7 @@ const FILM_STRIP_SLOTS: readonly {
   alt: string;
   caption?: string;
   compactCaption?: boolean;
+  imgClassName?: string;
 }[] = [
   {
     src: adReelSword,
@@ -39,17 +41,20 @@ const FILM_STRIP_SLOTS: readonly {
     src: adReelBoat,
     alt: "PsyopAnime — At the end of the twenty-second century,",
     caption: "At the end of the twenty-second century,",
+    imgClassName: "panorama-film-img--crop-sub",
   },
   {
     src: adReelReporter,
     alt: "PsyopAnime — Some say there are cannons as large as a full moon..",
     caption: "Some say there are cannons as large as a full moon..",
     compactCaption: true,
+    imgClassName: "panorama-film-img--crop-sub panorama-film-img--crop-left",
   },
   {
     src: adReelArmy,
     alt: "PsyopAnime — More details are emerging",
     caption: "More details are emerging",
+    imgClassName: "panorama-film-img--crop-sub-top",
   },
 ];
 
@@ -59,12 +64,14 @@ function SideImageAd({
   alt,
   caption,
   compactCaption,
+  imgClassName,
 }: {
   href: string;
   src: string;
   alt: string;
   caption?: string;
   compactCaption?: boolean;
+  imgClassName?: string;
 }) {
   return (
     <a
@@ -82,7 +89,7 @@ function SideImageAd({
       }}
     >
       <img
-        className="panorama-film-img"
+        className={imgClassName ? `panorama-film-img ${imgClassName}` : "panorama-film-img"}
         src={src}
         alt={alt}
         loading="lazy"
@@ -225,6 +232,7 @@ const FilmReelBody = memo(function FilmReelBody({ slots }: { slots: FilmSlot[] }
                 alt={slot.alt}
                 caption={slot.caption}
                 compactCaption={slot.compactCaption}
+                imgClassName={slot.imgClassName}
               />
             </div>
           ))}
@@ -269,6 +277,7 @@ export default function PanoramaFilmReelAd() {
         alt: slot.alt,
         caption: slot.caption,
         compactCaption: slot.compactCaption,
+        imgClassName: slot.imgClassName,
       })),
     [],
   );
