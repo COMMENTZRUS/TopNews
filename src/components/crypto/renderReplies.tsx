@@ -31,10 +31,12 @@ interface Reply {
   category?: string;
   replies?: string[];
   replyNodes?: LegacyComment[];
+  cid?: string;
   commitmentStatus?: string;
   verifiedOnChain?: boolean;
   humanityTier?: number;
   onChainBatchId?: string | null;
+  commitTxSignature?: string | null;
   authorWallet?: string;
   og69Verified?: boolean;
   streakDays?: number;
@@ -53,10 +55,12 @@ function toReply(c: LegacyComment): Reply {
     category: c.category,
     replies: c.replies,
     replyNodes: c.replyNodes,
+    cid: c.cid,
     commitmentStatus: c.commitmentStatus,
     verifiedOnChain: c.verifiedOnChain,
     humanityTier: c.humanityTier,
     onChainBatchId: c.onChainBatchId,
+    commitTxSignature: c.commitTxSignature,
     authorWallet: c.authorWallet,
     og69Verified: c.og69Verified,
     streakDays: c.streakDays,
@@ -236,7 +240,9 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           visibility: isUpvoted ? "hidden" : "visible",
                         }}
                         id={reply._id}
-                        onClick={() => void handleVoteComment(reply._id, true, reply.isLegacy)}
+                        onClick={() =>
+                          void handleVoteComment(reply._id, true, reply.isLegacy, reply.cid)
+                        }
                         src="/tpp.png"
                         height="18"
                         width="18"
@@ -297,6 +303,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           verifiedOnChain={reply.verifiedOnChain}
                           humanityTier={reply.humanityTier}
                           onChainBatchId={reply.onChainBatchId}
+                          commitTxSignature={reply.commitTxSignature}
                           authorWallet={reply.authorWallet}
                           commentId={reply._id}
                         />
@@ -325,7 +332,9 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           }}
                           id={`${reply._id}$`}
                           className="cnReplyDownVote"
-                          onClick={() => void handleVoteComment(reply._id, false, reply.isLegacy)}
+                          onClick={() =>
+                            void handleVoteComment(reply._id, false, reply.isLegacy, reply.cid)
+                          }
                         >
                           | unvote
                         </a>

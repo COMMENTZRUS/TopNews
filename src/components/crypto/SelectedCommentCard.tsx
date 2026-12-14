@@ -6,6 +6,7 @@ import type { LegacyComment } from "../../lib/commentProtocol/adapter";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
+import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 
 export const SelectedCommentCard: React.FC<{
   comment: LegacyComment | null;
@@ -43,7 +44,9 @@ export const SelectedCommentCard: React.FC<{
                   visibility: isUpvoted ? "hidden" : "visible",
                 }}
                 id={comment._id}
-                onClick={() => void handleVoteComment(comment._id, true, comment.isLegacy)}
+                onClick={() =>
+                  void handleVoteComment(comment._id, true, comment.isLegacy, comment.cid)
+                }
                 src="/tpp.png"
                 height="18"
                 width="18"
@@ -76,6 +79,19 @@ export const SelectedCommentCard: React.FC<{
           <span style={{ pointerEvents: "none", cursor: "default" }}>
             | {comment.points} points
           </span>{" "}
+          {!comment.isLegacy ? (
+            <>
+              <CommentTrustBadge
+                commitmentStatus={comment.commitmentStatus}
+                verifiedOnChain={comment.verifiedOnChain}
+                humanityTier={comment.humanityTier}
+                onChainBatchId={comment.onChainBatchId}
+                commitTxSignature={comment.commitTxSignature}
+                authorWallet={comment.authorWallet}
+                commentId={comment._id}
+              />{" "}
+            </>
+          ) : null}
           {showContextLink && itemId ? (
             <span>
               <Link
@@ -97,7 +113,9 @@ export const SelectedCommentCard: React.FC<{
               }}
               id={`${comment._id}$`}
               className="cnCommentDownVote"
-              onClick={() => void handleVoteComment(comment._id, false, comment.isLegacy)}
+              onClick={() =>
+                void handleVoteComment(comment._id, false, comment.isLegacy, comment.cid)
+              }
             >
               | unvote
             </a>

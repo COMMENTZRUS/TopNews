@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import { apiFetch } from "../../lib/apiClient";
+import { clearWebDelegatedSession } from "../../lib/commentProtocol/webSessionKey";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
@@ -486,6 +487,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setUsernameMissing(false);
       setEmailMissing(false);
       setUpvotedSubmissionIds(new Set());
+      clearWebDelegatedSession();
       try {
         localStorage.removeItem("username");
       } catch {

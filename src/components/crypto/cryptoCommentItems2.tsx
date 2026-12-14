@@ -77,7 +77,9 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                           visibility: isUpvoted ? "hidden" : "visible",
                         }}
                         id={comment._id}
-                        onClick={() => void handleVoteComment(comment._id, true, comment.isLegacy)}
+                        onClick={() =>
+                          void handleVoteComment(comment._id, true, comment.isLegacy, comment.cid)
+                        }
                         src="/tpp.png"
                         height="18"
                         width="18"
@@ -121,6 +123,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                         verifiedOnChain={comment.verifiedOnChain}
                         humanityTier={comment.humanityTier}
                         onChainBatchId={comment.onChainBatchId}
+                        commitTxSignature={comment.commitTxSignature}
                         authorWallet={comment.authorWallet}
                         commentId={comment._id}
                       />{" "}
@@ -150,7 +153,9 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                       }}
                       id={`${comment._id}$`}
                       className="cnCommentDownVote"
-                      onClick={() => void handleVoteComment(comment._id, false, comment.isLegacy)}
+                      onClick={() =>
+                        void handleVoteComment(comment._id, false, comment.isLegacy, comment.cid)
+                      }
                     >
                       | unvote
                     </a>

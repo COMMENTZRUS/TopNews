@@ -4,6 +4,7 @@ export type CommentTrustProps = {
   verifiedOnChain?: boolean;
   humanityTier?: number;
   onChainBatchId?: string | null;
+  commitTxSignature?: string | null;
   authorWallet?: string;
   commentId?: string;
   authorReputation?: number;
@@ -22,6 +23,7 @@ export function CommentTrustBadge({
   verifiedOnChain,
   humanityTier = 0,
   onChainBatchId,
+  commitTxSignature,
   authorWallet,
   commentId,
   authorReputation = 0,
@@ -33,13 +35,18 @@ export function CommentTrustBadge({
   const onChain = verifiedOnChain ?? commitmentStatus === "committed";
   const human = humanityTier >= 1;
   const isAgent = commentKind === "agent";
+  const cleanCommitTx = commitTxSignature?.trim() || null;
 
   if (!onChain && !human && !authorWallet && authorReputation <= 0 && !hasActiveStake && !isAgent) {
     return null;
   }
 
   const title = [
-    onChain ? "Committed on Solana" : null,
+    onChain
+      ? cleanCommitTx
+        ? `Committed on Solana (${cleanCommitTx.slice(0, 8)}…)`
+        : "Committed on Solana"
+      : null,
     "Stored on IPFS",
     human ? "Privy-verified human" : null,
     onChainBatchId ? `Batch ${onChainBatchId}` : null,
@@ -54,10 +61,30 @@ export function CommentTrustBadge({
     .filter(Boolean)
     .join(" · ");
 
+  const solanaBadge = onChain ? (
+    cleanCommitTx ? (
+      <>
+        <a
+          href={`https://solscan.io/tx/${encodeURIComponent(cleanCommitTx)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="View Solana Merkle commitment transaction on Solscan"
+          style={{ color: "#828282", textDecoration: "underline" }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span style={{ color: "#14b87a" }}>✓</span> Solana
+        </a>{" "}
+      </>
+    ) : (
+      <>
+        <span style={{ color: "#14b87a" }}>✓</span> Solana{" "}
+      </>
+    )
+  ) : null;
+
   const badgeInner = (
     <>
-      {onChain && <span style={{ color: "#14b87a" }}>✓</span>}
-      {onChain && " Solana "}
+      {solanaBadge}
       <span style={{ color: "#14b87a" }}>✓</span> IPFS
       {human && (
         <>

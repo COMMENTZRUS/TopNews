@@ -224,7 +224,9 @@ const SelectedItemComments: React.FC<{
                           visibility: isUpvoted ? "hidden" : "visible",
                         }}
                         id={comment._id}
-                        onClick={() => void handleVoteComment(comment._id, true, comment.isLegacy)}
+                        onClick={() =>
+                          void handleVoteComment(comment._id, true, comment.isLegacy, comment.cid)
+                        }
                         src="/tpp.png"
                         height="18"
                         width="18"
@@ -287,6 +289,7 @@ const SelectedItemComments: React.FC<{
                             verifiedOnChain={comment.verifiedOnChain}
                             humanityTier={comment.humanityTier}
                             onChainBatchId={comment.onChainBatchId}
+                            commitTxSignature={comment.commitTxSignature}
                             authorWallet={comment.authorWallet}
                             commentId={comment._id}
                             authorReputation={comment.authorReputation}
@@ -339,7 +342,14 @@ const SelectedItemComments: React.FC<{
                           }}
                           id={`${comment._id}$`}
                           className="cnCommentDownVote"
-                          onClick={() => void handleVoteComment(comment._id, false, comment.isLegacy)}
+                          onClick={() =>
+                            void handleVoteComment(
+                              comment._id,
+                              false,
+                              comment.isLegacy,
+                              comment.cid,
+                            )
+                          }
                         >
                           | unvote
                         </a>

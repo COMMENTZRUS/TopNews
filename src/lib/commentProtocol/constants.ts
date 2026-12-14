@@ -51,6 +51,7 @@ export type ProtocolCommentNode = {
   authorReputation?: number;
   verifiedOnChain?: boolean;
   onChainBatchId?: string | null;
+  commitTxSignature?: string | null;
   categoryTag?: string | null;
   hasActiveStake?: boolean;
   commentKind?: string;
@@ -70,10 +71,14 @@ export type LegacyComment = {
   replyNodes?: LegacyComment[];
   item: string;
   category: string;
+  /** Canonical Comment Protocol CID (used to derive `comment_cid_hash` for Option 3 signed votes). */
+  cid?: string;
   commitmentStatus?: string;
   verifiedOnChain?: boolean;
   humanityTier?: number;
   onChainBatchId?: string | null;
+  /** Solana Memo commitment transaction signature (links trust badge to Solscan). */
+  commitTxSignature?: string | null;
   authorReputation?: number;
   /** TopNews Reputation Wallet balance in USDC ($1 = +1 vote in comment ranking). */
   reputationUsdc?: number;
@@ -161,18 +166,30 @@ export class CommentProtocolClient {
     return (await res.json()) as { id: string; cid: string; targetHash: string };
   }
 
-  async voteComment(commentId: string, voteType: "up" | "down", accessToken: string): Promise<void> {
+  async voteComment(
+    commentId: string,
+    voteType: "up" | "down",
+    accessToken: string,
+    signedVote?: Record<string, unknown>,
+  ): Promise<void> {
     const res = await fetch(this.url(`/api/v1/comment/${encodeURIComponent(commentId)}/vote`), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ voteType }),
+      body: JSON.stringify({
+        voteType,
+        ...(signedVote ? { signedVote } : {}),
+      }),
     });
     if (!res.ok) {
       const err = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(err?.error ?? `Vote failed (${res.status})`);
+      const error = new Error(err?.error ?? `Vote failed (${res.status})`) as Error & {
+        status?: number;
+      };
+      error.status = res.status;
+      throw error;
     }
   }
 
@@ -220,10 +237,12 @@ export function protocolNodeToLegacyComment(
     replyNodes: childNodes,
     item: resolvedItem,
     category: cat,
+    cid: n.cid,
     commitmentStatus: n.commitmentStatus,
     verifiedOnChain: n.verifiedOnChain,
     humanityTier: n.authorHumanityTier,
     onChainBatchId: n.onChainBatchId,
+    commitTxSignature: n.commitTxSignature ?? null,
     authorReputation: n.authorReputation,
     authorWallet: n.authorWallet,
     categoryTag: n.categoryTag,

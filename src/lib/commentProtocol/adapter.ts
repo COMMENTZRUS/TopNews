@@ -10,8 +10,13 @@ import {
   TOPNEWS_APP_ID,
   type LegacyComment,
 } from "./constants";
-import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget } from "./target";
+import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget, sha256Hex } from "./target";
 import { ensureOnChainProfile } from "./profile";
+import {
+  clearWebDelegatedSession,
+  getOrCreateWebDelegatedSession,
+  signWebVotePayload,
+} from "./webSessionKey";
 import { apiFetch } from "../apiClient";
 import { categoryKeyForPathPrefix } from "../categoryInstances";
 import { invalidateAllCachedFeeds } from "../feedPrefetch";
@@ -434,6 +439,7 @@ export async function postItemComment(input: {
 
   return {
     _id: posted.id,
+    cid: posted.cid,
     author: input.authorLabel || input.walletAddress.slice(0, 8),
     comment: signed.body,
     createdAt: signed.created_at,
@@ -450,8 +456,58 @@ export async function voteComment(
   commentId: string,
   isUpvote: boolean,
   accessToken: string,
+  opts?: {
+    cid?: string;
+    ownerId?: string | null;
+    getAccessToken?: () => Promise<string | null>;
+  },
 ): Promise<void> {
-  await client.voteComment(commentId, isUpvote ? "up" : "down", accessToken);
+  const voteType = isUpvote ? "up" : "down";
+  const value: 1 | -1 = isUpvote ? 1 : -1;
+  const ownerId = opts?.ownerId ?? null;
+  const tokenProvider = opts?.getAccessToken ?? (async () => accessToken);
+
+  // Resolve CID for Option 3 `comment_cid_hash = sha256(cid)`.
+  let cid = opts?.cid?.trim() || "";
+  if (!cid && ownerId) {
+    const node = await client.fetchComment(commentId).catch(() => null);
+    cid = node?.cid?.trim() || "";
+  }
+
+  if (cid && ownerId) {
+    const commentCidHash = await sha256Hex(cid);
+    const attemptSignedVote = async () => {
+      const session = await getOrCreateWebDelegatedSession(tokenProvider, ownerId);
+      if (!session) return false;
+      const signedVote = await signWebVotePayload({
+        session,
+        commentId,
+        commentCidHash,
+        value,
+        client: "topnews-web",
+      });
+      await client.voteComment(commentId, voteType, session.sessionToken, signedVote);
+      return true;
+    };
+
+    try {
+      const sentSigned = await attemptSignedVote();
+      if (sentSigned) return;
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401) {
+        // Delegated session expired or was revoked — clear and mint a fresh key once.
+        clearWebDelegatedSession();
+        const retried = await attemptSignedVote();
+        if (retried) return;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  // Fallback to Privy Bearer token if delegated session minting is unavailable.
+  await client.voteComment(commentId, voteType, accessToken);
 }
 
 export async function fetchRecentComments(

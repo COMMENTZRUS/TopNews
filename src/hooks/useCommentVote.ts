@@ -13,12 +13,12 @@ interface UseCommentVoteOptions {
  * - optimistic `upvotedSubmissionIds` + points update with full rollback on error.
  */
 export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
-  const { login, authenticated, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken, user } = usePrivy();
   const { markItemUpvotedLocal } = useViewerSession();
   const pendingIdsRef = useRef<Set<string>>(new Set());
 
   const handleVoteComment = useCallback(
-    async (commentId: string, isUpvote: boolean, isLegacy = false) => {
+    async (commentId: string, isUpvote: boolean, isLegacy = false, cid?: string) => {
       if (!commentId || isLegacy || pendingIdsRef.current.has(commentId)) return;
       if (!authenticated) {
         login();
@@ -36,7 +36,11 @@ export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
       onAdjustPoints(commentId, delta);
 
       try {
-        await voteProtocolComment(commentId, isUpvote, token);
+        await voteProtocolComment(commentId, isUpvote, token, {
+          cid,
+          ownerId: user?.id ?? null,
+          getAccessToken,
+        });
       } catch (error) {
         console.error("Error voting on comment:", error);
         markItemUpvotedLocal(commentId, !isUpvote);
@@ -45,7 +49,7 @@ export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
         pendingIdsRef.current.delete(commentId);
       }
     },
-    [authenticated, getAccessToken, login, markItemUpvotedLocal, onAdjustPoints],
+    [authenticated, getAccessToken, login, markItemUpvotedLocal, onAdjustPoints, user?.id],
   );
 
   return { handleVoteComment };
