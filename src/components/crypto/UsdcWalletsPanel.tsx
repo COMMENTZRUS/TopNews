@@ -938,30 +938,8 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           marginBottom: "10px",
         }}
       >
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-          <div style={{ fontWeight: 700, fontSize: "13px", color: "#111" }}>
-            USDC Wallets &amp; Karma
-          </div>
-          {isUnifiedL1MoneyEnabled() && (
-            <a
-              href="https://www.commentprotocol.com/profile"
-              target="_blank"
-              rel="noreferrer noopener"
-              style={{
-                fontSize: "10px",
-                fontWeight: 700,
-                color: "#053eff",
-                backgroundColor: "#eef3ff",
-                border: "1px solid #c5d5ff",
-                borderRadius: "4px",
-                padding: "2px 7px",
-                textDecoration: "none",
-              }}
-              title="Shared USDC wallet across TopNews, Comment Protocol, and the browser extension"
-            >
-              🔗 Unified Comment Protocol L1 Wallet ↗
-            </a>
-          )}
+        <div style={{ fontWeight: 700, fontSize: "13px", color: "#111" }}>
+          USDC Wallets &amp; Karma
         </div>
         {data.humanVerification && (
           data.humanVerification.verified ? (
@@ -1029,16 +1007,16 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           }}
         >
           <div style={{ fontWeight: 700, marginBottom: "4px" }}>
-            Legacy TopNews Balance (Pre-L1 Unification)
+            Previous Wallet Balance
           </div>
           <div style={{ marginBottom: "6px", lineHeight: 1.4 }}>
-            You still have{" "}
+            You have{" "}
             {legacyEarningsUsdc > 0 && <strong>{formatUsdc(legacyEarningsUsdc)} USDC</strong>}
             {legacyEarningsUsdc > 0 && legacyAccruedMicro >= 10_000n && " + "}
             {legacyAccruedMicro >= 10_000n && (
               <strong>{formatUsdc(legacyAccruedUsdc)} USDC accrued rewards</strong>
             )}{" "}
-            on TopNews&apos;s previous wallet ledger. Your funds are 100% safe and claimable below.
+            available to collect or withdraw below.
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
             {legacyAccruedMicro >= 10_000n && (
@@ -1057,7 +1035,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                   cursor: legacyBusy ? "wait" : "pointer",
                 }}
               >
-                {legacyBusy ? "Collecting..." : "Collect Legacy Rewards"}
+                {legacyBusy ? "Collecting..." : "Collect Rewards"}
               </button>
             )}
             {legacyEarningsUsdc > 0 && (
@@ -1541,9 +1519,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                   {fundBusy ? "Starting checkout..." : `Continue with Credit Card ($${fundAmount || "0"})`}
                 </button>
                 <span style={{ fontSize: "10px", color: "#828282" }}>
-                  {isUnifiedL1MoneyEnabled()
-                    ? `Credits your TopNews Legacy ${fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} (use Solana/Ethereum USDC above for unified Comment Protocol L1 balance)`
-                    : `Credits ${fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent`}
+                  Credits {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent
                 </span>
               </div>
             )}

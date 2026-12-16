@@ -191,7 +191,7 @@ export const EarningsHistoryPanel: React.FC<{
           }}
         >
           <div style={{ fontSize: "11px", fontWeight: 700, color: "#0d7a4f", marginBottom: "6px" }}>
-            Unified Comment Protocol L1 Pool Earnings
+            Active Pool Earnings
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
             {l1Pools.map((p) => (

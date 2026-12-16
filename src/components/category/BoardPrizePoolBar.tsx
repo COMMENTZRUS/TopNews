@@ -1277,20 +1277,6 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                       Profile → Comment Earnings
                     </Link>
                     .
-                    {data?.recentDistributions?.[0]?.tallyTxSignature ? (
-                      <>
-                        {" · "}
-                        <a
-                          href={`https://solscan.io/tx/${encodeURIComponent(data.recentDistributions[0].tallyTxSignature)}`}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          style={{ color: "#0d7a4f", fontWeight: 700, textDecoration: "underline" }}
-                          title="Latest Daily Tally Receipt anchored on Solana (Comment Protocol L1)"
-                        >
-                          ✓ Tally Receipt ({data.recentDistributions[0].epochDate}) ↗
-                        </a>
-                      </>
-                    ) : null}
                   </div>
                 </div>
               )}
