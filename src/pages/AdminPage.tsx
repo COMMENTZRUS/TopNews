@@ -135,6 +135,47 @@ export default function AdminPage() {
     }
   };
 
+  const syncRankingsToL1 = async () => {
+    setBusyId("sync-l1");
+    setDistMsg(null);
+    setActionError(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const res = await apiFetch("/admin/pools/sync-l1", {
+        method: "POST",
+        token,
+      });
+      if (!res.ok) {
+        setActionError(await extractApiError(res, `L1 ranking sync failed (${res.status})`));
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as {
+        epochDate?: string;
+        boardsWithEntries?: number;
+        syncedBoards?: number;
+        ok?: boolean;
+        skipped?: boolean;
+        error?: string;
+      } | null;
+      if (json) {
+        if (json.skipped || !json.ok) {
+          setActionError(
+            `L1 sync (${json.epochDate || "today"}): ${json.error || "Skipped — check L2_RANKING_SYNC_SECRET on Railway & Comment Protocol."}`,
+          );
+        } else {
+          setDistMsg(
+            `Synced ${json.syncedBoards ?? 0}/${json.boardsWithEntries ?? 0} active boards to Comment Protocol L1 for epoch ${json.epochDate || "today"}.`,
+          );
+        }
+      }
+    } catch {
+      setActionError("Network error syncing rankings to Comment Protocol L1.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const resolveWithdrawal = async (id: string, status: "completed" | "rejected") => {
     setBusyId(id);
     setActionError(null);
@@ -306,23 +347,42 @@ export default function AdminPage() {
               <span style={{ fontWeight: 700, fontSize: "12px", color: "#053eff" }}>
                 User &amp; Prize Pool Reserves (Privy Reserve Wallets — Non-Revenue)
               </span>
-              <button
-                type="button"
-                disabled={busyId === "distribute"}
-                onClick={() => void runDailyDistribution()}
-                style={{
-                  fontSize: "11px",
-                  padding: "4px 10px",
-                  cursor: busyId === "distribute" ? "wait" : "pointer",
-                  backgroundColor: "#053eff",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "3px",
-                  fontWeight: 700,
-                }}
-              >
-                {busyId === "distribute" ? "Distributing..." : "Run Daily 1% Pool Distribution"}
-              </button>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  disabled={busyId === "sync-l1"}
+                  onClick={() => void syncRankingsToL1()}
+                  style={{
+                    fontSize: "11px",
+                    padding: "4px 10px",
+                    cursor: busyId === "sync-l1" ? "wait" : "pointer",
+                    backgroundColor: "#0d7a4f",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "3px",
+                    fontWeight: 700,
+                  }}
+                >
+                  {busyId === "sync-l1" ? "Syncing L1..." : "Sync Top-30 Rankings → L1"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === "distribute"}
+                  onClick={() => void runDailyDistribution()}
+                  style={{
+                    fontSize: "11px",
+                    padding: "4px 10px",
+                    cursor: busyId === "distribute" ? "wait" : "pointer",
+                    backgroundColor: "#053eff",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "3px",
+                    fontWeight: 700,
+                  }}
+                >
+                  {busyId === "distribute" ? "Distributing..." : "Run Daily 1% Pool Distribution"}
+                </button>
+              </div>
             </div>
             {distMsg && (
               <div style={{ fontSize: "11px", color: "#0d7a4f", marginBottom: "6px", fontWeight: 600 }}>

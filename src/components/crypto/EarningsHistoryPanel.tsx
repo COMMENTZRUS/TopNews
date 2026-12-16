@@ -2,6 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy } from "../../assets/providers/authBridge";
 import { apiFetch } from "../../lib/apiClient";
+import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
+import {
+  cpMoneyFetch,
+  isUnifiedL1MoneyEnabled,
+  type L1RawWalletsMeResponse,
+} from "../../lib/commentProtocol/l1Money";
 import { safeExternalHref } from "../../lib/safeUrl";
 import { fmtUsdc } from "../../lib/usdcFormat";
 
@@ -37,11 +43,21 @@ interface PayoutHistoryResponse {
   history: PayoutHistoryRow[];
 }
 
+interface L1PoolSummaryRow {
+  poolId: string;
+  label: string;
+  pathPrefix: string;
+  accruedMicroUsdc: string;
+  claimedMicroUsdc: string;
+}
+
 export const EarningsHistoryPanel: React.FC<{
   onStreakLoaded?: (streakDays: number) => void;
 }> = ({ onStreakLoaded }) => {
   const { authenticated, getAccessToken } = usePrivy();
   const [data, setData] = useState<PayoutHistoryResponse | null>(null);
+  const [l1Pools, setL1Pools] = useState<L1PoolSummaryRow[]>([]);
+  const [l1TotalEarnedMicro, setL1TotalEarnedMicro] = useState<bigint>(0n);
   const [loading, setLoading] = useState(true);
   const onStreakLoadedRef = useRef(onStreakLoaded);
   onStreakLoadedRef.current = onStreakLoaded;
@@ -54,15 +70,40 @@ export const EarningsHistoryPanel: React.FC<{
     try {
       const token = await getAccessToken();
       if (!token) return;
-      const res = await apiFetch("/pools/me/history", {
-        token,
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const json = (await res.json()) as PayoutHistoryResponse;
-      setData(json);
-      if (onStreakLoadedRef.current) {
-        onStreakLoadedRef.current(Number(json?.streak?.currentStreak ?? 0));
+      const [legacyRes, l1Res] = await Promise.all([
+        apiFetch("/pools/me/history", { token, cache: "no-store" }).catch(() => null),
+        isUnifiedL1MoneyEnabled()
+          ? cpMoneyFetch("/api/wallets/me", { token, cache: "no-store" }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (legacyRes?.ok) {
+        const json = (await legacyRes.json()) as PayoutHistoryResponse;
+        setData(json);
+        if (onStreakLoadedRef.current) {
+          onStreakLoadedRef.current(Number(json?.streak?.currentStreak ?? 0));
+        }
+      }
+
+      if (l1Res?.ok) {
+        const l1Json = (await l1Res.json()) as L1RawWalletsMeResponse;
+        const accrued = BigInt(l1Json.prizePools?.accruedMicroUsdc || "0");
+        const claimed = BigInt(l1Json.prizePools?.claimedMicroUsdc || "0");
+        setL1TotalEarnedMicro(accrued + claimed);
+        const mapped: L1PoolSummaryRow[] = (l1Json.prizePools?.pools ?? []).map((p) => {
+          const cleanKey = p.topicKey.replace(/^topnews:/i, "").toLowerCase();
+          const inst = CATEGORY_INSTANCES.find(
+            (c) => c.categoryKey.toLowerCase() === cleanKey,
+          );
+          return {
+            poolId: p.poolId,
+            label: inst?.title || p.label || p.topicKey,
+            pathPrefix: inst?.pathPrefix || "/pools",
+            accruedMicroUsdc: p.accruedMicroUsdc || "0",
+            claimedMicroUsdc: p.claimedMicroUsdc || "0",
+          };
+        });
+        setL1Pools(mapped);
       }
     } catch {
       /* non-blocking */
@@ -84,6 +125,8 @@ export const EarningsHistoryPanel: React.FC<{
 
   const streak = data?.streak;
   const rows = data?.history ?? [];
+  const combinedTotalEarnedMicro =
+    BigInt(data?.totalEarnedMicroUsdc || "0") + l1TotalEarnedMicro;
 
   return (
     <div
@@ -130,20 +173,68 @@ export const EarningsHistoryPanel: React.FC<{
             </span>
           ) : null}
         </div>
-        {data && BigInt(data.totalEarnedMicroUsdc || "0") > 0n ? (
+        {combinedTotalEarnedMicro > 0n ? (
           <span style={{ fontSize: "11px", color: "#0d7a4f", fontWeight: 700 }}>
-            Total Earned: {fmtUsdc(data.totalEarnedMicroUsdc)} USDC
+            Total Earned: {fmtUsdc(combinedTotalEarnedMicro.toString())} USDC
           </span>
         ) : null}
       </div>
 
-      {loading && !data ? (
+      {l1Pools.length > 0 ? (
+        <div
+          style={{
+            marginBottom: rows.length > 0 ? "12px" : 0,
+            padding: "8px 10px",
+            backgroundColor: "#f3faf6",
+            border: "1px solid #cce8d8",
+            borderRadius: "4px",
+          }}
+        >
+          <div style={{ fontSize: "11px", fontWeight: 700, color: "#0d7a4f", marginBottom: "6px" }}>
+            Unified Comment Protocol L1 Pool Earnings
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+            {l1Pools.map((p) => (
+              <div
+                key={p.poolId}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <Link
+                  to={p.pathPrefix}
+                  style={{ color: "#053eff", fontWeight: 700, textDecoration: "none" }}
+                >
+                  {p.label}
+                </Link>
+                <span style={{ color: "#0d7a4f", fontWeight: 700 }}>
+                  {BigInt(p.accruedMicroUsdc) > 0n
+                    ? `${fmtUsdc(p.accruedMicroUsdc)} ready to claim`
+                    : null}
+                  {BigInt(p.accruedMicroUsdc) > 0n && BigInt(p.claimedMicroUsdc) > 0n
+                    ? " · "
+                    : null}
+                  {BigInt(p.claimedMicroUsdc) > 0n
+                    ? `${fmtUsdc(p.claimedMicroUsdc)} claimed`
+                    : null}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {loading && !data && l1Pools.length === 0 ? (
         <div style={{ fontSize: "11px", color: "#828282" }}>Loading payout history...</div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && l1Pools.length === 0 ? (
         <div style={{ fontSize: "11px", color: "#828282" }}>
           No daily prize pool payouts yet. Post headlines or comment on any funded board to rank in the daily Top 30 splitter.
         </div>
-      ) : (
+      ) : rows.length > 0 ? (
         <div style={{ overflowX: "auto" }}>
           <table
             cellPadding={0}
@@ -223,7 +314,7 @@ export const EarningsHistoryPanel: React.FC<{
             </tbody>
           </table>
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

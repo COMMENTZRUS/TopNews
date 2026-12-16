@@ -1541,7 +1541,9 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                   {fundBusy ? "Starting checkout..." : `Continue with Credit Card ($${fundAmount || "0"})`}
                 </button>
                 <span style={{ fontSize: "10px", color: "#828282" }}>
-                  Credits {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent
+                  {isUnifiedL1MoneyEnabled()
+                    ? `Credits your TopNews Legacy ${fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} (use Solana/Ethereum USDC above for unified Comment Protocol L1 balance)`
+                    : `Credits ${fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent`}
                 </span>
               </div>
             )}

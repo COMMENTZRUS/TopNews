@@ -67,6 +67,8 @@ const TopAcrossHubsPage = lazy(() => import("./pages/TopAcrossHubsPage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const PrizePoolsPage = lazy(() => import("./pages/PrizePoolsPage"));
+const TermsPage = lazy(() => import("./pages/TermsPage"));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 
 function App() {
   return (
@@ -144,6 +146,8 @@ function App() {
         <Route path="/top" element={<TopAcrossHubsPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/pools" element={<PrizePoolsPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/admin" element={<AdminPage />} />
 
         {CATEGORY_INSTANCES.map((inst) => (

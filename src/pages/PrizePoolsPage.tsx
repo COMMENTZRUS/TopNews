@@ -175,6 +175,7 @@ export default function PrizePoolsPage() {
   return (
     <HnPageShell
       accentColor="#0d7a4f"
+      footerMode="compact"
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
@@ -190,9 +191,16 @@ export default function PrizePoolsPage() {
     >
       <div style={{ marginBottom: "12px", color: "#444", lineHeight: 1.5 }}>
         Every one of TopNews&apos;s {totalBoards} discussion boards has its own dual-chain USDC Prize Pool (Solana &amp; Ethereum).{" "}
-        <strong>96.5%</strong> of every donation funds the board&apos;s prize pool reserve and{" "}
+        <strong>96.5%</strong> of every contribution funds the board&apos;s prize pool reserve and{" "}
         <strong>3.5%</strong> supports TopNews. Each pool distributes <strong>1% per day</strong> equally across the{" "}
         <strong>Top 30 contributors</strong> of the day (headline posts, upvotes, comments &amp; replies — paid at 3:00 AM EST / Midnight PST).
+        <div style={{ marginTop: "6px", fontSize: "11px", color: "#666" }}>
+          No purchase necessary on standard boards. Pool contributions are final, non-refundable, and{" "}
+          <strong>not</strong> tax-deductible charitable donations (Unstoppable Code LLC is a for-profit Wyoming LLC).{" "}
+          <Link to="/terms#prize-pools" style={{ color: "#0d7a4f", fontWeight: 700 }}>
+            Official Prize Pool Rules &amp; Terms →
+          </Link>
+        </div>
       </div>
 
       {loading ? (

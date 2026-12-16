@@ -450,6 +450,10 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             <Link to="/" style={{ color: "#828282", textDecoration: "underline" }}>
               ← Back to TopNews
             </Link>
+            <span>|</span>
+            <Link to="/terms#og69" style={{ color: "#828282", textDecoration: "underline" }}>
+              OG69 &amp; Terms
+            </Link>
             {authenticated && (
               <>
                 <span>|</span>

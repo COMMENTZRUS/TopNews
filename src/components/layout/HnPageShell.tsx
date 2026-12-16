@@ -116,6 +116,14 @@ export function MitFooter({
             <Link to="/search" style={{ color: "#828282" }}>
               Search
             </Link>
+            {" | "}
+            <Link to="/terms" style={{ color: "#828282" }}>
+              Terms
+            </Link>
+            {" | "}
+            <Link to="/privacy" style={{ color: "#828282" }}>
+              Privacy
+            </Link>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -137,11 +145,39 @@ export function MitFooter({
           </center>
         ) : null}
         {mode === "compact" ? (
-          <center style={{ fontSize: "8px", paddingBottom: "8px" }}>
-            The MIT License (MIT) · Copyright (c) 2024 Y Combinator Hacker News
-          </center>
+          <>
+            <center style={{ fontSize: "10px", color: "#828282", marginBottom: "6px" }}>
+              <Link to="/terms" style={{ color: "#828282" }}>
+                Terms of Service
+              </Link>
+              {" | "}
+              <Link to="/terms#prize-pools" style={{ color: "#828282" }}>
+                Prize Pool Rules
+              </Link>
+              {" | "}
+              <Link to="/privacy" style={{ color: "#828282" }}>
+                Privacy Policy
+              </Link>
+            </center>
+            <center style={{ fontSize: "8px", paddingBottom: "8px" }}>
+              Unstoppable Code LLC · The MIT License (MIT) · Copyright (c) 2024 Y Combinator Hacker News
+            </center>
+          </>
         ) : (
           <center style={{ fontSize: "8px", paddingLeft: "8px", paddingRight: "8px", paddingBottom: "8px" }}>
+            <div style={{ fontSize: "10px", color: "#828282", marginBottom: "6px" }}>
+              <Link to="/terms" style={{ color: "#828282" }}>
+                Terms of Service
+              </Link>
+              {" | "}
+              <Link to="/terms#prize-pools" style={{ color: "#828282" }}>
+                Prize Pool Rules
+              </Link>
+              {" | "}
+              <Link to="/privacy" style={{ color: "#828282" }}>
+                Privacy Policy
+              </Link>
+            </div>
             The MIT License (MIT)
             <br />
             Copyright (c) 2024 Y Combinator Hacker News

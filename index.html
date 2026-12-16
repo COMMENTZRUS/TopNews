@@ -96,24 +96,6 @@
                 return null;
               })
           };
-          var poolUrl = isLocal
-            ? "/api/topnews/pools/" + encodeURIComponent(cat)
-            : "/api/edge-pool?cat=" + encodeURIComponent(cat);
-          window.__tnPrefetchPool = {
-            key: cat,
-            promise: fetch(poolUrl, { credentials: "same-origin" })
-              .then(function (r) {
-                return r.ok && r.headers.get("x-feed-counts-complete") !== "0"
-                  ? r.json()
-                  : null;
-              })
-              .then(function (d) {
-                return d && d.pool ? d : null;
-              })
-              .catch(function () {
-                return null;
-              })
-          };
         } catch (e) {}
       })();
     </script>

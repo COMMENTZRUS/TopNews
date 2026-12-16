@@ -4,6 +4,12 @@ import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
+import {
+  cpMoneyFetch,
+  isUnifiedL1MoneyEnabled,
+  topNewsBoardTopicKey,
+  type L1RawPoolsListResponse,
+} from "../lib/commentProtocol/l1Money";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 import { Og69Badge } from "../components/Og69Badge";
 
@@ -126,10 +132,17 @@ export default function LeaderboardPage() {
     void (async () => {
       try {
         const token = authenticated ? await getAccessToken().catch(() => null) : null;
-        const res = await apiFetch(
-          `/pools/leaderboards?window=${encodeURIComponent(boardWindow)}`,
-          { token, signal: controller.signal },
-        );
+        const [res, l1PoolsRes] = await Promise.all([
+          apiFetch(`/pools/leaderboards?window=${encodeURIComponent(boardWindow)}`, {
+            token,
+            signal: controller.signal,
+          }),
+          isUnifiedL1MoneyEnabled()
+            ? cpMoneyFetch("/api/pools?topicType=board&topicKeyPrefix=topnews:", {
+                signal: controller.signal,
+              }).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (!res.ok) {
           if (!controller.signal.aborted) {
             setBoardsError(
@@ -139,6 +152,27 @@ export default function LeaderboardPage() {
           return;
         }
         const json = (await res.json()) as AllBoardLeaderboardsPayload;
+        const l1PoolsJson = l1PoolsRes?.ok
+          ? ((await l1PoolsRes.json().catch(() => null)) as L1RawPoolsListResponse | null)
+          : null;
+        if (l1PoolsJson?.pools?.length) {
+          const l1ByTopic = new Map(
+            l1PoolsJson.pools.map((p) => [p.topicKey.toLowerCase(), p]),
+          );
+          json.boards = json.boards.map((b) => {
+            const l1 = l1ByTopic.get(topNewsBoardTopicKey(b.categoryKey));
+            if (!l1) return b;
+            const totalBal =
+              BigInt(b.poolBalanceMicroUsdc || "0") + BigInt(l1.totalBalanceMicroUsdc || "0");
+            const dailyPay =
+              BigInt(b.dailyPayoutMicroUsdc || "0") + BigInt(l1.dailyPayoutMicroUsdc || "0");
+            return {
+              ...b,
+              poolBalanceMicroUsdc: totalBal.toString(),
+              dailyPayoutMicroUsdc: dailyPay.toString(),
+            };
+          });
+        }
         if (!controller.signal.aborted) setBoardsData(json);
       } catch (err) {
         if (isAbortError(err)) return;
