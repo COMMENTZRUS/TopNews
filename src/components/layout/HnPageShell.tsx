@@ -116,14 +116,6 @@ export function MitFooter({
             <Link to="/search" style={{ color: "#828282" }}>
               Search
             </Link>
-            {" | "}
-            <Link to="/terms" style={{ color: "#828282" }}>
-              Terms
-            </Link>
-            {" | "}
-            <Link to="/privacy" style={{ color: "#828282" }}>
-              Privacy
-            </Link>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -165,7 +157,7 @@ export function MitFooter({
           </>
         ) : (
           <center style={{ fontSize: "8px", paddingLeft: "8px", paddingRight: "8px", paddingBottom: "8px" }}>
-            <div style={{ fontSize: "10px", color: "#828282", marginBottom: "6px" }}>
+            <div style={{ fontSize: "10px", color: "#828282", marginBottom: "4px" }}>
               <Link to="/terms" style={{ color: "#828282" }}>
                 Terms of Service
               </Link>
@@ -178,6 +170,21 @@ export function MitFooter({
                 Privacy Policy
               </Link>
             </div>
+            {mode === "category-search" ? (
+              <div
+                style={{
+                  fontSize: "9px",
+                  color: "#828282",
+                  maxWidth: "680px",
+                  margin: "0 auto 6px",
+                  lineHeight: 1.4,
+                }}
+              >
+                No purchase necessary on standard boards. Prize pool contributions are final,
+                non-refundable, and not tax-deductible charitable donations. Operated by
+                Unstoppable Code LLC (Wyoming).
+              </div>
+            ) : null}
             The MIT License (MIT)
             <br />
             Copyright (c) 2024 Y Combinator Hacker News

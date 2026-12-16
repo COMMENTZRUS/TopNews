@@ -362,27 +362,6 @@ export function TopNewsMenuShell({
           {logo}
         </div>
         <HubCategoryNavigation hub={hub} navMarginTop={navMarginTop} />
-        <div
-          style={{
-            marginTop: "18px",
-            textAlign: "center",
-            fontSize: "11px",
-            fontFamily: "Verdana, Geneva, sans-serif",
-            color: "#828282",
-          }}
-        >
-          <Link to="/pools" style={{ color: "#828282", textDecoration: "underline" }}>
-            Prize Pools
-          </Link>
-          {" · "}
-          <Link to="/terms" style={{ color: "#828282", textDecoration: "underline" }}>
-            Terms
-          </Link>
-          {" · "}
-          <Link to="/privacy" style={{ color: "#828282", textDecoration: "underline" }}>
-            Privacy
-          </Link>
-        </div>
       </div>
     </div>
   );
