@@ -4,6 +4,13 @@ import { Link, useLocation } from "react-router-dom";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, extractErrorMessage, isAbortError } from "../../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
+import {
+  cpMoneyFetch,
+  isUnifiedL1MoneyEnabled,
+  topNewsBoardTopicKey,
+  type L1PoolDistributionRow,
+  type L1RawPoolDetailResponse,
+} from "../../lib/commentProtocol/l1Money";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 import {
   confirmSolanaSignatureHttp,
@@ -89,6 +96,7 @@ interface PoolDetailResponse {
   epochDate: string;
   leaderboard: LeaderboardRow[];
   recentDonations: DonationRow[];
+  recentDistributions?: L1PoolDistributionRow[];
   me: {
     userId: string;
     username: string;
@@ -212,8 +220,8 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const isGated = categoryKey === "a-rich-mans-news";
         const forceFresh = Boolean(opts?.forceFresh);
 
-        // 1. Consume early inline HTML edge-pool prefetch on first paint when available.
-        if (!forceFresh && !isGated && typeof window !== "undefined") {
+        // 1. Consume early inline HTML edge-pool prefetch on first paint when available (legacy mode only).
+        if (!isUnifiedL1MoneyEnabled() && !forceFresh && !isGated && typeof window !== "undefined") {
           const win = window as Window & {
             __tnPrefetchPool?: { key: string; promise: Promise<PoolDetailResponse | null> };
           };
@@ -229,8 +237,8 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           }
         }
 
-        // 2. Public unauthenticated reads hit the Vercel Edge-cached endpoint (~30ms globally).
-        if (!forceFresh && !isGated && !authenticated && !import.meta.env.DEV) {
+        // 2. Public unauthenticated reads hit the Vercel Edge-cached endpoint (legacy mode only).
+        if (!isUnifiedL1MoneyEnabled() && !forceFresh && !isGated && !authenticated && !import.meta.env.DEV) {
           const edgeRes = await fetch(
             `/api/edge-pool?cat=${encodeURIComponent(categoryKey)}`,
             { signal },
@@ -247,6 +255,141 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         const token = authenticated ? await getAccessToken().catch(() => null) : null;
         if (signal?.aborted) return;
+
+        if (isUnifiedL1MoneyEnabled()) {
+          const topicKey = topNewsBoardTopicKey(categoryKey);
+          const boardInst = CATEGORY_INSTANCES.find(
+            (c) => c.categoryKey.toLowerCase() === categoryKey.toLowerCase(),
+          );
+          const [l1Res, legacyRes] = await Promise.all([
+            cpMoneyFetch(
+              `/api/pools/board/${encodeURIComponent(topicKey)}?label=${encodeURIComponent(boardTitle)}`,
+              { token, cache: "no-store", signal },
+            ).catch(() => null),
+            apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
+              token,
+              cache: "no-store",
+              signal,
+            }).catch(() => null),
+          ]);
+          if (signal?.aborted) return;
+          if (isGated && (legacyRes?.status === 401 || legacyRes?.status === 403)) {
+            setForbidden(true);
+            return;
+          }
+
+          const l1Json = l1Res?.ok
+            ? ((await l1Res.json()) as L1RawPoolDetailResponse)
+            : null;
+          const legacyJson = legacyRes?.ok
+            ? ((await legacyRes.json()) as PoolDetailResponse)
+            : null;
+
+          if (l1Json?.pool) {
+            const p = l1Json.pool;
+            const legP = legacyJson?.pool;
+            const solBal =
+              BigInt(p.solanaBalanceMicroUsdc || "0") +
+              BigInt(legP?.solanaBalanceMicroUsdc || "0");
+            const ethBal =
+              BigInt(p.ethBalanceMicroUsdc || "0") +
+              BigInt(legP?.ethBalanceMicroUsdc || "0");
+            const totalBal = solBal + ethBal;
+            const bps = p.dailyDistributionBps || 100;
+            const dailyPayout = (totalBal * BigInt(bps)) / 10_000n;
+            const l1Leaderboard: LeaderboardRow[] =
+              l1Json.leaderboard.length > 0
+                ? l1Json.leaderboard.map((r) => ({
+                    rank: r.rank,
+                    userId: r.userId,
+                    username: r.username || r.userId.slice(0, 8),
+                    og69Verified: Boolean(r.og69Verified),
+                    reputationUsdc: r.reputationUsdc ?? 0,
+                    score: r.score,
+                    postCount: r.postCount ?? 0,
+                    commentCount: r.commentCount,
+                    shareBps: r.shareBps,
+                    projectedDailyMicroUsdc: r.projectedDailyMicroUsdc,
+                  }))
+                : (legacyJson?.leaderboard ?? []);
+
+            const combinedDonations: DonationRow[] = l1Json.recentDonations.map((d) => ({
+              id: d.id,
+              chain: d.chain,
+              donorAddress: d.donorAddress,
+              donorUsername: d.donorUsername,
+              totalMicroUsdc: d.amountMicroUsdc,
+              poolMicroUsdc: d.amountMicroUsdc,
+              protocolFeeMicroUsdc: "0",
+              txHash: d.txHash,
+              createdAt: d.createdAt,
+            }));
+
+            const normalized: PoolDetailResponse = {
+              pool: {
+                id: p.id,
+                categoryKey,
+                label: p.label || boardTitle,
+                pathPrefix: boardInst?.pathPrefix ?? `/${categoryKey.toLowerCase()}`,
+                dailyDistributionBps: bps,
+                topN: p.topN || 30,
+                poolShareBps: p.poolShareBps ?? 9650,
+                protocolFeeBps: p.protocolFeeBps ?? 350,
+                solanaBalanceMicroUsdc: solBal.toString(),
+                ethBalanceMicroUsdc: ethBal.toString(),
+                totalBalanceMicroUsdc: totalBal.toString(),
+                dailyPayoutMicroUsdc: dailyPayout.toString(),
+                totalDonatedMicroUsdc: (
+                  BigInt(p.totalDonatedMicroUsdc || "0") +
+                  BigInt(legP?.totalDonatedMicroUsdc || "0")
+                ).toString(),
+                totalProtocolFeeMicroUsdc: legP?.totalProtocolFeeMicroUsdc ?? "0",
+                totalDistributedMicroUsdc: (
+                  BigInt(p.totalDistributedMicroUsdc || "0") +
+                  BigInt(legP?.totalDistributedMicroUsdc || "0")
+                ).toString(),
+                minActivationMicroUsdc: p.minActivationMicroUsdc ?? "1000000",
+                solanaSplitterProgramId: p.solanaSplitterProgramId ?? null,
+                solanaSplitterPda: p.solanaSplitterPda ?? null,
+                solanaVaultAta: p.solanaSplitterPda ? p.solanaDepositAta ?? null : null,
+                solanaSplitterVaultAta: p.solanaSplitterVaultAta ?? null,
+                solanaReserveAddress: p.solanaReserveAddress ?? p.solanaDepositOwner ?? null,
+                solanaRevenueAddress: p.solanaRevenueAddress ?? null,
+                solanaUsdcMint: p.solanaUsdcMint,
+                ethReserveAddress: p.ethReserveAddress ?? p.ethDepositAddress ?? null,
+                ethRevenueAddress: p.ethRevenueAddress ?? null,
+                ethereumUsdcContract: p.ethUsdcAddress,
+              },
+              epochDate: l1Json.epochDate ?? legacyJson?.epochDate ?? "",
+              leaderboard: l1Leaderboard,
+              recentDonations: combinedDonations,
+              recentDistributions: l1Json.recentDistributions ?? [],
+              me: l1Json.me
+                ? {
+                    userId: l1Json.me.userId,
+                    username: legacyJson?.me?.username ?? "",
+                    poolAccruedMicroUsdc: l1Json.me.poolAccruedMicroUsdc,
+                    poolCollectedMicroUsdc: l1Json.me.poolClaimedMicroUsdc,
+                    globalAccruedMicroUsdc: l1Json.me.globalAccruedMicroUsdc,
+                    myRank: l1Json.me.myRank,
+                  }
+                : legacyJson?.me ?? null,
+            };
+
+            if (!signal?.aborted) {
+              setForbidden(false);
+              setData(normalized);
+            }
+            return;
+          }
+
+          if (legacyJson && !signal?.aborted) {
+            setForbidden(false);
+            setData(legacyJson);
+          }
+          return;
+        }
+
         const res = await apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
           token,
           cache: "no-store",
@@ -306,11 +449,23 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
   const verifyDonation = async (chain: PayoutChain, txHash: string) => {
     const token = authenticated ? await getAccessToken().catch(() => null) : null;
-    const res = await apiFetch("/pools/donate", {
-      method: "POST",
-      token,
-      json: { categoryKey, chain, txHash: txHash.trim() },
-    });
+    const res = isUnifiedL1MoneyEnabled()
+      ? await cpMoneyFetch("/api/pools/donate", {
+          method: "POST",
+          token,
+          json: {
+            topicType: "board",
+            topicKey: topNewsBoardTopicKey(categoryKey),
+            label: boardTitle,
+            chain,
+            txHash: txHash.trim(),
+          },
+        })
+      : await apiFetch("/pools/donate", {
+          method: "POST",
+          token,
+          json: { categoryKey, chain, txHash: txHash.trim() },
+        });
     if (!res.ok) {
       throw new Error(await extractApiError(res, `Donation verification failed (${res.status})`));
     }
@@ -1122,6 +1277,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                       Profile → Comment Earnings
                     </Link>
                     .
+                    {data?.recentDistributions?.[0]?.tallyTxSignature ? (
+                      <>
+                        {" · "}
+                        <a
+                          href={`https://solscan.io/tx/${encodeURIComponent(data.recentDistributions[0].tallyTxSignature)}`}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          style={{ color: "#0d7a4f", fontWeight: 700, textDecoration: "underline" }}
+                          title="Latest Daily Tally Receipt anchored on Solana (Comment Protocol L1)"
+                        >
+                          ✓ Tally Receipt ({data.recentDistributions[0].epochDate}) ↗
+                        </a>
+                      </>
+                    ) : null}
                   </div>
                 </div>
               )}

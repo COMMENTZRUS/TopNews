@@ -4,6 +4,12 @@ import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, isAbortError } from "../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
+import {
+  cpMoneyFetch,
+  isUnifiedL1MoneyEnabled,
+  topNewsBoardTopicKey,
+  type L1RawPoolsListResponse,
+} from "../lib/commentProtocol/l1Money";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 
 interface PoolRow {
@@ -47,6 +53,104 @@ export default function PrizePoolsPage() {
     void (async () => {
       try {
         const token = authenticated ? await getAccessToken().catch(() => null) : null;
+        if (isUnifiedL1MoneyEnabled()) {
+          const [l1Res, legacyRes] = await Promise.all([
+            cpMoneyFetch("/api/pools?topicType=board&topicKeyPrefix=topnews:", {
+              token,
+              signal: controller.signal,
+            }).catch(() => null),
+            apiFetch("/pools", {
+              token,
+              signal: controller.signal,
+            }).catch(() => null),
+          ]);
+
+          const l1Json = l1Res?.ok ? ((await l1Res.json()) as L1RawPoolsListResponse) : null;
+          const legacyJson = legacyRes?.ok ? ((await legacyRes.json()) as PoolsListPayload) : null;
+
+          if (l1Json) {
+            const l1ByKey = new Map(l1Json.pools.map((p) => [p.topicKey.toLowerCase(), p]));
+            const legacyByKey = new Map(
+              (legacyJson?.pools ?? []).map((p) => [p.categoryKey.toLowerCase(), p]),
+            );
+
+            const allowGated = Boolean(
+              legacyJson?.pools?.some((p) => p.categoryKey === "a-rich-mans-news"),
+            );
+            const rows: PoolRow[] = CATEGORY_INSTANCES.filter(
+              (inst) => allowGated || inst.categoryKey !== "a-rich-mans-news",
+            ).map((inst) => {
+              const l1 = l1ByKey.get(topNewsBoardTopicKey(inst.categoryKey));
+              const leg = legacyByKey.get(inst.categoryKey.toLowerCase());
+              const l1Sol = BigInt(l1?.solanaBalanceMicroUsdc ?? "0");
+              const l1Eth = BigInt(l1?.ethBalanceMicroUsdc ?? "0");
+              const legSol = BigInt(leg?.solanaBalanceMicroUsdc ?? "0");
+              const legEth = BigInt(leg?.ethBalanceMicroUsdc ?? "0");
+              const solBal = l1Sol + legSol;
+              const ethBal = l1Eth + legEth;
+              const totalBal = solBal + ethBal;
+              const bps = l1?.dailyDistributionBps ?? leg?.dailyDistributionBps ?? 100;
+              const daily = (totalBal * BigInt(bps)) / 10_000n;
+              const totalDonated =
+                BigInt(l1?.totalDonatedMicroUsdc ?? "0") + BigInt(leg?.totalDonatedMicroUsdc ?? "0");
+              const totalDist =
+                BigInt(l1?.totalDistributedMicroUsdc ?? "0") +
+                BigInt(leg?.totalDistributedMicroUsdc ?? "0");
+
+              return {
+                id: l1?.id ?? leg?.id ?? `virtual:${inst.categoryKey}`,
+                categoryKey: inst.categoryKey,
+                label: inst.title,
+                pathPrefix: inst.pathPrefix,
+                accent: inst.accent,
+                hub: inst.hub,
+                dailyDistributionBps: bps,
+                topN: l1?.topN ?? leg?.topN ?? 30,
+                solanaBalanceMicroUsdc: solBal.toString(),
+                ethBalanceMicroUsdc: ethBal.toString(),
+                totalBalanceMicroUsdc: totalBal.toString(),
+                dailyPayoutMicroUsdc: daily.toString(),
+                totalDonatedMicroUsdc: totalDonated.toString(),
+                totalDistributedMicroUsdc: totalDist.toString(),
+                solanaSplitterPda: l1?.solanaSplitterPda ?? leg?.solanaSplitterPda ?? null,
+                solanaVaultAta: l1?.solanaVaultAta ?? leg?.solanaVaultAta ?? null,
+              };
+            });
+
+            rows.sort((a, b) => {
+              const diff = BigInt(b.totalBalanceMicroUsdc) - BigInt(a.totalBalanceMicroUsdc);
+              if (diff !== 0n) return diff > 0n ? 1 : -1;
+              return 0;
+            });
+
+            const totalBalance = rows.reduce((s, r) => s + BigInt(r.totalBalanceMicroUsdc), 0n);
+            const totalDaily = rows.reduce((s, r) => s + BigInt(r.dailyPayoutMicroUsdc), 0n);
+            const totalDistributed = rows.reduce(
+              (s, r) => s + BigInt(r.totalDistributedMicroUsdc),
+              0n,
+            );
+
+            if (!controller.signal.aborted) {
+              setData({
+                boardCount: rows.length,
+                totalBoardsInNetwork: CATEGORY_INSTANCES.length,
+                totalBalanceMicroUsdc: totalBalance.toString(),
+                totalDailyPayoutMicroUsdc: totalDaily.toString(),
+                totalDistributedMicroUsdc: totalDistributed.toString(),
+                poolShareBps: l1Json.summary?.poolShareBps ?? 9650,
+                protocolFeeBps: l1Json.summary?.protocolFeeBps ?? 350,
+                pools: rows,
+              });
+            }
+            return;
+          }
+
+          if (legacyJson && !controller.signal.aborted) {
+            setData(legacyJson);
+          }
+          return;
+        }
+
         const res = await apiFetch("/pools", {
           token,
           signal: controller.signal,

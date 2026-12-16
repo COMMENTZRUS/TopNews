@@ -2,6 +2,12 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError } from "../../lib/apiClient";
+import {
+  cpMoneyFetch,
+  isUnifiedL1MoneyEnabled,
+  microUsdcStringToNumber,
+  type L1RawWalletsMeResponse,
+} from "../../lib/commentProtocol/l1Money";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
 import { formatUsdc, shortAddress } from "../../lib/usdcFormat";
@@ -14,7 +20,7 @@ import {
   txExplorerHref,
 } from "../../lib/usdcTransfers";
 
-const MIN_WITHDRAW_USDC = 5;
+const MIN_WITHDRAW_USDC = isUnifiedL1MoneyEnabled() ? 1 : 5;
 
 type WalletBucket = "comment_earnings" | "reputation" | "tip_jar";
 type FundableWallet = "reputation" | "tip_jar";
@@ -155,6 +161,14 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const [collectMsg, setCollectMsg] = useState<string | null>(null);
   const [collectErr, setCollectErr] = useState<string | null>(null);
 
+  // Legacy TopNews-API balance (shown ONLY if > $0 so pre-unification funds remain 100% claimable)
+  const [legacyData, setLegacyData] = useState<WalletsMePayload | null>(null);
+  const [legacyBusy, setLegacyBusy] = useState(false);
+  const [legacyMsg, setLegacyMsg] = useState<string | null>(null);
+  const [legacyErr, setLegacyErr] = useState<string | null>(null);
+  const [legacyWithdrawAddr, setLegacyWithdrawAddr] = useState("");
+  const [legacyWithdrawChain, setLegacyWithdrawChain] = useState<UsdcChain>("solana");
+
   const loadWallets = useCallback(async () => {
     if (!authenticated) {
       setLoading(false);
@@ -168,6 +182,82 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         setLoading(false);
         return;
       }
+
+      if (isUnifiedL1MoneyEnabled()) {
+        const [l1Res, legacyRes] = await Promise.all([
+          cpMoneyFetch("/api/wallets/me", { token }).catch(() => null),
+          apiFetch("/wallets/me", { token }).catch(() => null),
+        ]);
+
+        const legacyPayload = legacyRes?.ok
+          ? ((await legacyRes.json().catch(() => null)) as WalletsMePayload | null)
+          : null;
+        setLegacyData(legacyPayload);
+
+        if (l1Res?.ok) {
+          const raw = (await l1Res.json()) as L1RawWalletsMeResponse;
+          const accruedMicro = raw.prizePools?.accruedMicroUsdc ?? "0";
+          const normalized: WalletsMePayload = {
+            username: raw.username || legacyPayload?.username || username || "",
+            karma: legacyPayload?.karma,
+            commentEarningsUsdc: microUsdcStringToNumber(raw.commentEarningsMicroUsdc),
+            reputationUsdc:
+              microUsdcStringToNumber(raw.reputationMicroUsdc) +
+              (legacyPayload?.reputationUsdc ?? 0),
+            tipJarUsdc: microUsdcStringToNumber(raw.tipJarMicroUsdc),
+            accruedPrizePoolMicroUsdc: accruedMicro,
+            accruedPrizePoolUsdc: microUsdcStringToNumber(accruedMicro),
+            accruedPrizePoolCount: raw.prizePools?.pools?.length ?? 0,
+            humanVerification: legacyPayload?.humanVerification,
+            tipDestination: raw.tipDestination || "comment_earnings",
+            config: {
+              solanaTreasury: raw.config.solanaTreasury,
+              ethereumTreasury: raw.config.ethereumTreasury,
+              revenueSolanaTreasury:
+                raw.config.revenueSolanaTreasury ?? raw.config.solanaTreasury,
+              revenueEthereumTreasury:
+                raw.config.revenueEthereumTreasury ?? raw.config.ethereumTreasury,
+              solanaUsdcMint: raw.config.solanaUsdcMint,
+              ethereumUsdcContract: raw.config.ethereumUsdcContract,
+              cardEnabled: false,
+              cardOnrampUrl: null,
+            },
+            ledger: raw.ledger.map((row) => ({
+              id: row.id,
+              wallet: row.wallet,
+              kind: row.kind,
+              amountUsdc: microUsdcStringToNumber(row.amountMicroUsdc),
+              chain: row.chain,
+              txHash: row.txHash,
+              note: row.note,
+              createdAt: row.createdAt,
+            })),
+            withdrawals: raw.withdrawals.map((w) => ({
+              id: w.id,
+              amountUsdc: microUsdcStringToNumber(w.amountMicroUsdc),
+              chain: w.chain,
+              destinationAddress: w.destinationAddress,
+              status: w.status,
+              payoutTxHash: w.payoutTxHash,
+              createdAt: w.createdAt,
+            })),
+          };
+          setData(normalized);
+          return;
+        }
+
+        if (legacyPayload) {
+          setData(legacyPayload);
+          return;
+        }
+        setLoadError(
+          l1Res
+            ? await extractApiError(l1Res, `Unable to load USDC wallets (${l1Res.status})`)
+            : "Unable to load USDC wallets.",
+        );
+        return;
+      }
+
       const res = await apiFetch("/wallets/me", { token });
       if (!res.ok) {
         setLoadError(await extractApiError(res, `Unable to load USDC wallets (${res.status})`));
@@ -180,7 +270,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     } finally {
       setLoading(false);
     }
-  }, [authenticated, getAccessToken]);
+  }, [authenticated, getAccessToken, username]);
 
   useEffect(() => {
     void loadWallets();
@@ -241,11 +331,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         login();
         return;
       }
-      const res = await apiFetch("/wallets/me/tip-destination", {
-        method: "PUT",
-        token,
-        json: { tipDestination: next },
-      });
+      const res = isUnifiedL1MoneyEnabled()
+        ? await cpMoneyFetch("/api/wallets/me/tip-destination", {
+            method: "PUT",
+            token,
+            json: { tipDestination: next },
+          })
+        : await apiFetch("/wallets/me/tip-destination", {
+            method: "PUT",
+            token,
+            json: { tipDestination: next },
+          });
       if (!res.ok) {
         setDestError(await extractApiError(res, `Could not save tip destination (${res.status})`));
         return;
@@ -270,17 +366,30 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       login();
       return;
     }
-    const res = await apiFetch("/wallets/me/fund/crypto", {
-      method: "POST",
-      token,
-      json: { wallet, chain, txHash: txHash.trim() },
-    });
+    const res = isUnifiedL1MoneyEnabled()
+      ? await cpMoneyFetch("/api/wallets/me/fund/crypto", {
+          method: "POST",
+          token,
+          json: { wallet, chain, txHash: txHash.trim() },
+        })
+      : await apiFetch("/wallets/me/fund/crypto", {
+          method: "POST",
+          token,
+          json: { wallet, chain, txHash: txHash.trim() },
+        });
     if (!res.ok) {
       throw new Error(await extractApiError(res, `Verification failed (${res.status})`));
     }
-    const payload = (await res.json().catch(() => null)) as { creditedUsdc?: number } | null;
+    const payload = (await res.json().catch(() => null)) as {
+      creditedUsdc?: number;
+      creditedMicroUsdc?: string;
+    } | null;
+    const creditedDollars =
+      typeof payload?.creditedUsdc === "number"
+        ? payload.creditedUsdc
+        : microUsdcStringToNumber(payload?.creditedMicroUsdc);
     setFundStatus(
-      `Verified & credited ${formatUsdc(payload?.creditedUsdc ?? 0)} USDC to your ${
+      `Verified & credited ${formatUsdc(creditedDollars)} USDC to your ${
         wallet === "reputation" ? "Reputation Wallet" : "Tip Jar"
       }.`,
     );
@@ -460,15 +569,25 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         login();
         return;
       }
-      const res = await apiFetch("/wallets/me/withdraw", {
-        method: "POST",
-        token,
-        json: {
-          amountUsdc: amount,
-          chain: withdrawChain,
-          destinationAddress: withdrawAddress.trim(),
-        },
-      });
+      const res = isUnifiedL1MoneyEnabled()
+        ? await cpMoneyFetch("/api/wallets/me/withdraw", {
+            method: "POST",
+            token,
+            json: {
+              amountUsdc: amount,
+              chain: withdrawChain,
+              destinationAddress: withdrawAddress.trim(),
+            },
+          })
+        : await apiFetch("/wallets/me/withdraw", {
+            method: "POST",
+            token,
+            json: {
+              amountUsdc: amount,
+              chain: withdrawChain,
+              destinationAddress: withdrawAddress.trim(),
+            },
+          });
       if (!res.ok) {
         throw new Error(await extractApiError(res, `Withdrawal request failed (${res.status})`));
       }
@@ -540,19 +659,22 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       }
 
       // If on-chain Solana Multi-Splitter vaults have accrued payouts for this user,
-      // prefer trustless self-claim directly from their category splitter_vault PDAs.
+      // prefer trustless self-claim directly from their pool splitter_vault PDAs.
+      const useL1 = isUnifiedL1MoneyEnabled();
+      const poolFetcher = useL1 ? cpMoneyFetch : apiFetch;
+      const splitterPath = useL1 ? "/api/pools/claim/splitter" : "/pools/claim/splitter";
       const solWallet = selectSolanaWallet(wallets);
       const solAddr = solWallet?.address || solWallet?.walletAddress || "";
       if (solAddr && typeof window !== "undefined") {
-        const prepRes = await apiFetch(
-          `/pools/claim/splitter?wallet=${encodeURIComponent(solAddr)}`,
+        const prepRes = await poolFetcher(
+          `${splitterPath}?wallet=${encodeURIComponent(solAddr)}`,
           { token },
         ).catch(() => null);
         if (prepRes?.ok) {
           const prep = (await prepRes.json().catch(() => null)) as {
             enabled?: boolean;
             serializedTxBase64?: string | null;
-            claimablePools?: Array<{ categoryKey: string; splitterPda: string }>;
+            claimablePools?: Array<{ categoryKey?: string; topicKey?: string; splitterPda: string }>;
           } | null;
           if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
             const { Connection, Transaction } = await import("@solana/web3.js");
@@ -580,7 +702,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               );
             }
             await confirmSolanaSignatureHttp(connection, sig, "confirmed");
-            const confRes = await apiFetch("/pools/claim/splitter", {
+            const confRes = await poolFetcher(splitterPath, {
               method: "POST",
               token,
               json: {
@@ -612,23 +734,152 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         }
       }
 
+      const res = useL1
+        ? await cpMoneyFetch("/api/pools/claim", {
+            method: "POST",
+            token,
+            json: { mode: "wallet" },
+          })
+        : await apiFetch("/pools/collect", {
+            method: "POST",
+            token,
+            json: {},
+          });
+      if (!res.ok) {
+        throw new Error(
+          await extractApiError(res, `Could not collect prize pool rewards (${res.status})`),
+        );
+      }
+      const json = (await res.json().catch(() => null)) as {
+        collectedUsdc?: number;
+        collectedMicroUsdc?: string;
+      } | null;
+      const collectedDollars =
+        typeof json?.collectedUsdc === "number"
+          ? json.collectedUsdc
+          : microUsdcStringToNumber(json?.collectedMicroUsdc);
+      setCollectMsg(`Collected ${formatUsdc(collectedDollars)} USDC into Comment Earnings!`);
+      await loadWallets();
+    } catch (err) {
+      setCollectErr(err instanceof Error ? err.message : "Collection failed.");
+    } finally {
+      setCollectBusy(false);
+    }
+  };
+
+  const legacyEarningsUsdc = legacyData?.commentEarningsUsdc ?? 0;
+  const legacyAccruedMicro = BigInt(legacyData?.accruedPrizePoolMicroUsdc || "0");
+  const legacyAccruedUsdc = Number(legacyAccruedMicro) / 1_000_000;
+  const hasLegacyFunds =
+    isUnifiedL1MoneyEnabled() && (legacyEarningsUsdc > 0 || legacyAccruedMicro >= 10_000n);
+
+  const handleCollectLegacyRewards = async () => {
+    if (legacyBusy) return;
+    setLegacyBusy(true);
+    setLegacyMsg(null);
+    setLegacyErr(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      // First check legacy TopNews Solana splitter (BMMHr7...) if user has a Solana wallet
+      const solWallet = selectSolanaWallet(wallets);
+      const solAddr = solWallet?.address || solWallet?.walletAddress || "";
+      if (solAddr && typeof window !== "undefined") {
+        const prepRes = await apiFetch(
+          `/pools/claim/splitter?wallet=${encodeURIComponent(solAddr)}`,
+          { token },
+        ).catch(() => null);
+        if (prepRes?.ok) {
+          const prep = (await prepRes.json().catch(() => null)) as {
+            enabled?: boolean;
+            serializedTxBase64?: string | null;
+            claimablePools?: Array<{ splitterPda: string }>;
+          } | null;
+          if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
+            const { Connection, Transaction } = await import("@solana/web3.js");
+            const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
+            const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
+            const tx = Transaction.from(raw);
+            const signTx = solanaSignTransactionFromWallet(solWallet);
+            if (!signTx) {
+              throw new Error("Connect your Solana wallet to claim legacy splitter rewards.");
+            }
+            const signed = await signTx(tx);
+            const sig = await connection.sendRawTransaction(signed.serialize());
+            await confirmSolanaSignatureHttp(connection, sig, "confirmed");
+            const confRes = await apiFetch("/pools/claim/splitter", {
+              method: "POST",
+              token,
+              json: {
+                txSignature: sig,
+                walletAddress: solAddr,
+                splitterPdas: prep.claimablePools.map((p) => p.splitterPda),
+              },
+            });
+            if (!confRes.ok) {
+              throw new Error(await extractApiError(confRes, "Legacy splitter confirm failed."));
+            }
+            setLegacyMsg("Withdrew legacy on-chain splitter rewards to your Solana wallet!");
+            await loadWallets();
+            return;
+          }
+        }
+      }
       const res = await apiFetch("/pools/collect", {
         method: "POST",
         token,
         json: {},
       });
       if (!res.ok) {
-        throw new Error(
-          await extractApiError(res, `Could not collect prize pool rewards (${res.status})`),
-        );
+        throw new Error(await extractApiError(res, `Could not collect legacy rewards (${res.status})`));
       }
       const json = (await res.json().catch(() => null)) as { collectedUsdc?: number } | null;
-      setCollectMsg(`Collected ${formatUsdc(json?.collectedUsdc ?? 0)} USDC into Comment Earnings!`);
+      setLegacyMsg(`Collected ${formatUsdc(json?.collectedUsdc ?? 0)} USDC into your legacy balance!`);
       await loadWallets();
     } catch (err) {
-      setCollectErr(err instanceof Error ? err.message : "Collection failed.");
+      setLegacyErr(err instanceof Error ? err.message : "Legacy collection failed.");
     } finally {
-      setCollectBusy(false);
+      setLegacyBusy(false);
+    }
+  };
+
+  const handleWithdrawLegacy = async () => {
+    if (legacyBusy || legacyEarningsUsdc <= 0) return;
+    setLegacyErr(null);
+    setLegacyMsg(null);
+    if (!legacyWithdrawAddr.trim()) {
+      setLegacyErr("Enter your destination USDC wallet address.");
+      return;
+    }
+    setLegacyBusy(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const res = await apiFetch("/wallets/me/withdraw", {
+        method: "POST",
+        token,
+        json: {
+          amountUsdc: legacyEarningsUsdc,
+          chain: legacyWithdrawChain,
+          destinationAddress: legacyWithdrawAddr.trim(),
+        },
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, `Legacy withdrawal failed (${res.status})`));
+      }
+      setLegacyMsg(`Requested withdrawal of ${formatUsdc(legacyEarningsUsdc)} USDC from legacy balance.`);
+      setLegacyWithdrawAddr("");
+      await loadWallets();
+    } catch (err) {
+      setLegacyErr(err instanceof Error ? err.message : "Legacy withdrawal failed.");
+    } finally {
+      setLegacyBusy(false);
     }
   };
 
@@ -687,8 +938,30 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           marginBottom: "10px",
         }}
       >
-        <div style={{ fontWeight: 700, fontSize: "13px", color: "#111" }}>
-          USDC Wallets &amp; Karma
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+          <div style={{ fontWeight: 700, fontSize: "13px", color: "#111" }}>
+            USDC Wallets &amp; Karma
+          </div>
+          {isUnifiedL1MoneyEnabled() && (
+            <a
+              href="https://www.commentprotocol.com/profile"
+              target="_blank"
+              rel="noreferrer noopener"
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                color: "#053eff",
+                backgroundColor: "#eef3ff",
+                border: "1px solid #c5d5ff",
+                borderRadius: "4px",
+                padding: "2px 7px",
+                textDecoration: "none",
+              }}
+              title="Shared USDC wallet across TopNews, Comment Protocol, and the browser extension"
+            >
+              🔗 Unified Comment Protocol L1 Wallet ↗
+            </a>
+          )}
         </div>
         {data.humanVerification && (
           data.humanVerification.verified ? (
@@ -741,6 +1014,97 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           )
         )}
       </div>
+
+      {/* Legacy pre-unification TopNews balance banner (ONLY rendered if user has > $0 remaining) */}
+      {hasLegacyFunds && (
+        <div
+          style={{
+            marginBottom: "10px",
+            padding: "9px 11px",
+            backgroundColor: "#fff8e6",
+            border: "1px solid #e6c677",
+            borderRadius: "5px",
+            fontSize: "11px",
+            color: "#4a3800",
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: "4px" }}>
+            Legacy TopNews Balance (Pre-L1 Unification)
+          </div>
+          <div style={{ marginBottom: "6px", lineHeight: 1.4 }}>
+            You still have{" "}
+            {legacyEarningsUsdc > 0 && <strong>{formatUsdc(legacyEarningsUsdc)} USDC</strong>}
+            {legacyEarningsUsdc > 0 && legacyAccruedMicro >= 10_000n && " + "}
+            {legacyAccruedMicro >= 10_000n && (
+              <strong>{formatUsdc(legacyAccruedUsdc)} USDC accrued rewards</strong>
+            )}{" "}
+            on TopNews&apos;s previous wallet ledger. Your funds are 100% safe and claimable below.
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+            {legacyAccruedMicro >= 10_000n && (
+              <button
+                type="button"
+                disabled={legacyBusy}
+                onClick={() => void handleCollectLegacyRewards()}
+                style={{
+                  fontSize: "10px",
+                  padding: "4px 8px",
+                  backgroundColor: "#0d7a4f",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "3px",
+                  fontWeight: 700,
+                  cursor: legacyBusy ? "wait" : "pointer",
+                }}
+              >
+                {legacyBusy ? "Collecting..." : "Collect Legacy Rewards"}
+              </button>
+            )}
+            {legacyEarningsUsdc > 0 && (
+              <>
+                <select
+                  value={legacyWithdrawChain}
+                  onChange={(e) => setLegacyWithdrawChain(e.target.value as UsdcChain)}
+                  style={{ fontSize: "10px", padding: "3px 5px" }}
+                >
+                  <option value="solana">USDC (Solana)</option>
+                  <option value="ethereum">USDC (Ethereum)</option>
+                </select>
+                <input
+                  type="text"
+                  value={legacyWithdrawAddr}
+                  onChange={(e) => setLegacyWithdrawAddr(e.target.value)}
+                  placeholder="Destination wallet address..."
+                  style={{ fontSize: "10px", padding: "3px 6px", minWidth: "180px", flex: 1 }}
+                />
+                <button
+                  type="button"
+                  disabled={legacyBusy}
+                  onClick={() => void handleWithdrawLegacy()}
+                  style={{
+                    fontSize: "10px",
+                    padding: "4px 8px",
+                    backgroundColor: "#8a5a00",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "3px",
+                    fontWeight: 700,
+                    cursor: legacyBusy ? "wait" : "pointer",
+                  }}
+                >
+                  {legacyBusy ? "Processing..." : `Withdraw ${formatUsdc(legacyEarningsUsdc)}`}
+                </button>
+              </>
+            )}
+          </div>
+          {legacyMsg && (
+            <div style={{ marginTop: "5px", color: "#0d7a4f", fontWeight: 600 }}>{legacyMsg}</div>
+          )}
+          {legacyErr && (
+            <div style={{ marginTop: "5px", color: "#c00", fontWeight: 600 }}>{legacyErr}</div>
+          )}
+        </div>
+      )}
 
       {/* Top-level funding feedback (e.g. Stripe redirect confirmation when drawer is closed) */}
       {!fundingWallet && fundStatus && (

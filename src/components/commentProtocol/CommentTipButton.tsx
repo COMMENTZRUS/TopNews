@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError } from "../../lib/apiClient";
+import { cpMoneyFetch, isUnifiedL1MoneyEnabled } from "../../lib/commentProtocol/l1Money";
 
 type Props = {
   commentId: string;
@@ -45,7 +46,9 @@ export function CommentTipButton({ commentId, authorLabel }: Props) {
         login();
         return;
       }
-      const res = await apiFetch("/wallets/me/tip", {
+      const fetcher = isUnifiedL1MoneyEnabled() ? cpMoneyFetch : apiFetch;
+      const tipPath = isUnifiedL1MoneyEnabled() ? "/api/wallets/me/tip" : "/wallets/me/tip";
+      const res = await fetcher(tipPath, {
         method: "POST",
         token,
         json: {

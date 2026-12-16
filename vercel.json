@@ -122,6 +122,18 @@
       "destination": "https://www.commentprotocol.com/api/v1/:path*"
     },
     {
+      "source": "/api/comment-protocol/api/pools",
+      "destination": "https://www.commentprotocol.com/api/pools"
+    },
+    {
+      "source": "/api/comment-protocol/api/pools/:path*",
+      "destination": "https://www.commentprotocol.com/api/pools/:path*"
+    },
+    {
+      "source": "/api/comment-protocol/api/wallets/:path*",
+      "destination": "https://www.commentprotocol.com/api/wallets/:path*"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/:path*"
     },
