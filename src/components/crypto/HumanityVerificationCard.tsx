@@ -1,41 +1,66 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { usePrivy } from "../../assets/providers/authBridge";
 import {
+  emitHumanityStatusUpdate,
   fetchHumanityStatus,
   startHumanityHandScan,
   type HumanityVerificationStatus,
 } from "../../lib/humanity";
 import { isAbortError } from "../../lib/apiClient";
+import { HumanityMobileQrPanel } from "../commentProtocol/HumanityMobileQrPanel";
 
 export const HumanityVerificationCard: React.FC = () => {
   const { authenticated, getAccessToken } = usePrivy();
   const [status, setStatus] = useState<HumanityVerificationStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [showMobileQr, setShowMobileQr] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!authenticated) {
-      setStatus(null);
-      setLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    void (async () => {
+  const loadStatus = useCallback(
+    async (signal?: AbortSignal, silent = false) => {
+      if (!authenticated) {
+        setStatus(null);
+        setLoading(false);
+        return;
+      }
+      if (silent) setChecking(true);
+      else setLoading(true);
       try {
         const token = await getAccessToken();
-        if (!token || controller.signal.aborted) return;
-        const data = await fetchHumanityStatus(token, controller.signal);
-        if (!controller.signal.aborted) setStatus(data);
+        if (!token || signal?.aborted) return;
+        const data = await fetchHumanityStatus(token, signal);
+        if (!signal?.aborted && data) {
+          setStatus(data);
+          emitHumanityStatusUpdate(data);
+          if (data.verified) setShowMobileQr(false);
+        }
       } catch (err) {
         if (isAbortError(err)) return;
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+          setChecking(false);
+        }
       }
-    })();
+    },
+    [authenticated, getAccessToken],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadStatus(controller.signal, false);
     return () => controller.abort();
-  }, [authenticated, getAccessToken]);
+  }, [loadStatus]);
+
+  // Automatically refresh verification status when user returns to desktop tab after scanning on phone
+  useEffect(() => {
+    if (!authenticated || status?.verified) return;
+    const onFocus = () => void loadStatus(undefined, true);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [authenticated, status?.verified, loadStatus]);
 
   const handleStartVerification = async () => {
     if (starting) return;
@@ -156,41 +181,67 @@ export const HumanityVerificationCard: React.FC = () => {
               ✓ Hand Scan Verified
             </span>
           ) : (
-            <button
-              type="button"
-              disabled={starting || !status.humanityConfigured}
-              onClick={() => void handleStartVerification()}
-              title={
-                status.humanityConfigured
-                  ? "Verify your palm scan via Humanity Protocol"
-                  : "Humanity Protocol client credentials not configured on server yet"
-              }
-              style={{
-                backgroundColor: status.humanityConfigured ? "#0d7a4f" : "#99a6a6",
-                color: "#ffffff",
-                border: "none",
-                borderRadius: "4px",
-                padding: "6px 12px",
-                fontSize: "11px",
-                fontWeight: 700,
-                cursor: starting
-                  ? "wait"
+            <>
+              <button
+                type="button"
+                disabled={starting || !status.humanityConfigured}
+                onClick={() => void handleStartVerification()}
+                title={
+                  status.humanityConfigured
+                    ? "Verify your palm scan via Humanity Protocol"
+                    : "Humanity Protocol client credentials not configured on server yet"
+                }
+                style={{
+                  backgroundColor: status.humanityConfigured ? "#0d7a4f" : "#99a6a6",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "4px",
+                  padding: "6px 12px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  cursor: starting
+                    ? "wait"
+                    : status.humanityConfigured
+                      ? "pointer"
+                      : "not-allowed",
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {starting
+                  ? "Opening Humanity…"
                   : status.humanityConfigured
-                    ? "pointer"
-                    : "not-allowed",
-                fontFamily: "Verdana, Geneva, sans-serif",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {starting
-                ? "Opening Humanity…"
-                : status.humanityConfigured
-                  ? "🖐️ Verify Hand Scan"
-                  : "🖐️ Humanity Setup Pending"}
-            </button>
+                    ? "🖐️ Verify Hand Scan"
+                    : "🖐️ Humanity Setup Pending"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMobileQr((prev) => !prev)}
+                style={{
+                  backgroundColor: "#f0f4f4",
+                  color: "#222",
+                  border: "1px solid #cfd8d8",
+                  borderRadius: "4px",
+                  padding: "5px 10px",
+                  fontSize: "11px",
+                  cursor: "pointer",
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {showMobileQr ? "Hide QR" : "📱 Scan on Phone"}
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {!status.verified && showMobileQr ? (
+        <HumanityMobileQrPanel
+          checking={checking}
+          onCheckStatus={() => void loadStatus(undefined, true)}
+        />
+      ) : null}
 
       {error ? (
         <div style={{ marginTop: "8px", fontSize: "11px", color: "#c00" }}>{error}</div>

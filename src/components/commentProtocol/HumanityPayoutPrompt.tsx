@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePrivy } from "../../assets/providers/authBridge";
 import { isAbortError } from "../../lib/apiClient";
 import {
+  emitHumanityStatusUpdate,
   fetchHumanityStatus,
   HUMANITY_STATUS_UPDATED_EVENT,
   startHumanityHandScan,
   type HumanityVerificationStatus,
 } from "../../lib/humanity";
+import { HumanityMobileQrPanel } from "./HumanityMobileQrPanel";
 
 let cachedStatus: { userId: string; fetchedAt: number; status: HumanityVerificationStatus } | null =
   null;
@@ -28,7 +30,29 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     return null;
   });
   const [starting, setStarting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [showMobileQr, setShowMobileQr] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const refreshStatus = useCallback(async () => {
+    if (!authenticated || !userId) return;
+    setChecking(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const data = await fetchHumanityStatus(token);
+      if (data) {
+        cachedStatus = { userId, fetchedAt: Date.now(), status: data };
+        setStatus(data);
+        emitHumanityStatusUpdate(data);
+        if (data.verified) setShowMobileQr(false);
+      }
+    } catch {
+      /* ignore transient refresh failure */
+    } finally {
+      setChecking(false);
+    }
+  }, [authenticated, userId, getAccessToken]);
 
   useEffect(() => {
     if (!authenticated || !userId) {
@@ -133,30 +157,55 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
             <strong>🖐️ Humanity Verified</strong> badge.
           </div>
         </div>
-        <button
-          type="button"
-          disabled={starting || !status.humanityConfigured}
-          onClick={() => void handleVerify()}
-          style={{
-            padding: "5px 10px",
-            backgroundColor: status.humanityConfigured ? "#0d7a4f" : "#99a6a6",
-            color: "#ffffff",
-            border: "none",
-            borderRadius: "4px",
-            fontSize: "11px",
-            fontWeight: 700,
-            cursor: starting
-              ? "wait"
-              : status.humanityConfigured
-                ? "pointer"
-                : "not-allowed",
-            fontFamily: "Verdana, Geneva, sans-serif",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {starting ? "Opening Humanity…" : "🖐️ Verify Hand Scan"}
-        </button>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            disabled={starting || !status.humanityConfigured}
+            onClick={() => void handleVerify()}
+            style={{
+              padding: "5px 10px",
+              backgroundColor: status.humanityConfigured ? "#0d7a4f" : "#99a6a6",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "4px",
+              fontSize: "11px",
+              fontWeight: 700,
+              cursor: starting
+                ? "wait"
+                : status.humanityConfigured
+                  ? "pointer"
+                  : "not-allowed",
+              fontFamily: "Verdana, Geneva, sans-serif",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {starting ? "Opening Humanity…" : "🖐️ Verify Hand Scan"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMobileQr((prev) => !prev)}
+            style={{
+              padding: "4px 9px",
+              backgroundColor: "#ffffff",
+              color: "#4a3500",
+              border: "1px solid #d9b86c",
+              borderRadius: "4px",
+              fontSize: "10.5px",
+              cursor: "pointer",
+              fontFamily: "Verdana, Geneva, sans-serif",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {showMobileQr ? "Hide QR" : "📱 Scan on Phone"}
+          </button>
+        </div>
       </div>
+      {showMobileQr ? (
+        <HumanityMobileQrPanel
+          checking={checking}
+          onCheckStatus={() => void refreshStatus()}
+        />
+      ) : null}
       {error ? <div style={{ color: "#c00", marginTop: "4px" }}>{error}</div> : null}
     </div>
   );
