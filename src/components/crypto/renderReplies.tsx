@@ -10,6 +10,7 @@ import {
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { Og69Badge } from "../Og69Badge";
@@ -39,6 +40,7 @@ interface Reply {
   commitTxSignature?: string | null;
   authorWallet?: string;
   og69Verified?: boolean;
+  humanityVerified?: boolean;
   streakDays?: number;
   isLegacy?: boolean;
 }
@@ -63,6 +65,7 @@ function toReply(c: LegacyComment): Reply {
     commitTxSignature: c.commitTxSignature,
     authorWallet: c.authorWallet,
     og69Verified: c.og69Verified,
+    humanityVerified: c.humanityVerified,
     streakDays: c.streakDays,
     isLegacy: c.isLegacy,
   };
@@ -298,15 +301,18 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                   {!isCollapsed ? (
                     <>
                       {!reply.isLegacy ? (
-                        <CommentTrustBadge
-                          commitmentStatus={reply.commitmentStatus}
-                          verifiedOnChain={reply.verifiedOnChain}
-                          humanityTier={reply.humanityTier}
-                          onChainBatchId={reply.onChainBatchId}
-                          commitTxSignature={reply.commitTxSignature}
-                          authorWallet={reply.authorWallet}
-                          commentId={reply._id}
-                        />
+                        <>
+                          <CommentTrustBadge
+                            commitmentStatus={reply.commitmentStatus}
+                            verifiedOnChain={reply.verifiedOnChain}
+                            humanityTier={reply.humanityTier}
+                            onChainBatchId={reply.onChainBatchId}
+                            commitTxSignature={reply.commitTxSignature}
+                            authorWallet={reply.authorWallet}
+                            commentId={reply._id}
+                          />
+                          <HumanityVerifiedBadge verified={reply.humanityVerified} />
+                        </>
                       ) : null}{" "}
                       <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
                       {isWinner && bounty?.bountyAwardedTx ? (

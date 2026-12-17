@@ -155,6 +155,7 @@ type AuthorBadgeInfo = {
   username?: string;
   reputationUsdc: number;
   og69Verified: boolean;
+  humanityVerified?: boolean;
   streakDays?: number;
 };
 
@@ -198,6 +199,7 @@ function applyReputationAndSort(
     const resolvedAuthor = info?.username?.trim() || c.author;
     const rep = Number(info?.reputationUsdc ?? 0);
     const og69Verified = Boolean(info?.og69Verified);
+    const humanityVerified = Boolean(info?.humanityVerified);
     const streakDays = Number(info?.streakDays ?? 0);
     const nextReplies = Array.isArray(c.replyNodes)
       ? applyReputationAndSort(c.replyNodes, badgeMap, sortByReputation)
@@ -207,6 +209,7 @@ function applyReputationAndSort(
       author: resolvedAuthor,
       reputationUsdc: rep,
       og69Verified,
+      humanityVerified,
       streakDays,
       ...(nextReplies ? { replyNodes: nextReplies } : {}),
     };
@@ -308,7 +311,7 @@ export class HumanVerificationRequiredError extends Error {
   ) {
     super(message);
     this.name = "HumanVerificationRequiredError";
-    this.verifyUrl = opts?.verifyUrl || "/profile?verifyHuman=1#usdc-wallets";
+    this.verifyUrl = opts?.verifyUrl || "/profile?verifyHuman=1#humanity-verification";
     this.commentCount = opts?.commentCount;
     this.freeCommentLimit = opts?.freeCommentLimit;
   }
@@ -332,7 +335,7 @@ export async function postItemComment(input: {
   const resolvedCategory = categoryKeyForPathPrefix(prefix);
   const target = itemThreadTargetUrl(prefix, id);
 
-  // Enforce the 100-free-comment human verification gate ($1 USDC wallet deposit) before signing.
+  // Enforce the 30-free-comment Humanity Protocol hand scan verification gate before signing.
   if (input.accessToken) {
     const gateRes = await apiFetch("/users/me/comment-gate", {
       method: "POST",
@@ -349,7 +352,7 @@ export async function postItemComment(input: {
       if (gateErr?.code === "HUMAN_VERIFICATION_REQUIRED") {
         throw new HumanVerificationRequiredError(
           gateErr.message ||
-            "Human verification required after your first 100 comments. Add at least $1.00 USDC to your wallet on your Profile page to continue commenting.",
+            "Humanity Protocol hand scan verification is required after your first 30 comments. Verify your palm scan on your Profile page to unlock unlimited commenting.",
           {
             verifyUrl: gateErr.verifyUrl,
             commentCount: gateErr.commentCount,

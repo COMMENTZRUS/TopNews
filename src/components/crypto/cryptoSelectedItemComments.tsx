@@ -15,7 +15,7 @@ import {
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
-import { WorldIdVerifyLink } from "../commentProtocol/WorldIdVerifyLink";
+import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 import { timeSince } from "../../lib/safeUrl";
@@ -297,10 +297,7 @@ const SelectedItemComments: React.FC<{
                             hasActiveStake={comment.hasActiveStake}
                             commentKind={comment.commentKind}
                           />{" "}
-                          <WorldIdVerifyLink
-                            wallet={comment.authorWallet}
-                            humanityTier={comment.humanityTier}
-                          />{" "}
+                          <HumanityVerifiedBadge verified={comment.humanityVerified} />{" "}
                         </>
                       ) : null}
                       <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}

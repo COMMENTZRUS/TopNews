@@ -84,6 +84,8 @@ export type LegacyComment = {
   reputationUsdc?: number;
   /** True when the author has verified Original Sixty Nine NFT ownership. */
   og69Verified?: boolean;
+  /** True when the author completed Humanity Protocol hand scan verification. */
+  humanityVerified?: boolean;
   /** Consecutive-day TopNews posting/commenting streak. */
   streakDays?: number;
   authorWallet?: string;

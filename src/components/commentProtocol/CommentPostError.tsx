@@ -11,14 +11,14 @@ export function CommentPostError({
   return (
     <span style={{ marginLeft, color: "#c00", fontSize: "11px" }}>
       {error}
-      {/human verification required/i.test(error) ? (
+      {/human verification required|hand scan verification/i.test(error) ? (
         <>
           {" "}
           <Link
-            to="/profile?verifyHuman=1#usdc-wallets"
-            style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
+            to="/profile?verifyHuman=1#humanity-verification"
+            style={{ color: "#0d7a4f", fontWeight: 700, textDecoration: "underline" }}
           >
-            Add $1.00 USDC on Profile →
+            🖐️ Verify Hand Scan (Humanity Protocol) →
           </Link>
         </>
       ) : null}

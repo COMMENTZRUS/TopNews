@@ -6,6 +6,7 @@ import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPa
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
+import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
 import { UserBadgesPanel } from "./UserBadgesPanel";
 
@@ -18,6 +19,7 @@ interface User {
   points?: number;
   reputationUsdc?: number;
   og69Verified?: boolean;
+  humanityVerified?: boolean;
   dmMode?: string;
   dmMinReputationUsdc?: number;
   dmPriceUsdc?: number;
@@ -141,6 +143,7 @@ const IndexSelectedUser: React.FC = () => {
             <td>
               {user.username}
               <Og69Badge verified={user.og69Verified} />
+              <HumanityVerifiedBadge verified={user.humanityVerified} />
               <StreakBadge days={streakDays} />
               {isOwnProfile && (
                 <span style={{ marginLeft: "10px" }}>

@@ -1,0 +1,96 @@
+import { apiFetch, extractApiError } from "./apiClient";
+
+export interface HumanityVerificationStatus {
+  verified: boolean;
+  humanityVerified: boolean;
+  humanityVerifiedAt: string | null;
+  humanityConfigured: boolean;
+  commentCount: number;
+  freeCommentLimit: number;
+  remainingFreeComments: number;
+}
+
+export interface HumanityCallbackResult {
+  ok: boolean;
+  humanityVerified: boolean;
+  palmVerified: boolean;
+  isHuman: boolean;
+  verifiedAt: string;
+  expiresAt: string | null;
+  returnTo: string;
+}
+
+export async function fetchHumanityStatus(
+  token: string,
+  signal?: AbortSignal,
+): Promise<HumanityVerificationStatus | null> {
+  const res = await apiFetch("/users/me/humanity/status", {
+    method: "GET",
+    token,
+    cache: "no-store",
+    signal,
+  });
+  if (!res.ok) return null;
+  return (await res.json()) as HumanityVerificationStatus;
+}
+
+export async function startHumanityHandScan(
+  token: string,
+  returnTo?: string,
+): Promise<void> {
+  const safeReturnTo =
+    returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")
+      ? returnTo
+      : typeof window !== "undefined"
+        ? `${window.location.pathname}${window.location.search}`
+        : "/profile/badges";
+
+  const res = await apiFetch("/users/me/humanity/start", {
+    method: "POST",
+    token,
+    json: { returnTo: safeReturnTo },
+  });
+
+  if (!res.ok) {
+    const msg = await extractApiError(
+      res,
+      "Unable to start Humanity Protocol hand scan verification.",
+    );
+    throw new Error(msg);
+  }
+
+  const data = (await res.json()) as { authorizeUrl?: string };
+  const authorizeUrl = (data?.authorizeUrl || "").trim();
+  if (!authorizeUrl || !/^https:\/\//i.test(authorizeUrl)) {
+    throw new Error("Invalid Humanity Protocol authorization URL returned by server.");
+  }
+
+  window.location.assign(authorizeUrl);
+}
+
+export async function completeHumanityCallback(
+  token: string,
+  code: string,
+  state: string,
+): Promise<HumanityCallbackResult> {
+  const res = await apiFetch("/users/me/humanity/callback", {
+    method: "POST",
+    token,
+    json: { code, state },
+  });
+
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as {
+      code?: string;
+      message?: string;
+    } | null;
+    const err = new Error(
+      payload?.message ||
+        `Humanity Protocol verification failed (${res.status}).`,
+    ) as Error & { code?: string };
+    if (payload?.code) err.code = payload.code;
+    throw err;
+  }
+
+  return (await res.json()) as HumanityCallbackResult;
+}

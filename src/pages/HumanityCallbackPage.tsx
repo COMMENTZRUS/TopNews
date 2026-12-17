@@ -1,0 +1,253 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { usePrivy } from "../assets/providers/authBridge";
+import { HnPageShell, TopNewsBoardNavLinks } from "../components/layout/HnPageShell";
+import {
+  completeHumanityCallback,
+  startHumanityHandScan,
+  type HumanityCallbackResult,
+} from "../lib/humanity";
+
+export default function HumanityCallbackPage() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { ready, authenticated, login, getAccessToken } = usePrivy();
+
+  const code = (searchParams.get("code") || "").trim();
+  const state = (searchParams.get("state") || "").trim();
+  const oauthError = (searchParams.get("error") || "").trim();
+  const oauthErrorDesc = (searchParams.get("error_description") || "").trim();
+
+  const [status, setStatus] = useState<"loading" | "success" | "error" | "auth_required">(
+    "loading",
+  );
+  const [result, setResult] = useState<HumanityCallbackResult | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const submittedRef = useRef(false);
+
+  useEffect(() => {
+    if (oauthError) {
+      setStatus("error");
+      setErrorMessage(
+        oauthErrorDesc || `Humanity Protocol returned an error: ${oauthError}`,
+      );
+      return;
+    }
+
+    if (!code || !state) {
+      setStatus("error");
+      setErrorMessage(
+        "Missing Humanity Protocol authorization code or state. Please start hand scan verification again from your Profile.",
+      );
+      return;
+    }
+
+    if (!ready) return;
+
+    if (!authenticated) {
+      setStatus("auth_required");
+      return;
+    }
+
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    setStatus("loading");
+
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          submittedRef.current = false;
+          setStatus("auth_required");
+          return;
+        }
+        const data = await completeHumanityCallback(token, code, state);
+        setResult(data);
+        setStatus("success");
+        const dest =
+          data.returnTo && data.returnTo.startsWith("/") && !data.returnTo.startsWith("//")
+            ? data.returnTo
+            : "/profile/badges";
+        window.setTimeout(() => {
+          navigate(dest, { replace: true });
+        }, 1800);
+      } catch (err: unknown) {
+        setStatus("error");
+        const maybeCode =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code || "")
+            : "";
+        setErrorCode(maybeCode || null);
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Could not complete Humanity Protocol verification.",
+        );
+      }
+    })();
+  }, [ready, authenticated, code, state, oauthError, oauthErrorDesc, getAccessToken, navigate]);
+
+  const handleRetry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      await startHumanityHandScan(token, "/profile/badges");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Could not restart Humanity verification.",
+      );
+      setRetrying(false);
+    }
+  };
+
+  return (
+    <HnPageShell
+      accentColor="#0d7a4f"
+      footerMode="compact"
+      navLeft={<TopNewsBoardNavLinks />}
+      contentStyle={{
+        padding: "20px 16px",
+        fontFamily: "Verdana, Geneva, sans-serif",
+        fontSize: "12px",
+      }}
+    >
+      <div
+        style={{
+          maxWidth: "560px",
+          margin: "12px auto",
+          padding: "18px",
+          backgroundColor: "#ffffff",
+          border: "1px solid #d5dede",
+          borderRadius: "6px",
+        }}
+      >
+        <div style={{ fontSize: "15px", fontWeight: 700, marginBottom: "10px", color: "#111" }}>
+          🖐️ Humanity Protocol Hand Scan Verification
+        </div>
+
+        {status === "loading" && (
+          <div style={{ color: "#444", lineHeight: 1.5 }}>
+            Verifying your Humanity Protocol palm scan credential…
+          </div>
+        )}
+
+        {status === "auth_required" && (
+          <div>
+            <p style={{ color: "#444", lineHeight: 1.5, marginTop: 0 }}>
+              Sign in to your TopNews account to finish linking your Humanity Protocol hand scan verification.
+            </p>
+            <button
+              type="button"
+              onClick={login}
+              style={{
+                padding: "7px 14px",
+                backgroundColor: "#053eff",
+                color: "#fff",
+                border: "none",
+                borderRadius: "4px",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Connect Account
+            </button>
+          </div>
+        )}
+
+        {status === "success" && (
+          <div>
+            <div
+              style={{
+                padding: "10px 12px",
+                backgroundColor: "#e6f5ee",
+                border: "1px solid #a7dfc4",
+                borderRadius: "5px",
+                color: "#0d7a4f",
+                fontWeight: 700,
+                marginBottom: "10px",
+              }}
+            >
+              ✓ Hand scan verified! Unlimited commenting and your 🖐️ Humanity Verified badge are now unlocked.
+            </div>
+            <div style={{ fontSize: "11px", color: "#666" }}>
+              Redirecting you back…{" "}
+              <Link
+                to={result?.returnTo || "/profile/badges"}
+                style={{ color: "#053eff", textDecoration: "underline" }}
+              >
+                Continue now →
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {status === "error" && (
+          <div>
+            <div
+              style={{
+                padding: "10px 12px",
+                backgroundColor: "#fff1f1",
+                border: "1px solid #f5c2c2",
+                borderRadius: "5px",
+                color: "#9f1c1c",
+                lineHeight: 1.5,
+                marginBottom: "12px",
+              }}
+            >
+              {errorMessage || "Verification could not be completed."}
+            </div>
+
+            {errorCode === "HUMANITY_PALM_NOT_VERIFIED" && (
+              <p style={{ fontSize: "11px", color: "#444", lineHeight: 1.5, marginTop: 0 }}>
+                To complete your hand scan, open{" "}
+                <a
+                  href="https://app.humanity.org"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "#053eff", fontWeight: 700 }}
+                >
+                  Humanity Protocol (app.humanity.org)
+                </a>
+                , finish your palm scan enrollment, then click Retry below.
+              </p>
+            )}
+
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void handleRetry()}
+                style={{
+                  padding: "6px 12px",
+                  backgroundColor: "#053eff",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "4px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  cursor: retrying ? "wait" : "pointer",
+                }}
+              >
+                {retrying ? "Redirecting..." : "🖐️ Retry Hand Scan Verification"}
+              </button>
+              <Link
+                to="/profile/badges"
+                style={{ fontSize: "11px", color: "#555", textDecoration: "underline" }}
+              >
+                Back to Profile
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </HnPageShell>
+  );
+}

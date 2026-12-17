@@ -67,6 +67,7 @@ const TopAcrossHubsPage = lazy(() => import("./pages/TopAcrossHubsPage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const PrizePoolsPage = lazy(() => import("./pages/PrizePoolsPage"));
+const HumanityCallbackPage = lazy(() => import("./pages/HumanityCallbackPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 
@@ -138,6 +139,7 @@ function App() {
         <Route path="/profile" element={<CryptoProfile />} />
         <Route path="/profile/badges" element={<CryptoProfile />} />
         <Route path="/profile/messages" element={<CryptoProfile />} />
+        <Route path="/profile/humanity-callback" element={<HumanityCallbackPage />} />
         <Route path="/crypto-profile-jobs" element={<CryptoProfileJobs />} />
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/messages/:username" element={<MessagesPage />} />

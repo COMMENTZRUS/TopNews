@@ -9,9 +9,11 @@ import { isValidEmail } from "../../lib/validation";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
+import { HumanityVerificationCard } from "./HumanityVerificationCard";
 import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 import { EarningsHistoryPanel } from "./EarningsHistoryPanel";
 import { UserBadgesPanel, type UserBadgesPayload } from "./UserBadgesPanel";
+import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 
 interface User {
   id?: string;
@@ -22,6 +24,8 @@ interface User {
   createdAt: string;
   points?: number;
   og69Verified?: boolean;
+  humanityVerified?: boolean;
+  humanityVerifiedAt?: string;
   dmMode?: string;
   dmMinReputationUsdc?: number;
   dmPriceUsdc?: number;
@@ -480,6 +484,7 @@ const IndexCurrentUser: React.FC = () => {
           <div style={{ fontSize: "15px", fontWeight: 700, color: "#111" }}>
             {user.username}
             <Og69Badge verified={user.og69Verified} />
+            <HumanityVerifiedBadge verified={user.humanityVerified} />
             <StreakBadge days={streakDays} showSingleDay />
           </div>
           <div style={{ fontSize: "11px", color: "#666", marginTop: "4px" }}>
@@ -641,6 +646,9 @@ const IndexCurrentUser: React.FC = () => {
       {/* Subpage: Overview (/profile) */}
       {activeTab === "overview" && (
         <>
+          {/* 1b. Humanity Protocol Hand Scan Verification (required after 30 comments) */}
+          <HumanityVerificationCard />
+
           {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
           <ConnectedWalletsPanel
             og69Verified={user.og69Verified}

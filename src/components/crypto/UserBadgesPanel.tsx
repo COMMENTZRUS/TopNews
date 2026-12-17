@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, isAbortError } from "../../lib/apiClient";
+import { startHumanityHandScan } from "../../lib/humanity";
 import { collectLinkedWallets } from "../../lib/walletNormalize";
 
 export type BadgeCategory =
@@ -15,7 +16,7 @@ export type BadgeRarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 export type BadgeActionType =
   | "connect_x"
   | "connect_wallet"
-  | "verify_worldid"
+  | "verify_humanity"
   | "fund_usdc"
   | "verify_og69"
   | "edit_bio";
@@ -45,7 +46,9 @@ export interface UserBadgesPayload {
   twitterConnected: boolean;
   twitterUsername: string | null;
   walletConnected: boolean;
-  worldIdVerified: boolean;
+  humanityVerified: boolean;
+  humanityVerifiedAt?: string | null;
+  humanityConfigured?: boolean;
   streakDays: number;
   totalComments: number;
   karma: number;
@@ -105,10 +108,6 @@ const RARITY_STYLES: Record<
     label: "Legendary",
   },
 };
-
-const HUMANITY_VERIFY_URL = `${(
-  import.meta.env.VITE_COMMENT_PROTOCOL_URL?.trim() || "https://commentprotocol.com"
-).replace(/\/$/, "")}/humanity`;
 
 function formatProgressValue(val: number, unit: string): string {
   if (unit === "USDC") {
@@ -299,11 +298,24 @@ export const UserBadgesPanel: React.FC<Props> = ({
       linkWallet("ethereum-and-solana");
       return;
     }
-    if (action === "verify_worldid") {
-      window.open(HUMANITY_VERIFY_URL, "_blank", "noopener,noreferrer");
-      setActionNotice(
-        "Complete World ID or Self verification in the opened tab, then click Refresh Badges to unlock 🌐 Verified Human.",
-      );
+    if (action === "verify_humanity") {
+      void (async () => {
+        try {
+          const token = await getAccessToken();
+          if (!token) {
+            setActionNotice("Sign in again to start Humanity Protocol hand scan verification.");
+            return;
+          }
+          setActionNotice("Opening Humanity Protocol hand scan verification…");
+          await startHumanityHandScan(token, "/profile/badges");
+        } catch (err) {
+          setActionNotice(
+            err instanceof Error
+              ? err.message
+              : "Could not start Humanity Protocol verification.",
+          );
+        }
+      })();
       return;
     }
     if (action === "fund_usdc") {
@@ -341,8 +353,8 @@ export const UserBadgesPanel: React.FC<Props> = ({
         return "Connect X →";
       case "connect_wallet":
         return "Connect Wallet →";
-      case "verify_worldid":
-        return "Verify World ID / Self →";
+      case "verify_humanity":
+        return "Verify Hand Scan →";
       case "fund_usdc":
         return "Fund USDC Wallet →";
       case "verify_og69":
@@ -494,23 +506,26 @@ export const UserBadgesPanel: React.FC<Props> = ({
               🐦 Connect X
             </button>
           )}
-          {mode === "self" && !effectivePayload.worldIdVerified && (
+          {mode === "self" && !effectivePayload.humanityVerified && (
             <button
               type="button"
-              onClick={() => handleBadgeAction("verify_worldid")}
+              disabled={effectivePayload.humanityConfigured === false}
+              onClick={() => handleBadgeAction("verify_humanity")}
               style={{
                 padding: "4px 9px",
-                backgroundColor: "#053eff",
+                backgroundColor:
+                  effectivePayload.humanityConfigured === false ? "#99a6a6" : "#0d7a4f",
                 color: "#fff",
                 border: "none",
                 borderRadius: "4px",
                 fontSize: "11px",
                 fontWeight: 700,
-                cursor: "pointer",
+                cursor:
+                  effectivePayload.humanityConfigured === false ? "not-allowed" : "pointer",
                 fontFamily: "Verdana, Geneva, sans-serif",
               }}
             >
-              🌐 Verify Human (World ID / Self)
+              🖐️ Verify Hand Scan (Humanity)
             </button>
           )}
           {mode === "self" && (
@@ -633,7 +648,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
           }}
         >
           {mode === "self"
-            ? "No badges unlocked yet — connect X, connect a wallet, verify with World ID / Self, or post your first comment to earn your first badge!"
+            ? "No badges unlocked yet — connect X, connect a wallet, complete a Humanity Protocol hand scan, or post your first comment to earn your first badge!"
             : "No badges unlocked yet."}
         </div>
       )}
