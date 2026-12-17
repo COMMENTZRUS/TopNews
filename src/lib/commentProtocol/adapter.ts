@@ -8,6 +8,7 @@ import {
   flattenProtocolRoots,
   protocolNodeToLegacyComment,
   TOPNEWS_APP_ID,
+  type EarnedEmojiBadge,
   type LegacyComment,
 } from "./constants";
 import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget, sha256Hex } from "./target";
@@ -157,6 +158,7 @@ type AuthorBadgeInfo = {
   og69Verified: boolean;
   humanityVerified?: boolean;
   streakDays?: number;
+  badges?: EarnedEmojiBadge[];
 };
 
 async function fetchAuthorBadges(
@@ -201,6 +203,7 @@ function applyReputationAndSort(
     const og69Verified = Boolean(info?.og69Verified);
     const humanityVerified = Boolean(info?.humanityVerified);
     const streakDays = Number(info?.streakDays ?? 0);
+    const authorBadges = Array.isArray(info?.badges) ? info.badges : undefined;
     const nextReplies = Array.isArray(c.replyNodes)
       ? applyReputationAndSort(c.replyNodes, badgeMap, sortByReputation)
       : c.replyNodes;
@@ -211,6 +214,7 @@ function applyReputationAndSort(
       og69Verified,
       humanityVerified,
       streakDays,
+      ...(authorBadges && authorBadges.length > 0 ? { authorBadges } : {}),
       ...(nextReplies ? { replyNodes: nextReplies } : {}),
     };
   });

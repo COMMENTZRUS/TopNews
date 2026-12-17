@@ -5,6 +5,7 @@ import { usePopup } from "../../assets/providers/popupContext";
 import { useCommentVote } from "../../hooks/useCommentVote";
 import RenderReplies from "./renderReplies";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { AwardBountyButton, WinningAnswerBadge } from "../commentProtocol/BountyBadge";
@@ -253,6 +254,7 @@ const SelectedItemComments: React.FC<{
                     <span className="cnUser">anon</span>
                   )}
                   <Og69Badge verified={comment.og69Verified} />
+                  <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />
                   <StreakBadge days={comment.streakDays} />{" "}
                   <span
                     className="age"

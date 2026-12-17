@@ -60,6 +60,13 @@ export type ProtocolCommentNode = {
   replies: ProtocolCommentNode[];
 };
 
+export type EarnedEmojiBadge = {
+  id: string;
+  emoji: string;
+  name: string;
+  description?: string;
+};
+
 export type LegacyComment = {
   _id: string;
   author: string;
@@ -86,6 +93,8 @@ export type LegacyComment = {
   og69Verified?: boolean;
   /** True when the author completed Humanity Protocol hand scan verification. */
   humanityVerified?: boolean;
+  /** Earned commenter emoji badges shown after the author's name on comments. */
+  authorBadges?: EarnedEmojiBadge[];
   /** Consecutive-day TopNews posting/commenting streak. */
   streakDays?: number;
   authorWallet?: string;

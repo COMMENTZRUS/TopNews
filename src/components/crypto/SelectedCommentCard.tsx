@@ -7,6 +7,7 @@ import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
 
 export const SelectedCommentCard: React.FC<{
   comment: LegacyComment | null;
@@ -68,7 +69,8 @@ export const SelectedCommentCard: React.FC<{
             </Link>
           ) : (
             <span>anon</span>
-          )}{" "}
+          )}
+          <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />{" "}
           <span
             className="age"
             title={comment.createdAt}

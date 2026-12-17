@@ -8,6 +8,7 @@ import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadP
 import { fetchRecentComments, type LegacyComment } from "../../lib/commentProtocol/adapter";
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 
@@ -105,6 +106,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                     <span className="cnUser">anon</span>
                   )}
                   <Og69Badge verified={comment.og69Verified} />
+                  <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />
                   <StreakBadge days={comment.streakDays} />{" "}
                   <span
                     className="age"

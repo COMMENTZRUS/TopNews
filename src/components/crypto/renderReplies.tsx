@@ -10,7 +10,9 @@ import {
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
+import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
 import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
+import type { EarnedEmojiBadge } from "../../lib/commentProtocol/constants";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { Og69Badge } from "../Og69Badge";
@@ -41,6 +43,7 @@ interface Reply {
   authorWallet?: string;
   og69Verified?: boolean;
   humanityVerified?: boolean;
+  authorBadges?: EarnedEmojiBadge[];
   streakDays?: number;
   isLegacy?: boolean;
 }
@@ -66,6 +69,7 @@ function toReply(c: LegacyComment): Reply {
     authorWallet: c.authorWallet,
     og69Verified: c.og69Verified,
     humanityVerified: c.humanityVerified,
+    authorBadges: c.authorBadges,
     streakDays: c.streakDays,
     isLegacy: c.isLegacy,
   };
@@ -270,6 +274,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       <span>anon</span>
                     )}
                     <Og69Badge verified={reply.og69Verified} />
+                    <CommenterEmojiBadges badges={reply.authorBadges} username={reply.author} />
                     <StreakBadge days={reply.streakDays} />
                   </span>{" "}
                   <span
