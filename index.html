@@ -119,5 +119,26 @@
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "2aeb82654db2413fa62b2b1c5b33ba36"}'></script><!-- End Cloudflare Web Analytics -->
+    <!-- Fair Trade Data Protocol — Top News Network (100% USDC) -->
+    <script src="https://fairtradedata.org/sdk/ftdp-snippet.js"></script>
+    <script>
+      if (window.FTDP && typeof window.FTDP.init === "function") {
+        window.FTDP.init({
+          endpoint: "https://ftdp-node-production.up.railway.app",
+          deploymentId: "0xaaeacf84f85627f6c94760b41d5592e0917a866f3c293997c1459eb17365fbe4",
+          namespace: "topnews.network",
+          consentFlags: "11", // Anonymous browsing & privacy-safe ad cohorts (zero PII)
+          payoutRail: "solana-usdc",
+          contributorSolanaWallet: "dga7yi2pqYoMghGa21GrikdGiHNXZirx9gKSHfGRFmr",
+          autoCapture: {
+            pageViews: true,
+            clicks: true,
+            scrollDepth: true,
+            forms: true,
+            cookies: true
+          }
+        });
+      }
+    </script>
   </body>
 </html>
