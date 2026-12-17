@@ -1,5 +1,7 @@
 import { apiFetch, extractApiError } from "./apiClient";
 
+export const HUMANITY_STATUS_UPDATED_EVENT = "topnews:humanity-status";
+
 export interface HumanityVerificationStatus {
   verified: boolean;
   humanityVerified: boolean;
@@ -8,6 +10,19 @@ export interface HumanityVerificationStatus {
   commentCount: number;
   freeCommentLimit: number;
   remainingFreeComments: number;
+  eligibleForPrizePools?: boolean;
+  promptHumanityVerification?: boolean;
+}
+
+export function emitHumanityStatusUpdate(
+  status: HumanityVerificationStatus | null | undefined,
+): void {
+  if (!status || typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<HumanityVerificationStatus>(HUMANITY_STATUS_UPDATED_EVENT, {
+      detail: status,
+    }),
+  );
 }
 
 export interface HumanityCallbackResult {

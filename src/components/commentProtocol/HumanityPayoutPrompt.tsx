@@ -1,0 +1,163 @@
+import { useEffect, useState } from "react";
+import { usePrivy } from "../../assets/providers/authBridge";
+import { isAbortError } from "../../lib/apiClient";
+import {
+  fetchHumanityStatus,
+  HUMANITY_STATUS_UPDATED_EVENT,
+  startHumanityHandScan,
+  type HumanityVerificationStatus,
+} from "../../lib/humanity";
+
+let cachedStatus: { userId: string; fetchedAt: number; status: HumanityVerificationStatus } | null =
+  null;
+const CACHE_TTL_MS = 30_000;
+
+export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean }) {
+  const { authenticated, user, getAccessToken } = usePrivy();
+  const userId = user?.id || "";
+
+  const [status, setStatus] = useState<HumanityVerificationStatus | null>(() => {
+    if (
+      userId &&
+      cachedStatus &&
+      cachedStatus.userId === userId &&
+      Date.now() - cachedStatus.fetchedAt < CACHE_TTL_MS
+    ) {
+      return cachedStatus.status;
+    }
+    return null;
+  });
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!authenticated || !userId) {
+      setStatus(null);
+      return;
+    }
+
+    const onUpdate = (ev: Event) => {
+      const next = (ev as CustomEvent<HumanityVerificationStatus>).detail;
+      if (!next) return;
+      cachedStatus = { userId, fetchedAt: Date.now(), status: next };
+      setStatus(next);
+    };
+    window.addEventListener(HUMANITY_STATUS_UPDATED_EVENT, onUpdate);
+
+    if (
+      cachedStatus &&
+      cachedStatus.userId === userId &&
+      Date.now() - cachedStatus.fetchedAt < CACHE_TTL_MS
+    ) {
+      setStatus(cachedStatus.status);
+      return () => window.removeEventListener(HUMANITY_STATUS_UPDATED_EVENT, onUpdate);
+    }
+
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || controller.signal.aborted) return;
+        const data = await fetchHumanityStatus(token, controller.signal);
+        if (!controller.signal.aborted && data) {
+          cachedStatus = { userId, fetchedAt: Date.now(), status: data };
+          setStatus(data);
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      window.removeEventListener(HUMANITY_STATUS_UPDATED_EVENT, onUpdate);
+    };
+  }, [authenticated, userId, getAccessToken]);
+
+  if (!authenticated || !status) return null;
+
+  const limit = status.freeCommentLimit || 40;
+  const shouldPrompt =
+    !status.verified &&
+    (status.promptHumanityVerification || status.commentCount >= limit);
+
+  if (!shouldPrompt) return null;
+
+  const handleVerify = async () => {
+    if (starting) return;
+    setError(null);
+    setStarting(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error("Sign in again to verify with Humanity Protocol.");
+      await startHumanityHandScan(token);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to start Humanity Protocol hand scan.",
+      );
+      setStarting(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        marginTop: compact ? "6px" : "10px",
+        padding: compact ? "7px 9px" : "9px 11px",
+        maxWidth: "620px",
+        backgroundColor: "#fffaf0",
+        border: "1px solid #e6c677",
+        borderRadius: "5px",
+        fontFamily: "Verdana, Geneva, sans-serif",
+        fontSize: compact ? "10.5px" : "11px",
+        color: "#4a3500",
+        lineHeight: 1.45,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "8px",
+        }}
+      >
+        <div style={{ flex: "1 1 280px" }}>
+          <strong>🖐️ Proof of Humanity needed for Prize Pool payouts</strong>
+          <div>
+            You&apos;ve posted <strong>{status.commentCount} comments</strong> (past {limit}). You can keep commenting — add your{" "}
+            <strong>Humanity Protocol hand scan</strong> to stay eligible for daily USDC Prize Pool payouts and earn the{" "}
+            <strong>🖐️ Humanity Verified</strong> badge.
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={starting || !status.humanityConfigured}
+          onClick={() => void handleVerify()}
+          style={{
+            padding: "5px 10px",
+            backgroundColor: status.humanityConfigured ? "#0d7a4f" : "#99a6a6",
+            color: "#ffffff",
+            border: "none",
+            borderRadius: "4px",
+            fontSize: "11px",
+            fontWeight: 700,
+            cursor: starting
+              ? "wait"
+              : status.humanityConfigured
+                ? "pointer"
+                : "not-allowed",
+            fontFamily: "Verdana, Geneva, sans-serif",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {starting ? "Opening Humanity…" : "🖐️ Verify Hand Scan"}
+        </button>
+      </div>
+      {error ? <div style={{ color: "#c00", marginTop: "4px" }}>{error}</div> : null}
+    </div>
+  );
+}

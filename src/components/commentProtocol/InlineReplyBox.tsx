@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useProtocolCommentSubmit } from "../../hooks/useProtocolCommentSubmit";
 import { CommentPostError } from "./CommentPostError";
+import { HumanityPayoutPrompt } from "./HumanityPayoutPrompt";
 
 type Props = {
   parentId: string | null;
@@ -83,6 +84,7 @@ export function InlineReplyBox({
         </button>
         <CommentPostError error={postError} marginLeft={0} />
       </div>
+      <HumanityPayoutPrompt compact />
     </div>
   );
 }

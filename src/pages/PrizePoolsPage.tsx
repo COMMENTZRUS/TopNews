@@ -194,7 +194,8 @@ export default function PrizePoolsPage() {
         Every one of TopNews&apos;s {totalBoards} discussion boards has its own dual-chain USDC Prize Pool (Solana &amp; Ethereum).{" "}
         <strong>96.5%</strong> of every contribution funds the board&apos;s prize pool reserve and{" "}
         <strong>3.5%</strong> supports TopNews. Each pool distributes <strong>1% per day</strong> equally across the{" "}
-        <strong>Top 30 contributors</strong> of the day (headline posts, upvotes, comments &amp; replies — paid at 3:00 AM EST / Midnight PST).
+        <strong>Top 30 contributors</strong> of the day (headline posts, upvotes, comments &amp; replies — paid at 3:00 AM EST / Midnight PST).{" "}
+        After 40 comments, Proof of Humanity (Humanity Protocol hand scan) is required to stay eligible for Prize Pool payouts.
         <div style={{ marginTop: "6px", fontSize: "11px", color: "#666" }}>
           No purchase necessary on standard boards. Pool contributions are final, non-refundable, and{" "}
           <strong>not</strong> tax-deductible charitable donations (Unstoppable Code LLC is a for-profit Wyoming LLC).{" "}

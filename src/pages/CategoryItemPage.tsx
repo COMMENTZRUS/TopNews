@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
 import { CommentPostError } from "../components/commentProtocol/CommentPostError";
+import { HumanityPayoutPrompt } from "../components/commentProtocol/HumanityPayoutPrompt";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
 import { type LegacyComment } from "../lib/commentProtocol/adapter";
@@ -87,6 +88,7 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
                         {posting ? "Posting..." : "Add Comment"}
                       </button>
                       <CommentPostError error={postError} />
+                      <HumanityPayoutPrompt />
                     </td>
                   </tr>
                 </tbody>

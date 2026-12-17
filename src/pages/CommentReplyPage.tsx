@@ -4,6 +4,7 @@ import { usePrivy } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
 import SelectedCommentCard from "../components/crypto/SelectedCommentCard";
 import { CommentPostError } from "../components/commentProtocol/CommentPostError";
+import { HumanityPayoutPrompt } from "../components/commentProtocol/HumanityPayoutPrompt";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
 import { fetchSingleComment, type LegacyComment } from "../lib/commentProtocol/adapter";
@@ -140,6 +141,7 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
                         {posting ? "Posting..." : "Reply"}
                       </button>
                       <CommentPostError error={postError} />
+                      <HumanityPayoutPrompt />
                     </td>
                   </tr>
                 </tbody>

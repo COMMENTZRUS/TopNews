@@ -175,7 +175,7 @@ export default function HumanityCallbackPage() {
                 marginBottom: "10px",
               }}
             >
-              ✓ Hand scan verified! Unlimited commenting and your 🖐️ Humanity Verified badge are now unlocked.
+              ✓ Hand scan verified! Your Prize Pool payout eligibility and 🖐️ Humanity Verified badge are now unlocked.
             </div>
             <div style={{ fontSize: "11px", color: "#666" }}>
               Redirecting you back…{" "}

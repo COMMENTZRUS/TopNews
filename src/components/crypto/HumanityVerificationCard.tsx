@@ -91,8 +91,8 @@ export const HumanityVerificationCard: React.FC = () => {
           </div>
           {status.verified ? (
             <div style={{ fontSize: "11px", color: "#0d7a4f", marginTop: "3px" }}>
-              ✓ Palm scan verified — unlimited commenting &amp; the{" "}
-              <strong>🖐️ Humanity Verified</strong> badge are unlocked.
+              ✓ Palm scan verified — eligible for daily USDC Prize Pool payouts &amp; the{" "}
+              <strong>🖐️ Humanity Verified</strong> badge.
               {status.humanityVerifiedAt
                 ? ` (Verified ${new Date(status.humanityVerifiedAt).toLocaleDateString()})`
                 : ""}
@@ -102,8 +102,8 @@ export const HumanityVerificationCard: React.FC = () => {
               <div style={{ fontSize: "11px", color: atLimit ? "#9f1c1c" : "#555", marginTop: "3px", lineHeight: 1.45 }}>
                 {atLimit ? (
                   <>
-                    You&apos;ve reached your <strong>{limit} free comments</strong>. Complete a{" "}
-                    <strong>Humanity Protocol hand scan</strong> to keep commenting and unlock the{" "}
+                    You&apos;ve posted <strong>{status.commentCount} comments</strong> (past {limit}). Add{" "}
+                    <strong>Proof of Humanity (hand scan)</strong> to continue being eligible for daily USDC Prize Pool payouts and unlock the{" "}
                     <strong>🖐️ Humanity Verified</strong> badge.
                   </>
                 ) : (
@@ -111,8 +111,8 @@ export const HumanityVerificationCard: React.FC = () => {
                     <strong>
                       {status.commentCount}/{limit}
                     </strong>{" "}
-                    free comments used ({status.remainingFreeComments} left before hand scan is required). Verify early with{" "}
-                    <strong>Humanity Protocol</strong> to unlock unlimited commenting and the{" "}
+                    comments ({status.remainingFreeComments} left before Proof of Humanity is needed to stay eligible for Prize Pool payouts). Verify early with{" "}
+                    <strong>Humanity Protocol</strong> to lock in payout eligibility and earn the{" "}
                     <strong>🖐️ Humanity Verified</strong> badge.
                   </>
                 )}

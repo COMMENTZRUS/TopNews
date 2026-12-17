@@ -21,6 +21,10 @@ import {
 import { apiFetch } from "../apiClient";
 import { categoryKeyForPathPrefix } from "../categoryInstances";
 import { invalidateAllCachedFeeds } from "../feedPrefetch";
+import {
+  emitHumanityStatusUpdate,
+  type HumanityVerificationStatus,
+} from "../humanity";
 import type { ThreadFilter, ThreadSort } from "./thread-options";
 import type { Transaction } from "@solana/web3.js";
 
@@ -339,34 +343,6 @@ export async function postItemComment(input: {
   const resolvedCategory = categoryKeyForPathPrefix(prefix);
   const target = itemThreadTargetUrl(prefix, id);
 
-  // Enforce the 40-free-comment Humanity Protocol hand scan verification gate before signing.
-  if (input.accessToken) {
-    const gateRes = await apiFetch("/users/me/comment-gate", {
-      method: "POST",
-      token: input.accessToken,
-    }).catch(() => null);
-    if (gateRes && gateRes.status === 403) {
-      const gateErr = (await gateRes.json().catch(() => null)) as {
-        code?: string;
-        message?: string;
-        verifyUrl?: string;
-        commentCount?: number;
-        freeCommentLimit?: number;
-      } | null;
-      if (gateErr?.code === "HUMAN_VERIFICATION_REQUIRED") {
-        throw new HumanVerificationRequiredError(
-          gateErr.message ||
-            "Humanity Protocol hand scan verification is required after your first 40 comments. Verify your palm scan on your Profile page to unlock unlimited commenting.",
-          {
-            verifyUrl: gateErr.verifyUrl,
-            commentCount: gateErr.commentCount,
-            freeCommentLimit: gateErr.freeCommentLimit,
-          },
-        );
-      }
-    }
-  }
-
   const unsigned = await buildUnsignedComment({
     author: input.walletAddress,
     target,
@@ -387,7 +363,8 @@ export async function postItemComment(input: {
   invalidateAllCachedFeeds();
 
   if (input.accessToken) {
-    // Wait briefly so Railway clears its comment-count & feed caches before the user navigates back.
+    // Wait briefly so Railway clears its comment-count & feed caches and returns updated
+    // Humanity Protocol prize pool eligibility status (prompts user after 40 comments).
     await Promise.race([
       apiFetch("/users/me/comment-gate/record", {
         method: "POST",
@@ -397,9 +374,19 @@ export async function postItemComment(input: {
           category: resolvedCategory,
           pathPrefix: prefix,
         },
-      }).catch(() => {
-        /* counter update is best-effort */
-      }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json().catch(() => null)) as {
+            humanVerification?: HumanityVerificationStatus;
+          } | null;
+          if (data?.humanVerification) {
+            emitHumanityStatusUpdate(data.humanVerification);
+          }
+        })
+        .catch(() => {
+          /* counter update is best-effort */
+        }),
       new Promise<void>((resolve) => setTimeout(resolve, 1200)),
     ]);
 
