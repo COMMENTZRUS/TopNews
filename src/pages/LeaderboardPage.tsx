@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
+import { trackCategoryLinkClick } from "../lib/analytics";
 import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
 import {
   cpMoneyFetch,
@@ -489,6 +490,7 @@ export default function LeaderboardPage() {
                         <div style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "11px" }}>
                           <Link
                             to={selectedBoard.pathPrefix}
+                            onClick={() => trackCategoryLinkClick(selectedBoard.categoryKey, "leaderboard")}
                             style={{ color: "#053eff", textDecoration: "underline", fontWeight: 600 }}
                           >
                             Visit {selectedBoard.label} →
@@ -529,6 +531,7 @@ export default function LeaderboardPage() {
                           {boardWindow === "today" ? "today yet" : "yet"}.{" "}
                           <Link
                             to={selectedBoard.pathPrefix}
+                            onClick={() => trackCategoryLinkClick(selectedBoard.categoryKey, "leaderboard")}
                             style={{ color: "#053eff", textDecoration: "underline" }}
                           >
                             Be the first to post or comment →
@@ -638,6 +641,7 @@ export default function LeaderboardPage() {
                                   />
                                   <Link
                                     to={b.pathPrefix}
+                                    onClick={() => trackCategoryLinkClick(b.categoryKey, "leaderboard")}
                                     style={{ color: "#111", fontWeight: 700, textDecoration: "none" }}
                                   >
                                     {b.label}

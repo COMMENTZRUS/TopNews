@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, isAbortError } from "../lib/apiClient";
+import { trackCategoryLinkClick } from "../lib/analytics";
 import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
 import {
   cpMoneyFetch,
@@ -274,6 +275,7 @@ export default function PrizePoolsPage() {
                     <td>
                       <Link
                         to={p.pathPrefix}
+                        onClick={() => trackCategoryLinkClick(p.categoryKey, "prize_pools")}
                         style={{ fontWeight: 700, color: "#000", textDecoration: "none" }}
                       >
                         <span

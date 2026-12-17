@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { trackCategoryLinkClick, trackHubLinkClick } from "../lib/analytics";
 import { getHubMenuRows, type HubId } from "../lib/categoryInstances";
 import { prefetchCategoryRoute } from "../lib/feedPrefetch";
 
@@ -237,6 +238,7 @@ export function HubCategoryNavigation({
           className="tn-hub-flank tn-hub-flank--left"
           style={hubFlankLinkStyle(hub)}
           aria-label={CLASSIC_HOME_ARIA}
+          onClick={() => trackHubLinkClick("main", hub)}
         >
           <span aria-hidden>{"<"}</span>
           <ClassicEmoji fallback="🙂" alt="smile emoji" />
@@ -247,6 +249,7 @@ export function HubCategoryNavigation({
           className="tn-hub-flank tn-hub-flank--left"
           style={hubFlankLinkStyle(hub)}
           aria-label="Open Denizen hub"
+          onClick={() => trackHubLinkClick("denizen", hub)}
         >
           <span aria-hidden>{"<"}</span>
           <ClassicEmoji fallback="😇" alt="angel emoji" />
@@ -262,6 +265,7 @@ export function HubCategoryNavigation({
                 className="tn-hub-link"
                 style={{ color: item.accent }}
                 to={item.pathPrefix}
+                onClick={() => trackCategoryLinkClick(item, "hub_menu")}
                 onPointerEnter={() => prefetchCategoryRoute(item.pathPrefix)}
                 onFocus={() => prefetchCategoryRoute(item.pathPrefix)}
                 onTouchStart={() => prefetchCategoryRoute(item.pathPrefix)}
@@ -280,6 +284,7 @@ export function HubCategoryNavigation({
             to="/awesome-news"
             title="Awesome News"
             aria-label="Awesome News"
+            onClick={() => trackCategoryLinkClick("/awesome-news", "hub_emoji")}
             onPointerEnter={() => prefetchCategoryRoute("/awesome-news")}
             onFocus={() => prefetchCategoryRoute("/awesome-news")}
             onTouchStart={() => prefetchCategoryRoute("/awesome-news")}
@@ -291,6 +296,7 @@ export function HubCategoryNavigation({
             to="/a-rich-mans-news"
             title="A Rich Mans News"
             aria-label="A Rich Mans News"
+            onClick={() => trackCategoryLinkClick("/a-rich-mans-news", "hub_emoji")}
           >
             🤑
           </Link>
@@ -299,6 +305,7 @@ export function HubCategoryNavigation({
             to="/brutal-news"
             title="Brutal News"
             aria-label="Brutal News"
+            onClick={() => trackCategoryLinkClick("/brutal-news", "hub_emoji")}
             onPointerEnter={() => prefetchCategoryRoute("/brutal-news")}
             onFocus={() => prefetchCategoryRoute("/brutal-news")}
             onTouchStart={() => prefetchCategoryRoute("/brutal-news")}
@@ -314,6 +321,7 @@ export function HubCategoryNavigation({
           className="tn-hub-flank tn-hub-flank--right"
           style={hubFlankLinkStyle(hub)}
           aria-label={CLASSIC_HOME_ARIA}
+          onClick={() => trackHubLinkClick("main", hub)}
         >
           <span aria-hidden>🙂</span>
           <span aria-hidden>{">"}</span>
@@ -324,6 +332,7 @@ export function HubCategoryNavigation({
           className="tn-hub-flank tn-hub-flank--right"
           style={hubFlankLinkStyle(hub)}
           aria-label="Open Degen hub"
+          onClick={() => trackHubLinkClick("degen", hub)}
         >
           <ClassicEmoji src="/demon-emoji.png" fallback="😈" alt="devil emoji" />
           <span aria-hidden>{">"}</span>

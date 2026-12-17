@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import HeaderMain from "../../pages/header";
+import { trackCategoryLinkClick } from "../../lib/analytics";
 import {
   CATEGORY_INSTANCES,
   hubBarBackground,
@@ -23,7 +24,11 @@ export function CategoryNavLinks({
   return (
     <>
       <b className="hnname" style={{ color: "white" }}>
-        <Link style={{ color: "white", marginLeft: "3px" }} to={pathPrefix}>
+        <Link
+          style={{ color: "white", marginLeft: "3px" }}
+          to={pathPrefix}
+          onClick={() => trackCategoryLinkClick(pathPrefix, "category_header")}
+        >
           {title}
         </Link>{" "}
       </b>
@@ -66,7 +71,11 @@ export function TopNewsBoardNavLinks() {
       {MAIN_TEXT_BOARDS.map((board, idx) => (
         <span key={board.pathPrefix}>
           {idx > 0 ? " | " : ""}
-          <Link to={board.pathPrefix} style={{ color: "white" }}>
+          <Link
+            to={board.pathPrefix}
+            style={{ color: "white" }}
+            onClick={() => trackCategoryLinkClick(board, "top_nav")}
+          >
             {board.title}
           </Link>
         </span>

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { trackCategoryLinkClick } from "../../lib/analytics";
 import { pathPrefixForCategoryKey, titleForCategory } from "../../lib/categoryInstances";
 import {
   itemThreadHref,
@@ -101,7 +102,11 @@ export function CrossHubItemRow({
           item.author || "anon"
         )}{" "}
         {timeSince(item.createdAt)} |{" "}
-        <Link to={prefix} style={{ color: "#053eff" }}>
+        <Link
+          to={prefix}
+          style={{ color: "#053eff" }}
+          onClick={() => trackCategoryLinkClick(cat, "item_tag")}
+        >
           [{titleForCategory(cat)}]
         </Link>{" "}
         |{" "}

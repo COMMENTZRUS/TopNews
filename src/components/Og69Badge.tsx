@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
+import { trackCategoryLinkClick } from "../lib/analytics";
 
 export function Og69Badge({ verified }: { verified?: boolean }) {
   if (!verified) return null;
   return (
     <Link
       to="/a-rich-mans-news"
+      onClick={() => trackCategoryLinkClick("/a-rich-mans-news", "og69_badge")}
       title="Verified Original Sixty Nine NFT Holder"
       style={{
         color: "#ff6600",
