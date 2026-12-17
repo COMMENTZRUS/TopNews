@@ -100,7 +100,7 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
 
   if (!authenticated || !status) return null;
 
-  const limit = status.freeCommentLimit || 40;
+  const limit = status.freeCommentLimit || 100;
   const shouldPrompt =
     !status.verified &&
     (status.promptHumanityVerification || status.commentCount >= limit);

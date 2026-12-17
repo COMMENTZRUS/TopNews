@@ -646,7 +646,7 @@ const IndexCurrentUser: React.FC = () => {
       {/* Subpage: Overview (/profile) */}
       {activeTab === "overview" && (
         <>
-          {/* 1b. Humanity Protocol Hand Scan Verification (required after 40 comments) */}
+          {/* 1b. Humanity Protocol Hand Scan Verification (required after 100 comments for Prize Pool payouts) */}
           <HumanityVerificationCard />
 
           {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}

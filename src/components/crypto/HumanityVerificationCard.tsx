@@ -83,7 +83,7 @@ export const HumanityVerificationCard: React.FC = () => {
   if (!authenticated || (loading && !status)) return null;
   if (!status) return null;
 
-  const limit = status.freeCommentLimit || 40;
+  const limit = status.freeCommentLimit || 100;
   const usedPct = Math.min(100, Math.round((status.commentCount / limit) * 100));
   const atLimit = !status.verified && status.commentCount >= limit;
 
