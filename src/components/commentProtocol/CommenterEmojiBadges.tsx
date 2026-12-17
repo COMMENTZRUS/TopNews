@@ -20,7 +20,7 @@ export function CommenterEmojiBadges({ badges, username }: Props) {
         display: "inline-flex",
         alignItems: "center",
         flexWrap: "wrap",
-        gap: "2px",
+        gap: "1px",
         marginLeft: "4px",
         verticalAlign: "middle",
         lineHeight: 1,
@@ -32,7 +32,7 @@ export function CommenterEmojiBadges({ badges, username }: Props) {
           title={b.description ? `${b.name} — ${b.description}` : b.name}
           aria-label={b.name}
           style={{
-            fontSize: "12px",
+            fontSize: "9.5px",
             lineHeight: 1,
             display: "inline-block",
           }}
