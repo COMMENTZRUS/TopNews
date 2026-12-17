@@ -274,8 +274,8 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       <span>anon</span>
                     )}
                     <Og69Badge verified={reply.og69Verified} />
-                    <CommenterEmojiBadges badges={reply.authorBadges} username={reply.author} />
                     <StreakBadge days={reply.streakDays} />
+                    <CommenterEmojiBadges badges={reply.authorBadges} username={reply.author} />
                   </span>{" "}
                   <span
                     className="age"

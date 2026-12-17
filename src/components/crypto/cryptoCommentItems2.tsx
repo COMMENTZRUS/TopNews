@@ -106,8 +106,8 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                     <span className="cnUser">anon</span>
                   )}
                   <Og69Badge verified={comment.og69Verified} />
-                  <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />
-                  <StreakBadge days={comment.streakDays} />{" "}
+                  <StreakBadge days={comment.streakDays} />
+                  <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />{" "}
                   <span
                     className="age"
                     title={comment.createdAt}
