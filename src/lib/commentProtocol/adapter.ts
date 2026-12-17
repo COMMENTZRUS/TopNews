@@ -335,7 +335,7 @@ export async function postItemComment(input: {
   const resolvedCategory = categoryKeyForPathPrefix(prefix);
   const target = itemThreadTargetUrl(prefix, id);
 
-  // Enforce the 30-free-comment Humanity Protocol hand scan verification gate before signing.
+  // Enforce the 40-free-comment Humanity Protocol hand scan verification gate before signing.
   if (input.accessToken) {
     const gateRes = await apiFetch("/users/me/comment-gate", {
       method: "POST",
@@ -352,7 +352,7 @@ export async function postItemComment(input: {
       if (gateErr?.code === "HUMAN_VERIFICATION_REQUIRED") {
         throw new HumanVerificationRequiredError(
           gateErr.message ||
-            "Humanity Protocol hand scan verification is required after your first 30 comments. Verify your palm scan on your Profile page to unlock unlimited commenting.",
+            "Humanity Protocol hand scan verification is required after your first 40 comments. Verify your palm scan on your Profile page to unlock unlimited commenting.",
           {
             verifyUrl: gateErr.verifyUrl,
             commentCount: gateErr.commentCount,
