@@ -18,7 +18,7 @@ export function CommentPostError({
             to="/profile?verifyHuman=1#humanity-verification"
             style={{ color: "#0d7a4f", fontWeight: 700, textDecoration: "underline" }}
           >
-            🖐️ Verify Hand Scan (Humanity Protocol) →
+            🖐️ Verify Proof of Humanity (Humanity / Gitcoin) →
           </Link>
         </>
       ) : null}

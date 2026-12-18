@@ -7,11 +7,26 @@ export interface HumanityVerificationStatus {
   humanityVerified: boolean;
   humanityVerifiedAt: string | null;
   humanityConfigured: boolean;
+  gitcoinVerified?: boolean;
+  gitcoinVerifiedAt?: string | null;
+  gitcoinScore?: number | null;
+  gitcoinConfigured?: boolean;
   commentCount: number;
   freeCommentLimit: number;
   remainingFreeComments: number;
   eligibleForPrizePools?: boolean;
   promptHumanityVerification?: boolean;
+}
+
+export interface GitcoinVerifyResult {
+  ok: boolean;
+  gitcoinVerified: boolean;
+  score: number;
+  threshold: number;
+  address: string;
+  verifiedAt: string;
+  expiresAt: string | null;
+  humanVerification?: HumanityVerificationStatus;
 }
 
 export function emitHumanityStatusUpdate(
@@ -108,4 +123,39 @@ export async function completeHumanityCallback(
   }
 
   return (await res.json()) as HumanityCallbackResult;
+}
+
+export async function verifyGitcoinPassport(
+  token: string,
+): Promise<GitcoinVerifyResult> {
+  const res = await apiFetch("/users/me/gitcoin/verify", {
+    method: "POST",
+    token,
+  });
+
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as {
+      code?: string;
+      message?: string;
+      score?: number;
+      threshold?: number;
+      address?: string;
+    } | null;
+    const err = new Error(
+      payload?.message ||
+        `Gitcoin Passport verification failed (${res.status}).`,
+    ) as Error & {
+      code?: string;
+      score?: number;
+      threshold?: number;
+      address?: string;
+    };
+    if (payload?.code) err.code = payload.code;
+    if (typeof payload?.score === "number") err.score = payload.score;
+    if (typeof payload?.threshold === "number") err.threshold = payload.threshold;
+    if (payload?.address) err.address = payload.address;
+    throw err;
+  }
+
+  return (await res.json()) as GitcoinVerifyResult;
 }

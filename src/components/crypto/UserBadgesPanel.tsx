@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, isAbortError } from "../../lib/apiClient";
-import { startHumanityHandScan } from "../../lib/humanity";
+import {
+  emitHumanityStatusUpdate,
+  startHumanityHandScan,
+  verifyGitcoinPassport,
+} from "../../lib/humanity";
 import { collectLinkedWallets } from "../../lib/walletNormalize";
 
 export type BadgeCategory =
@@ -17,6 +21,7 @@ export type BadgeActionType =
   | "connect_x"
   | "connect_wallet"
   | "verify_humanity"
+  | "verify_gitcoin"
   | "fund_usdc"
   | "verify_og69"
   | "edit_bio";
@@ -49,6 +54,10 @@ export interface UserBadgesPayload {
   humanityVerified: boolean;
   humanityVerifiedAt?: string | null;
   humanityConfigured?: boolean;
+  gitcoinVerified?: boolean;
+  gitcoinVerifiedAt?: string | null;
+  gitcoinScore?: number | null;
+  gitcoinConfigured?: boolean;
   streakDays: number;
   totalComments: number;
   karma: number;
@@ -141,7 +150,9 @@ export const UserBadgesPanel: React.FC<Props> = ({
   const [filter, setFilter] = useState<FilterKey>(mode === "public" ? "earned" : "all");
   const [expandedPublic, setExpandedPublic] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [verifyingGitcoin, setVerifyingGitcoin] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionLink, setActionLink] = useState<{ href: string; label: string } | null>(null);
   const onBadgesLoadedRef = useRef(onBadgesLoaded);
   onBadgesLoadedRef.current = onBadgesLoaded;
 
@@ -284,6 +295,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
   const handleBadgeAction = (action?: BadgeActionType) => {
     if (!action || mode !== "self") return;
     setActionNotice(null);
+    setActionLink(null);
     if (action === "connect_x") {
       try {
         linkTwitter();
@@ -314,6 +326,49 @@ export const UserBadgesPanel: React.FC<Props> = ({
               ? err.message
               : "Could not start Humanity Protocol verification.",
           );
+        }
+      })();
+      return;
+    }
+    if (action === "verify_gitcoin") {
+      if (verifyingGitcoin) return;
+      void (async () => {
+        setVerifyingGitcoin(true);
+        try {
+          const token = await getAccessToken();
+          if (!token) {
+            setActionNotice("Sign in again to verify your Gitcoin Passport.");
+            return;
+          }
+          setActionNotice("Checking your Gitcoin Passport score…");
+          const res = await verifyGitcoinPassport(token);
+          if (res.humanVerification) {
+            emitHumanityStatusUpdate(res.humanVerification);
+          }
+          setActionNotice(
+            `✓ Gitcoin Passport verified (score ${res.score.toFixed(1)} / ${res.threshold})! Unlocked the 🪪 Gitcoin Passport badge & Prize Pool payout eligibility.`,
+          );
+          await loadBadges(undefined, true);
+        } catch (err: unknown) {
+          const maybeCode =
+            typeof err === "object" && err !== null && "code" in err
+              ? String((err as { code?: unknown }).code || "")
+              : "";
+          if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
+            linkWallet("ethereum-and-solana");
+          } else if (maybeCode === "GITCOIN_SCORE_TOO_LOW") {
+            setActionLink({
+              href: "https://app.passport.xyz",
+              label: "Open app.passport.xyz →",
+            });
+          }
+          setActionNotice(
+            err instanceof Error
+              ? err.message
+              : "Could not verify Gitcoin Passport right now.",
+          );
+        } finally {
+          setVerifyingGitcoin(false);
         }
       })();
       return;
@@ -355,6 +410,8 @@ export const UserBadgesPanel: React.FC<Props> = ({
         return "Connect Wallet →";
       case "verify_humanity":
         return "Verify Hand Scan →";
+      case "verify_gitcoin":
+        return verifyingGitcoin ? "Checking Passport…" : "Verify Gitcoin Passport →";
       case "fund_usdc":
         return "Fund USDC Wallet →";
       case "verify_og69":
@@ -528,6 +585,31 @@ export const UserBadgesPanel: React.FC<Props> = ({
               🖐️ Verify Hand Scan (Humanity)
             </button>
           )}
+          {mode === "self" && !effectivePayload.gitcoinVerified && (
+            <button
+              type="button"
+              disabled={verifyingGitcoin || effectivePayload.gitcoinConfigured === false}
+              onClick={() => handleBadgeAction("verify_gitcoin")}
+              style={{
+                padding: "4px 9px",
+                backgroundColor:
+                  effectivePayload.gitcoinConfigured === false ? "#99a6a6" : "#053eff",
+                color: "#fff",
+                border: "none",
+                borderRadius: "4px",
+                fontSize: "11px",
+                fontWeight: 700,
+                cursor: verifyingGitcoin
+                  ? "wait"
+                  : effectivePayload.gitcoinConfigured === false
+                    ? "not-allowed"
+                    : "pointer",
+                fontFamily: "Verdana, Geneva, sans-serif",
+              }}
+            >
+              {verifyingGitcoin ? "Checking Passport…" : "🪪 Verify Gitcoin Passport"}
+            </button>
+          )}
           {mode === "self" && (
             <button
               type="button"
@@ -666,6 +748,19 @@ export const UserBadgesPanel: React.FC<Props> = ({
           }}
         >
           {actionNotice}
+          {actionLink ? (
+            <>
+              {" "}
+              <a
+                href={actionLink.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
+              >
+                {actionLink.label}
+              </a>
+            </>
+          ) : null}
         </div>
       ) : null}
 

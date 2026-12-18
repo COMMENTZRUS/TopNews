@@ -216,7 +216,15 @@ export default function HumanityCallbackPage() {
                 >
                   Humanity Protocol (app.humanity.org)
                 </a>
-                , finish your palm scan enrollment, then click Retry below.
+                , finish your palm scan enrollment, then click Retry below.{" "}
+                <strong>Device not supported by the Humanity app?</strong> You can verify right in your browser with{" "}
+                <Link
+                  to="/profile#humanity-verification"
+                  style={{ color: "#0d7a4f", fontWeight: 700, textDecoration: "underline" }}
+                >
+                  🪪 Gitcoin Passport
+                </Link>{" "}
+                instead.
               </p>
             )}
 

@@ -6,6 +6,7 @@ import {
   fetchHumanityStatus,
   HUMANITY_STATUS_UPDATED_EVENT,
   startHumanityHandScan,
+  verifyGitcoinPassport,
   type HumanityVerificationStatus,
 } from "../../lib/humanity";
 import { HumanityMobileQrPanel } from "./HumanityMobileQrPanel";
@@ -15,7 +16,7 @@ let cachedStatus: { userId: string; fetchedAt: number; status: HumanityVerificat
 const CACHE_TTL_MS = 30_000;
 
 export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean }) {
-  const { authenticated, user, getAccessToken } = usePrivy();
+  const { authenticated, user, getAccessToken, linkWallet } = usePrivy();
   const userId = user?.id || "";
 
   const [status, setStatus] = useState<HumanityVerificationStatus | null>(() => {
@@ -30,9 +31,11 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     return null;
   });
   const [starting, setStarting] = useState(false);
+  const [verifyingGitcoin, setVerifyingGitcoin] = useState(false);
   const [checking, setChecking] = useState(false);
   const [showMobileQr, setShowMobileQr] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gitcoinErrorCode, setGitcoinErrorCode] = useState<string | null>(null);
 
   const refreshStatus = useCallback(async () => {
     if (!authenticated || !userId) return;
@@ -107,9 +110,12 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
 
   if (!shouldPrompt) return null;
 
+  const gitcoinConfigured = status.gitcoinConfigured !== false;
+
   const handleVerify = async () => {
     if (starting) return;
     setError(null);
+    setGitcoinErrorCode(null);
     setStarting(true);
     try {
       const token = await getAccessToken();
@@ -125,12 +131,47 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     }
   };
 
+  const handleVerifyGitcoin = async () => {
+    if (verifyingGitcoin) return;
+    setError(null);
+    setGitcoinErrorCode(null);
+    setVerifyingGitcoin(true);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error("Sign in again to verify your Gitcoin Passport.");
+      const res = await verifyGitcoinPassport(token);
+      if (res.humanVerification) {
+        cachedStatus = { userId, fetchedAt: Date.now(), status: res.humanVerification };
+        setStatus(res.humanVerification);
+        emitHumanityStatusUpdate(res.humanVerification);
+      } else {
+        await refreshStatus();
+      }
+    } catch (err: unknown) {
+      const maybeCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code || "")
+          : "";
+      setGitcoinErrorCode(maybeCode || null);
+      if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
+        linkWallet("ethereum-and-solana");
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to verify Gitcoin Passport right now.",
+      );
+    } finally {
+      setVerifyingGitcoin(false);
+    }
+  };
+
   return (
     <div
       style={{
         marginTop: compact ? "6px" : "10px",
         padding: compact ? "7px 9px" : "9px 11px",
-        maxWidth: "620px",
+        maxWidth: "660px",
         backgroundColor: "#fffaf0",
         border: "1px solid #e6c677",
         borderRadius: "5px",
@@ -152,9 +193,9 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
         <div style={{ flex: "1 1 280px" }}>
           <strong>🖐️ Proof of Humanity needed for Prize Pool payouts</strong>
           <div>
-            You&apos;ve posted <strong>{status.commentCount} comments</strong> (past {limit}). You can keep commenting — add your{" "}
-            <strong>Humanity Protocol hand scan</strong> to stay eligible for daily USDC Prize Pool payouts and earn the{" "}
-            <strong>🖐️ Humanity Verified</strong> badge.
+            You&apos;ve posted <strong>{status.commentCount} comments</strong> (past {limit}). You can keep commenting — verify with{" "}
+            <strong>🖐️ Humanity Protocol (hand scan)</strong> or{" "}
+            <strong>🪪 Gitcoin Passport (browser, score 20+)</strong> to stay eligible for daily USDC Prize Pool payouts.
           </div>
         </div>
         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
@@ -183,6 +224,29 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
           </button>
           <button
             type="button"
+            disabled={verifyingGitcoin || !gitcoinConfigured}
+            onClick={() => void handleVerifyGitcoin()}
+            style={{
+              padding: "5px 10px",
+              backgroundColor: gitcoinConfigured ? "#053eff" : "#99a6a6",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "4px",
+              fontSize: "11px",
+              fontWeight: 700,
+              cursor: verifyingGitcoin
+                ? "wait"
+                : gitcoinConfigured
+                  ? "pointer"
+                  : "not-allowed",
+              fontFamily: "Verdana, Geneva, sans-serif",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {verifyingGitcoin ? "Checking Passport…" : "🪪 Verify Gitcoin Passport"}
+          </button>
+          <button
+            type="button"
             onClick={() => setShowMobileQr((prev) => !prev)}
             style={{
               padding: "4px 9px",
@@ -206,7 +270,24 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
           onCheckStatus={() => void refreshStatus()}
         />
       ) : null}
-      {error ? <div style={{ color: "#c00", marginTop: "4px" }}>{error}</div> : null}
+      {error ? (
+        <div style={{ color: "#c00", marginTop: "4px" }}>
+          {error}
+          {gitcoinErrorCode === "GITCOIN_SCORE_TOO_LOW" ? (
+            <>
+              {" "}
+              <a
+                href="https://app.passport.xyz"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}
+              >
+                Open app.passport.xyz →
+              </a>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
