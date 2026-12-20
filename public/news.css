@@ -798,3 +798,12 @@ and (max-width : 750px) {
     right: 6px;
   }
 }
+
+.rich-mans-gate-modal {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.rich-mans-gate-modal::-webkit-scrollbar {
+  display: none;
+}

@@ -291,6 +291,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         }}
       >
         <div
+          className="rich-mans-gate-modal"
           style={{
             backgroundColor: "#ffffff",
             border: "2px solid #ff6600",
