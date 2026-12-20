@@ -113,7 +113,7 @@ const RICH_MANS_FAQ: RichMansFaqItem[] = [
 ];
 
 export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = usePrivy();
+  const { ready, authenticated, user, login, linkWallet, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
@@ -121,7 +121,6 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const [status, setStatus] = useState<AccessStatus>("signed-out");
   const [openSeaUrl, setOpenSeaUrl] = useState<string>(() => safeOpenSeaUrl(DEFAULT_OPENSEA_URL));
   const [reason, setReason] = useState<string | null>(null);
-  const [recheckNonce, setRecheckNonce] = useState(0);
   const [choseRich, setChoseRich] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
 
@@ -223,7 +222,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     const controller = new AbortController();
     void verifyAccess(controller.signal);
     return () => controller.abort();
-  }, [authenticated, ready, walletKey, recheckNonce, verifyAccess]);
+  }, [authenticated, ready, walletKey, verifyAccess]);
 
   if (status === "granted") {
     return <>{children}</>;
@@ -561,7 +560,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                       {reason === "server_privy_secret_required"
                         ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
                         : reason === "verification_failed"
-                          ? "Could not verify your wallet right now. Click Re-check wallet to try again."
+                          ? "Could not verify your wallet right now. Please try again shortly."
                           : reason === "no_matching_chain_wallet"
                             ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
                             : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
@@ -626,56 +625,11 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                         <OpenSeaLogoIcon />
                         <span>Get the Original 69 NFT on OpenSea ↗</span>
                       </a>
-                      <button
-                        type="button"
-                        onClick={() => setRecheckNonce((n) => n + 1)}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "#666",
-                          fontSize: "12px",
-                          fontFamily: "Verdana, Geneva, sans-serif",
-                          textDecoration: "underline",
-                          cursor: "pointer",
-                          padding: "4px",
-                        }}
-                      >
-                        Re-check wallet
-                      </button>
                     </div>
                   </>
                 )}
               </div>
             </>
-          )}
-
-          {authenticated && choseRich && (
-            <div
-              style={{
-                marginTop: "14px",
-                fontSize: "12px",
-                color: "#828282",
-                display: "flex",
-                justifyContent: "center",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => void logout()}
-                style={{
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  color: "#828282",
-                  fontSize: "12px",
-                  fontFamily: "Verdana, Geneva, sans-serif",
-                  textDecoration: "underline",
-                  cursor: "pointer",
-                }}
-              >
-                logout
-              </button>
-            </div>
           )}
         </div>
       </div>
