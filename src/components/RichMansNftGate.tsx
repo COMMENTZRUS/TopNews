@@ -62,6 +62,57 @@ interface RichMansAccessResponse {
   reason?: string;
 }
 
+interface RichMansFaqItem {
+  question: string;
+  answer: React.ReactNode;
+}
+
+const RICH_MANS_FAQ: RichMansFaqItem[] = [
+  {
+    question: "What are the advantages of holding the Rich Man’s News jpeg?",
+    answer:
+      "As one of the first 69 members of the A Rich Man’s News feed, your comments will always be weighted higher than anyone else's across the Top News ecosystem, which means you are first in line for all reward pools. While poors clamour to make the top 30 lists, you’ll get there comfortably every time with top tier karma.",
+  },
+  {
+    question:
+      "Is the “Original 69” jpeg better for me than a similarly priced golf course membership?",
+    answer: "Yes.",
+  },
+  {
+    question: "What happens to my $100k?",
+    answer: (
+      <>
+        <ul style={{ margin: "0 0 8px", paddingLeft: "18px", lineHeight: 1.55 }}>
+          <li>$30k goes to ecosystem prize pools</li>
+          <li>$30k goes to the Top News team</li>
+          <li>$30k goes to the protocol vault</li>
+          <li>$10k goes to your personal tip jar</li>
+        </ul>
+        <div>
+          $40,000 total goes to reward other commenters as a “trickle down effect”. You know, that
+          good ole special effect that keeps capitalism valid so the poors don’t revolt against us.
+        </div>
+      </>
+    ),
+  },
+  {
+    question: "Will I be able to recoup this investment?",
+    answer:
+      "Yes, there are multiple ways to monetize these fine jpegs, and the team here at Top News has a plan to make this purchase worthwhile for holders in the very near future.",
+  },
+  {
+    question:
+      "Is there any better way to flex how rich I am than spending one hundred thousand dollars on this original jpeg?",
+    answer:
+      "Only one, to gift some of these primo jpegs to your colleagues this holiday season.",
+  },
+  {
+    question: "Is this still going to matter to me a year from now?",
+    answer:
+      "If you enjoy super high quality news commentary and getting paid for the rarity of your comments, then yes.",
+  },
+];
+
 export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { ready, authenticated, user, login, logout, linkWallet, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
@@ -72,6 +123,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const [openSeaUrl, setOpenSeaUrl] = useState<string>(() => safeOpenSeaUrl(DEFAULT_OPENSEA_URL));
   const [reason, setReason] = useState<string | null>(null);
   const [recheckNonce, setRecheckNonce] = useState(0);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
 
   // Ensure mandatory username/email onboarding popup opens cleanly even while gated
   useEffect(() => {
@@ -245,42 +297,53 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             borderRadius: "14px",
             boxShadow: "0 12px 32px rgba(0, 0, 0, 0.22)",
             width: "100%",
-            maxWidth: "420px",
-            padding: "28px 24px 22px",
+            maxWidth: "500px",
+            maxHeight: "90vh",
+            overflowY: "auto",
+            padding: "24px 22px 20px",
             boxSizing: "border-box",
             fontFamily: "Verdana, Geneva, sans-serif",
             textAlign: "center",
             color: "#222",
           }}
         >
-          <div style={{ fontSize: "44px", lineHeight: 1, marginBottom: "10px" }}>🤑</div>
+          <div style={{ fontSize: "40px", lineHeight: 1, marginBottom: "8px" }}>🤑</div>
           <h2
             id="rich-mans-gate-title"
             style={{
               margin: "0 0 10px",
               fontSize: "18px",
               fontWeight: 700,
+              letterSpacing: "0.04em",
               color: "#111",
             }}
           >
-            Welcome to A Rich Man&apos;s News
+            A RICH MAN&apos;S NEWS
           </h2>
+
+          <p
+            style={{
+              margin: "0 0 16px",
+              fontSize: "12.5px",
+              lineHeight: 1.55,
+              color: "#444",
+            }}
+          >
+            Welcome to the world&apos;s most luxurious news feed. You&apos;ve always wanted a
+            Hacker News instance with a 6 figure buy in, and now it&apos;s here. Are you ready to
+            upgrade to a richer and more exclusive news feed than MSM would ever allow?
+          </p>
 
           {status === "signed-out" && (
             <>
-              <p
+              <div
                 style={{
-                  margin: "0 0 20px",
-                  fontSize: "13px",
-                  lineHeight: 1.55,
-                  color: "#555",
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "10px",
+                  marginBottom: "10px",
                 }}
               >
-                This ultra luxury news feed is token-gated to holders of the{" "}
-                <strong>Original Sixty Nine</strong> collection on Ethereum. Sign in and link your
-                wallet to gain access.
-              </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <button
                   type="button"
                   onClick={login}
@@ -289,15 +352,36 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     color: "#fff",
                     border: "none",
                     borderRadius: "6px",
-                    padding: "11px 16px",
-                    fontSize: "13px",
+                    padding: "11px 12px",
+                    fontSize: "12.5px",
                     fontWeight: 700,
                     fontFamily: "Verdana, Geneva, sans-serif",
                     cursor: "pointer",
                   }}
                 >
-                  Sign In to Verify NFT
+                  Yes, I&apos;m rich
                 </button>
+                <Link
+                  to="/"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: "#f1f3f3",
+                    color: "#333",
+                    border: "1px solid #d5d5d5",
+                    borderRadius: "6px",
+                    padding: "11px 12px",
+                    fontSize: "12.5px",
+                    fontWeight: 600,
+                    fontFamily: "Verdana, Geneva, sans-serif",
+                    textDecoration: "none",
+                  }}
+                >
+                  No, I&apos;m poor
+                </Link>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <a
                   href={openSeaUrl}
                   target="_blank"
@@ -312,13 +396,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     border: "1px solid #d5d5d5",
                     borderRadius: "6px",
                     padding: "10px 16px",
-                    fontSize: "13px",
+                    fontSize: "12.5px",
                     fontWeight: 600,
                     textDecoration: "none",
                   }}
                 >
                   <OpenSeaLogoIcon />
-                  <span>Get the NFT on OpenSea ↗</span>
+                  <span>Get the Original 69 NFT on OpenSea ↗</span>
                 </a>
               </div>
             </>
@@ -327,8 +411,8 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
           {status === "checking" && (
             <p
               style={{
-                margin: "12px 0 20px",
-                fontSize: "13px",
+                margin: "12px 0 18px",
+                fontSize: "12.5px",
                 lineHeight: 1.55,
                 color: "#555",
               }}
@@ -342,9 +426,9 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               <p
                 style={{
                   margin: "0 0 12px",
-                  fontSize: "13px",
-                  lineHeight: 1.55,
-                  color: "#555",
+                  fontSize: "12px",
+                  lineHeight: 1.5,
+                  color: "#666",
                 }}
               >
                 {reason === "server_privy_secret_required"
@@ -360,7 +444,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   style={{
                     fontSize: "11px",
                     color: "#777",
-                    marginBottom: "16px",
+                    marginBottom: "14px",
                     backgroundColor: "#f7f7f7",
                     borderRadius: "6px",
                     padding: "8px 10px",
@@ -375,7 +459,14 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                   )}
                 </div>
               )}
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "10px",
+                  marginBottom: "10px",
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => linkWallet("ethereum-only")}
@@ -384,15 +475,36 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     color: "#fff",
                     border: "none",
                     borderRadius: "6px",
-                    padding: "11px 16px",
-                    fontSize: "13px",
+                    padding: "11px 12px",
+                    fontSize: "12.5px",
                     fontWeight: 700,
                     fontFamily: "Verdana, Geneva, sans-serif",
                     cursor: "pointer",
                   }}
                 >
-                  Link Wallet
+                  Yes, I&apos;m rich (Link Wallet)
                 </button>
+                <Link
+                  to="/"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: "#f1f3f3",
+                    color: "#333",
+                    border: "1px solid #d5d5d5",
+                    borderRadius: "6px",
+                    padding: "11px 12px",
+                    fontSize: "12.5px",
+                    fontWeight: 600,
+                    fontFamily: "Verdana, Geneva, sans-serif",
+                    textDecoration: "none",
+                  }}
+                >
+                  No, I&apos;m poor
+                </Link>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <a
                   href={openSeaUrl}
                   target="_blank"
@@ -407,13 +519,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     border: "1px solid #d5d5d5",
                     borderRadius: "6px",
                     padding: "10px 16px",
-                    fontSize: "13px",
+                    fontSize: "12.5px",
                     fontWeight: 600,
                     textDecoration: "none",
                   }}
                 >
                   <OpenSeaLogoIcon />
-                  <span>Get the NFT on OpenSea ↗</span>
+                  <span>Get the Original 69 NFT on OpenSea ↗</span>
                 </a>
                 <button
                   type="button"
@@ -434,6 +546,93 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               </div>
             </>
           )}
+
+          {/* Collapsible FAQ Accordion */}
+          <div
+            style={{
+              marginTop: "18px",
+              paddingTop: "14px",
+              borderTop: "1px solid #ececec",
+              textAlign: "left",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                color: "#ff6600",
+                marginBottom: "8px",
+              }}
+            >
+              Frequently Asked Questions
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              {RICH_MANS_FAQ.map((item, idx) => {
+                const isOpen = openFaqIndex === idx;
+                return (
+                  <div
+                    key={item.question}
+                    style={{
+                      border: `1px solid ${isOpen ? "#ffb380" : "#e3e6e6"}`,
+                      borderRadius: "7px",
+                      backgroundColor: isOpen ? "#fffaf5" : "#fafafa",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqIndex((cur) => (cur === idx ? null : idx))}
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        alignItems: "flex-start",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "9px 11px",
+                        background: "none",
+                        border: "none",
+                        textAlign: "left",
+                        fontFamily: "Verdana, Geneva, sans-serif",
+                        fontSize: "11.5px",
+                        fontWeight: 700,
+                        lineHeight: 1.4,
+                        color: "#111",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span>{item.question}</span>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          color: "#ff6600",
+                          fontSize: "12px",
+                          lineHeight: 1.2,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {isOpen ? "▾" : "▸"}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div
+                        style={{
+                          padding: "0 11px 10px",
+                          fontSize: "11.5px",
+                          lineHeight: 1.55,
+                          color: "#444",
+                        }}
+                      >
+                        {item.answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
           <div
             style={{
