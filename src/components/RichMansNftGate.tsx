@@ -549,42 +549,6 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
 
                 {status === "denied" && (
                   <>
-                    <p
-                      style={{
-                        margin: "0 0 12px",
-                        fontSize: "12px",
-                        lineHeight: 1.5,
-                        color: "#666",
-                      }}
-                    >
-                      {reason === "server_privy_secret_required"
-                        ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
-                        : reason === "verification_failed"
-                          ? "Could not verify your wallet right now. Please try again shortly."
-                          : reason === "no_matching_chain_wallet"
-                            ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
-                            : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
-                    </p>
-                    {handleLabel && (
-                      <div
-                        style={{
-                          fontSize: "11px",
-                          color: "#777",
-                          marginBottom: "14px",
-                          backgroundColor: "#f7f7f7",
-                          borderRadius: "6px",
-                          padding: "8px 10px",
-                        }}
-                      >
-                        Signed in as <strong>{handleLabel}</strong>
-                        {walletAddresses.length > 0 && (
-                          <div style={{ marginTop: "3px" }}>
-                            Wallet{walletAddresses.length > 1 ? "s" : ""}:{" "}
-                            {walletAddresses.slice(0, 2).map((a) => shortAddress(a)).join(", ")}
-                          </div>
-                        )}
-                      </div>
-                    )}
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                       <button
                         type="button"
@@ -626,6 +590,41 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                         <span>Get the Original 69 NFT on OpenSea ↗</span>
                       </a>
                     </div>
+                    <p
+                      style={{
+                        margin: "14px 0 10px",
+                        fontSize: "12px",
+                        lineHeight: 1.5,
+                        color: "#666",
+                      }}
+                    >
+                      {reason === "server_privy_secret_required"
+                        ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
+                        : reason === "verification_failed"
+                          ? "Could not verify your wallet right now. Please try again shortly."
+                          : reason === "no_matching_chain_wallet"
+                            ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
+                            : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
+                    </p>
+                    {handleLabel && (
+                      <div
+                        style={{
+                          fontSize: "11px",
+                          color: "#777",
+                          backgroundColor: "#f7f7f7",
+                          borderRadius: "6px",
+                          padding: "8px 10px",
+                        }}
+                      >
+                        Signed in as <strong>{handleLabel}</strong>
+                        {walletAddresses.length > 0 && (
+                          <div style={{ marginTop: "3px" }}>
+                            Wallet{walletAddresses.length > 1 ? "s" : ""}:{" "}
+                            {walletAddresses.slice(0, 2).map((a) => shortAddress(a)).join(", ")}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
