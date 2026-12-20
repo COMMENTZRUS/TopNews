@@ -637,47 +637,34 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             </>
           )}
 
-          <div
-            style={{
-              marginTop: "18px",
-              paddingTop: "12px",
-              borderTop: "1px solid #eee",
-              fontSize: "12px",
-              color: "#828282",
-              display: "flex",
-              justifyContent: "center",
-              gap: "12px",
-            }}
-          >
-            <Link to="/" style={{ color: "#828282", textDecoration: "underline" }}>
-              ← Back to TopNews
-            </Link>
-            <span>|</span>
-            <Link to="/terms#og69" style={{ color: "#828282", textDecoration: "underline" }}>
-              OG69 &amp; Terms
-            </Link>
-            {authenticated && (
-              <>
-                <span>|</span>
-                <button
-                  type="button"
-                  onClick={() => void logout()}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: 0,
-                    color: "#828282",
-                    fontSize: "12px",
-                    fontFamily: "Verdana, Geneva, sans-serif",
-                    textDecoration: "underline",
-                    cursor: "pointer",
-                  }}
-                >
-                  logout
-                </button>
-              </>
-            )}
-          </div>
+          {authenticated && choseRich && (
+            <div
+              style={{
+                marginTop: "14px",
+                fontSize: "12px",
+                color: "#828282",
+                display: "flex",
+                justifyContent: "center",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => void logout()}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  color: "#828282",
+                  fontSize: "12px",
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                  textDecoration: "underline",
+                  cursor: "pointer",
+                }}
+              >
+                logout
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
