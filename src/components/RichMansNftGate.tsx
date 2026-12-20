@@ -315,11 +315,11 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               margin: "0 0 10px",
               fontSize: "18px",
               fontWeight: 700,
-              letterSpacing: "0.04em",
+              letterSpacing: choseRich ? "normal" : "0.04em",
               color: "#111",
             }}
           >
-            A RICH MAN&apos;S NEWS
+            {choseRich ? "Welcome to A Rich Man's News" : "A RICH MAN'S NEWS"}
           </h2>
 
           <p
@@ -330,9 +330,19 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               color: "#444",
             }}
           >
-            Welcome to the world&apos;s most luxurious news feed. You&apos;ve always wanted a
-            Hacker News instance with a 6 figure buy in, and now it&apos;s here. Are you ready to
-            upgrade to a richer and more exclusive news feed than MSM would ever allow?
+            {choseRich ? (
+              <>
+                This ultra luxury news feed is token-gated to holders of the{" "}
+                <strong>Original Sixty Nine</strong> collection on Ethereum. Sign in and link your
+                wallet to gain access.
+              </>
+            ) : (
+              <>
+                Welcome to the world&apos;s most luxurious news feed. You&apos;ve always wanted a
+                Hacker News instance with a 6 figure buy in, and now it&apos;s here. Are you ready
+                to upgrade to a richer and more exclusive news feed than MSM would ever allow?
+              </>
+            )}
           </p>
 
           {!choseRich && (
