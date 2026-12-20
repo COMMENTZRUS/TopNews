@@ -123,6 +123,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const [openSeaUrl, setOpenSeaUrl] = useState<string>(() => safeOpenSeaUrl(DEFAULT_OPENSEA_URL));
   const [reason, setReason] = useState<string | null>(null);
   const [recheckNonce, setRecheckNonce] = useState(0);
+  const [choseRich, setChoseRich] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
 
   // Ensure mandatory username/email onboarding popup opens cleanly even while gated
@@ -334,305 +335,307 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             upgrade to a richer and more exclusive news feed than MSM would ever allow?
           </p>
 
-          {status === "signed-out" && (
-            <>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "10px",
-                  marginBottom: "10px",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={login}
-                  style={{
-                    backgroundColor: "#ff6600",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: "6px",
-                    padding: "11px 12px",
-                    fontSize: "12.5px",
-                    fontWeight: 700,
-                    fontFamily: "Verdana, Geneva, sans-serif",
-                    cursor: "pointer",
-                  }}
-                >
-                  Yes, I&apos;m rich
-                </button>
-                <Link
-                  to="/"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: "#f1f3f3",
-                    color: "#333",
-                    border: "1px solid #d5d5d5",
-                    borderRadius: "6px",
-                    padding: "11px 12px",
-                    fontSize: "12.5px",
-                    fontWeight: 600,
-                    fontFamily: "Verdana, Geneva, sans-serif",
-                    textDecoration: "none",
-                  }}
-                >
-                  No, I&apos;m poor
-                </Link>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <a
-                  href={openSeaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "8px",
-                    backgroundColor: "#f5f8f8",
-                    color: "#111",
-                    border: "1px solid #d5d5d5",
-                    borderRadius: "6px",
-                    padding: "10px 16px",
-                    fontSize: "12.5px",
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
-                >
-                  <OpenSeaLogoIcon />
-                  <span>Get the Original 69 NFT on OpenSea ↗</span>
-                </a>
-              </div>
-            </>
-          )}
-
-          {status === "checking" && (
-            <p
+          {!choseRich && (
+            <div
               style={{
-                margin: "12px 0 18px",
-                fontSize: "12.5px",
-                lineHeight: 1.55,
-                color: "#555",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "10px",
               }}
             >
-              Checking your connected wallet for an Original Sixty Nine NFT...
-            </p>
-          )}
-
-          {status === "denied" && (
-            <>
-              <p
+              <button
+                type="button"
+                onClick={() => setChoseRich(true)}
                 style={{
-                  margin: "0 0 12px",
-                  fontSize: "12px",
-                  lineHeight: 1.5,
-                  color: "#666",
+                  backgroundColor: "#d92626",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  padding: "11px 12px",
+                  fontSize: "12.5px",
+                  fontWeight: 700,
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                  cursor: "pointer",
                 }}
               >
-                {reason === "server_privy_secret_required"
-                  ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
-                  : reason === "verification_failed"
-                    ? "Could not verify your wallet right now. Click Re-check wallet to try again."
-                    : reason === "no_matching_chain_wallet"
-                      ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
-                      : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
-              </p>
-              {handleLabel && (
+                Yes, I&apos;m rich
+              </button>
+              <Link
+                to="/"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "#053eff",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  padding: "11px 12px",
+                  fontSize: "12.5px",
+                  fontWeight: 700,
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                  textDecoration: "none",
+                }}
+              >
+                No, I&apos;m poor
+              </Link>
+            </div>
+          )}
+
+          {choseRich && (
+            <>
+              {/* Collapsible FAQ Accordion */}
+              <div
+                style={{
+                  marginTop: "6px",
+                  paddingTop: "12px",
+                  borderTop: "1px solid #ececec",
+                  textAlign: "left",
+                }}
+              >
                 <div
                   style={{
                     fontSize: "11px",
-                    color: "#777",
-                    marginBottom: "14px",
-                    backgroundColor: "#f7f7f7",
-                    borderRadius: "6px",
-                    padding: "8px 10px",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: "#ff6600",
+                    marginBottom: "8px",
                   }}
                 >
-                  Signed in as <strong>{handleLabel}</strong>
-                  {walletAddresses.length > 0 && (
-                    <div style={{ marginTop: "3px" }}>
-                      Wallet{walletAddresses.length > 1 ? "s" : ""}:{" "}
-                      {walletAddresses.slice(0, 2).map((a) => shortAddress(a)).join(", ")}
-                    </div>
-                  )}
+                  Frequently Asked Questions
                 </div>
-              )}
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {RICH_MANS_FAQ.map((item, idx) => {
+                    const isOpen = openFaqIndex === idx;
+                    return (
+                      <div
+                        key={item.question}
+                        style={{
+                          border: `1px solid ${isOpen ? "#ffb380" : "#e3e6e6"}`,
+                          borderRadius: "7px",
+                          backgroundColor: isOpen ? "#fffaf5" : "#fafafa",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenFaqIndex((cur) => (cur === idx ? null : idx))}
+                          style={{
+                            width: "100%",
+                            display: "flex",
+                            alignItems: "flex-start",
+                            justifyContent: "space-between",
+                            gap: "8px",
+                            padding: "9px 11px",
+                            background: "none",
+                            border: "none",
+                            textAlign: "left",
+                            fontFamily: "Verdana, Geneva, sans-serif",
+                            fontSize: "11.5px",
+                            fontWeight: 700,
+                            lineHeight: 1.4,
+                            color: "#111",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <span>{item.question}</span>
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              color: "#ff6600",
+                              fontSize: "12px",
+                              lineHeight: 1.2,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isOpen ? "▾" : "▸"}
+                          </span>
+                        </button>
+                        {isOpen && (
+                          <div
+                            style={{
+                              padding: "0 11px 10px",
+                              fontSize: "11.5px",
+                              lineHeight: 1.55,
+                              color: "#444",
+                            }}
+                          >
+                            {item.answer}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Wallet Verification & OpenSea Actions (below FAQ) */}
               <div
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "10px",
-                  marginBottom: "10px",
+                  marginTop: "16px",
+                  paddingTop: "14px",
+                  borderTop: "1px solid #ececec",
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => linkWallet("ethereum-only")}
-                  style={{
-                    backgroundColor: "#ff6600",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: "6px",
-                    padding: "11px 12px",
-                    fontSize: "12.5px",
-                    fontWeight: 700,
-                    fontFamily: "Verdana, Geneva, sans-serif",
-                    cursor: "pointer",
-                  }}
-                >
-                  Yes, I&apos;m rich (Link Wallet)
-                </button>
-                <Link
-                  to="/"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: "#f1f3f3",
-                    color: "#333",
-                    border: "1px solid #d5d5d5",
-                    borderRadius: "6px",
-                    padding: "11px 12px",
-                    fontSize: "12.5px",
-                    fontWeight: 600,
-                    fontFamily: "Verdana, Geneva, sans-serif",
-                    textDecoration: "none",
-                  }}
-                >
-                  No, I&apos;m poor
-                </Link>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <a
-                  href={openSeaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "8px",
-                    backgroundColor: "#f5f8f8",
-                    color: "#111",
-                    border: "1px solid #d5d5d5",
-                    borderRadius: "6px",
-                    padding: "10px 16px",
-                    fontSize: "12.5px",
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
-                >
-                  <OpenSeaLogoIcon />
-                  <span>Get the Original 69 NFT on OpenSea ↗</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setRecheckNonce((n) => n + 1)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "#666",
-                    fontSize: "12px",
-                    fontFamily: "Verdana, Geneva, sans-serif",
-                    textDecoration: "underline",
-                    cursor: "pointer",
-                    padding: "4px",
-                  }}
-                >
-                  Re-check wallet
-                </button>
-              </div>
-            </>
-          )}
-
-          {/* Collapsible FAQ Accordion */}
-          <div
-            style={{
-              marginTop: "18px",
-              paddingTop: "14px",
-              borderTop: "1px solid #ececec",
-              textAlign: "left",
-            }}
-          >
-            <div
-              style={{
-                fontSize: "11px",
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-                color: "#ff6600",
-                marginBottom: "8px",
-              }}
-            >
-              Frequently Asked Questions
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              {RICH_MANS_FAQ.map((item, idx) => {
-                const isOpen = openFaqIndex === idx;
-                return (
-                  <div
-                    key={item.question}
-                    style={{
-                      border: `1px solid ${isOpen ? "#ffb380" : "#e3e6e6"}`,
-                      borderRadius: "7px",
-                      backgroundColor: isOpen ? "#fffaf5" : "#fafafa",
-                      overflow: "hidden",
-                    }}
-                  >
+                {status === "signed-out" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                     <button
                       type="button"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenFaqIndex((cur) => (cur === idx ? null : idx))}
+                      onClick={login}
                       style={{
-                        width: "100%",
-                        display: "flex",
-                        alignItems: "flex-start",
-                        justifyContent: "space-between",
-                        gap: "8px",
-                        padding: "9px 11px",
-                        background: "none",
+                        backgroundColor: "#d92626",
+                        color: "#fff",
                         border: "none",
-                        textAlign: "left",
-                        fontFamily: "Verdana, Geneva, sans-serif",
-                        fontSize: "11.5px",
+                        borderRadius: "6px",
+                        padding: "11px 16px",
+                        fontSize: "12.5px",
                         fontWeight: 700,
-                        lineHeight: 1.4,
-                        color: "#111",
+                        fontFamily: "Verdana, Geneva, sans-serif",
                         cursor: "pointer",
                       }}
                     >
-                      <span>{item.question}</span>
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          color: "#ff6600",
-                          fontSize: "12px",
-                          lineHeight: 1.2,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isOpen ? "▾" : "▸"}
-                      </span>
+                      Sign In to Verify NFT
                     </button>
-                    {isOpen && (
+                    <a
+                      href={openSeaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        backgroundColor: "#f5f8f8",
+                        color: "#111",
+                        border: "1px solid #d5d5d5",
+                        borderRadius: "6px",
+                        padding: "10px 16px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <OpenSeaLogoIcon />
+                      <span>Get the Original 69 NFT on OpenSea ↗</span>
+                    </a>
+                  </div>
+                )}
+
+                {status === "checking" && (
+                  <p
+                    style={{
+                      margin: "6px 0 8px",
+                      fontSize: "12.5px",
+                      lineHeight: 1.55,
+                      color: "#555",
+                    }}
+                  >
+                    Checking your connected wallet for an Original Sixty Nine NFT...
+                  </p>
+                )}
+
+                {status === "denied" && (
+                  <>
+                    <p
+                      style={{
+                        margin: "0 0 12px",
+                        fontSize: "12px",
+                        lineHeight: 1.5,
+                        color: "#666",
+                      }}
+                    >
+                      {reason === "server_privy_secret_required"
+                        ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
+                        : reason === "verification_failed"
+                          ? "Could not verify your wallet right now. Click Re-check wallet to try again."
+                          : reason === "no_matching_chain_wallet"
+                            ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
+                            : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
+                    </p>
+                    {handleLabel && (
                       <div
                         style={{
-                          padding: "0 11px 10px",
-                          fontSize: "11.5px",
-                          lineHeight: 1.55,
-                          color: "#444",
+                          fontSize: "11px",
+                          color: "#777",
+                          marginBottom: "14px",
+                          backgroundColor: "#f7f7f7",
+                          borderRadius: "6px",
+                          padding: "8px 10px",
                         }}
                       >
-                        {item.answer}
+                        Signed in as <strong>{handleLabel}</strong>
+                        {walletAddresses.length > 0 && (
+                          <div style={{ marginTop: "3px" }}>
+                            Wallet{walletAddresses.length > 1 ? "s" : ""}:{" "}
+                            {walletAddresses.slice(0, 2).map((a) => shortAddress(a)).join(", ")}
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => linkWallet("ethereum-only")}
+                        style={{
+                          backgroundColor: "#d92626",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: "6px",
+                          padding: "11px 16px",
+                          fontSize: "12.5px",
+                          fontWeight: 700,
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Link Wallet
+                      </button>
+                      <a
+                        href={openSeaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                          backgroundColor: "#f5f8f8",
+                          color: "#111",
+                          border: "1px solid #d5d5d5",
+                          borderRadius: "6px",
+                          padding: "10px 16px",
+                          fontSize: "12.5px",
+                          fontWeight: 600,
+                          textDecoration: "none",
+                        }}
+                      >
+                        <OpenSeaLogoIcon />
+                        <span>Get the Original 69 NFT on OpenSea ↗</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setRecheckNonce((n) => n + 1)}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "#666",
+                          fontSize: "12px",
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                          textDecoration: "underline",
+                          cursor: "pointer",
+                          padding: "4px",
+                        }}
+                      >
+                        Re-check wallet
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </>
+          )}
 
           <div
             style={{
