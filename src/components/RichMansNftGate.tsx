@@ -495,7 +495,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                       type="button"
                       onClick={login}
                       style={{
-                        backgroundColor: "#d92626",
+                        backgroundColor: "#15803d",
                         color: "#fff",
                         border: "none",
                         borderRadius: "6px",
@@ -589,7 +589,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                         type="button"
                         onClick={() => linkWallet("ethereum-only")}
                         style={{
-                          backgroundColor: "#d92626",
+                          backgroundColor: "#15803d",
                           color: "#fff",
                           border: "none",
                           borderRadius: "6px",
