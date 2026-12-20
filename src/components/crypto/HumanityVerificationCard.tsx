@@ -3,6 +3,7 @@ import { usePrivy } from "../../assets/providers/authBridge";
 import {
   emitHumanityStatusUpdate,
   fetchHumanityStatus,
+  HUMANITY_STATUS_UPDATED_EVENT,
   startHumanityHandScan,
   verifyGitcoinPassport,
   type HumanityVerificationStatus,
@@ -14,6 +15,7 @@ export const HumanityVerificationCard: React.FC = () => {
   const { authenticated, getAccessToken, linkWallet } = usePrivy();
   const [status, setStatus] = useState<HumanityVerificationStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [verifyingGitcoin, setVerifyingGitcoin] = useState(false);
@@ -26,22 +28,38 @@ export const HumanityVerificationCard: React.FC = () => {
     async (signal?: AbortSignal, silent = false) => {
       if (!authenticated) {
         setStatus(null);
+        setLoadError(null);
         setLoading(false);
         return;
       }
       if (silent) setChecking(true);
-      else setLoading(true);
+      else {
+        setLoading(true);
+        setLoadError(null);
+      }
       try {
         const token = await getAccessToken();
         if (!token || signal?.aborted) return;
         const data = await fetchHumanityStatus(token, signal);
-        if (!signal?.aborted && data) {
-          setStatus(data);
-          emitHumanityStatusUpdate(data);
-          if (data.humanityVerified) setShowMobileQr(false);
+        if (!signal?.aborted) {
+          if (data) {
+            setLoadError(null);
+            setStatus(data);
+            emitHumanityStatusUpdate(data);
+            if (data.humanityVerified) setShowMobileQr(false);
+          } else if (!silent) {
+            setLoadError("Unable to load Proof of Humanity verification status.");
+          }
         }
       } catch (err) {
         if (isAbortError(err)) return;
+        if (!signal?.aborted && !silent) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load Proof of Humanity verification status.",
+          );
+        }
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -58,13 +76,26 @@ export const HumanityVerificationCard: React.FC = () => {
     return () => controller.abort();
   }, [loadStatus]);
 
+  useEffect(() => {
+    if (!authenticated) return;
+    const onStatusUpdate = (ev: Event) => {
+      const next = (ev as CustomEvent<HumanityVerificationStatus>).detail;
+      if (!next) return;
+      setLoadError(null);
+      setStatus(next);
+      if (next.humanityVerified) setShowMobileQr(false);
+    };
+    window.addEventListener(HUMANITY_STATUS_UPDATED_EVENT, onStatusUpdate);
+    return () => window.removeEventListener(HUMANITY_STATUS_UPDATED_EVENT, onStatusUpdate);
+  }, [authenticated]);
+
   // Automatically refresh verification status when user returns to desktop tab after scanning on phone
   useEffect(() => {
-    if (!authenticated || status?.verified) return;
+    if (!authenticated || status?.humanityVerified) return;
     const onFocus = () => void loadStatus(undefined, true);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [authenticated, status?.verified, loadStatus]);
+  }, [authenticated, status?.humanityVerified, loadStatus]);
 
   const handleStartVerification = async () => {
     if (starting) return;
@@ -112,7 +143,7 @@ export const HumanityVerificationCard: React.FC = () => {
           : "";
       setGitcoinErrorCode(maybeCode || null);
       if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
-        linkWallet("ethereum-and-solana");
+        linkWallet("ethereum-only");
       }
       setError(
         err instanceof Error
@@ -125,7 +156,33 @@ export const HumanityVerificationCard: React.FC = () => {
   };
 
   if (!authenticated || (loading && !status)) return null;
-  if (!status) return null;
+  if (!status) {
+    if (!loadError) return null;
+    return (
+      <div
+        id="humanity-verification"
+        style={{
+          margin: "14px 0",
+          padding: "13px 14px",
+          backgroundColor: "#ffffff",
+          border: "1px solid #d5dede",
+          borderRadius: "6px",
+          fontFamily: "Verdana, Geneva, sans-serif",
+          fontSize: "12px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ color: "#c00", marginBottom: "8px" }}>{loadError}</div>
+        <button
+          type="button"
+          onClick={() => void loadStatus(undefined, false)}
+          style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   const limit = status.freeCommentLimit || 100;
   const usedPct = Math.min(100, Math.round((status.commentCount / limit) * 100));

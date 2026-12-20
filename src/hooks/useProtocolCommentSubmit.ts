@@ -39,12 +39,12 @@ export function useProtocolCommentSubmit() {
       if (posting || !trimmed) return null;
       setPostError(null);
 
-      if (!ready) {
-        setPostError("Connecting wallet, try again in a second...");
-        return null;
-      }
       if (!authenticated) {
         login();
+        return null;
+      }
+      if (!ready) {
+        setPostError("Connecting wallet, try again in a second...");
         return null;
       }
       const username = await resolveUsername();

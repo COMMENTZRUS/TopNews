@@ -9,7 +9,11 @@ import {
   type L1RawWalletsMeResponse,
 } from "../../lib/commentProtocol/l1Money";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
-import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint } from "../../lib/solanaRpc";
+import {
+  confirmSolanaSignatureHttp,
+  getSolanaConnectionConfig,
+  getSolanaRpcEndpoint,
+} from "../../lib/solanaRpc";
 import { formatUsdc, shortAddress } from "../../lib/usdcFormat";
 import {
   CANONICAL_ETHEREUM_USDC_CONTRACT,
@@ -430,10 +434,14 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           throw new Error("Connect or link a Solana wallet to send USDC.");
         }
 
+        const rpcToken = await getAccessToken().catch(() => null);
         const { Connection, Transaction } = await import("@solana/web3.js");
         const { PublicKey, fromPk, findAta, makeCreateAtaIx, makeTransferIx } =
           await createSplUsdcInstructionBuilders(fromAddress);
-        const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
+        const connection = new Connection(
+          getSolanaRpcEndpoint(),
+          getSolanaConnectionConfig(rpcToken),
+        );
         const toPk = new PublicKey(treasury);
         const toAta = findAta(toPk);
         const microUsdc = BigInt(Math.round(amount * 1_000_000));
@@ -498,7 +506,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   };
 
   const handleCardCheckout = async () => {
-    if (!fundingWallet || fundBusy) return;
+    if (!fundingWallet || fundBusy || !data?.config?.cardEnabled) return;
     setFundError(null);
     setFundStatus(null);
     const amount = Number(fundAmount.trim());
@@ -667,13 +675,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           } | null;
           if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
             const { Connection, Transaction } = await import("@solana/web3.js");
-            const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
+            const connection = new Connection(
+              getSolanaRpcEndpoint(),
+              getSolanaConnectionConfig(token),
+            );
             const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
             const tx = Transaction.from(raw);
             const signTx = solanaSignTransactionFromWallet(solWallet);
             const win = window as unknown as {
               phantom?: {
                 solana?: {
+                  publicKey?: { toBase58?: () => string };
                   signAndSendTransaction: (t: unknown) => Promise<{ signature: string } | string>;
                 };
               };
@@ -683,6 +695,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               const signed = await signTx(tx);
               sig = await connection.sendRawTransaction(signed.serialize());
             } else if (win.phantom?.solana) {
+              const phantomAddr = win.phantom.solana.publicKey?.toBase58?.();
+              if (!phantomAddr || phantomAddr !== solAddr) {
+                throw new Error(
+                  `Active Phantom wallet (${phantomAddr || "not connected"}) does not match linked Solana wallet ${shortAddress(solAddr, 6, 4)}. Switch accounts in Phantom and retry.`,
+                );
+              }
               const sent = await win.phantom.solana.signAndSendTransaction(tx);
               sig = typeof sent === "string" ? sent : sent.signature;
             } else {
@@ -789,7 +807,10 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           } | null;
           if (prep?.enabled && prep.serializedTxBase64 && prep.claimablePools?.length) {
             const { Connection, Transaction } = await import("@solana/web3.js");
-            const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
+            const connection = new Connection(
+              getSolanaRpcEndpoint(),
+              getSolanaConnectionConfig(token),
+            );
             const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
             const tx = Transaction.from(raw);
             const signTx = solanaSignTransactionFromWallet(solWallet);
@@ -839,6 +860,10 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     if (legacyBusy || legacyEarningsUsdc <= 0) return;
     setLegacyErr(null);
     setLegacyMsg(null);
+    if (legacyEarningsUsdc < 5) {
+      setLegacyErr("Minimum $5.00 USDC for legacy withdrawal.");
+      return;
+    }
     if (!legacyWithdrawAddr.trim()) {
       setLegacyErr("Enter your destination USDC wallet address.");
       return;
@@ -977,7 +1002,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 {legacyBusy ? "Collecting..." : "Collect Rewards"}
               </button>
             )}
-            {legacyEarningsUsdc > 0 && (
+            {legacyEarningsUsdc >= 5 ? (
               <>
                 <select
                   value={legacyWithdrawChain}
@@ -1012,7 +1037,11 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                   {legacyBusy ? "Processing..." : `Withdraw ${formatUsdc(legacyEarningsUsdc)}`}
                 </button>
               </>
-            )}
+            ) : legacyEarningsUsdc > 0 ? (
+              <span style={{ fontSize: "10px", color: "#6b4f00", fontStyle: "italic" }}>
+                Minimum $5.00 USDC for legacy withdrawal
+              </span>
+            ) : null}
           </div>
           {legacyMsg && (
             <div style={{ marginTop: "5px", color: "#0d7a4f", fontWeight: 600 }}>{legacyMsg}</div>
@@ -1429,40 +1458,42 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           </div>
 
           {/* Small subtle credit card link below crypto */}
-          <div style={{ marginTop: "10px", paddingTop: "8px", borderTop: "1px solid #eee" }}>
-            <button
-              type="button"
-              onClick={() => setShowCardOption((v) => !v)}
-              style={{
-                background: "none",
-                border: "none",
-                padding: 0,
-                fontSize: "10px",
-                color: "#828282",
-                textDecoration: "underline",
-                cursor: "pointer",
-                fontFamily: "Verdana, Geneva, sans-serif",
-              }}
-            >
-              i would like to pay in credit card
-            </button>
+          {data.config.cardEnabled && (
+            <div style={{ marginTop: "10px", paddingTop: "8px", borderTop: "1px solid #eee" }}>
+              <button
+                type="button"
+                onClick={() => setShowCardOption((v) => !v)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  fontSize: "10px",
+                  color: "#828282",
+                  textDecoration: "underline",
+                  cursor: "pointer",
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                }}
+              >
+                i would like to pay in credit card
+              </button>
 
-            {showCardOption && (
-              <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  disabled={fundBusy}
-                  onClick={() => void handleCardCheckout()}
-                  style={{ fontSize: "11px", padding: "5px 12px", cursor: "pointer" }}
-                >
-                  {fundBusy ? "Starting checkout..." : `Continue with Credit Card ($${fundAmount || "0"})`}
-                </button>
-                <span style={{ fontSize: "10px", color: "#828282" }}>
-                  Credits {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent
-                </span>
-              </div>
-            )}
-          </div>
+              {showCardOption && (
+                <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    disabled={fundBusy}
+                    onClick={() => void handleCardCheckout()}
+                    style={{ fontSize: "11px", padding: "5px 12px", cursor: "pointer" }}
+                  >
+                    {fundBusy ? "Starting checkout..." : `Continue with Credit Card ($${fundAmount || "0"})`}
+                  </button>
+                  <span style={{ fontSize: "10px", color: "#828282" }}>
+                    Credits {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} in USDC equivalent
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {fundStatus && (
             <div style={{ marginTop: "8px", fontSize: "11px", color: "#0d7a4f" }}>{fundStatus}</div>
@@ -1551,12 +1582,16 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 max={data.commentEarningsUsdc}
                 value={withdrawAmount}
                 onChange={(e) => setWithdrawAmount(e.target.value)}
-                placeholder="Min $5.00 USDC"
+                placeholder={`Min $${MIN_WITHDRAW_USDC.toFixed(2)} USDC`}
                 style={{ width: "130px", padding: "4px 6px", fontSize: "12px" }}
               />
               <button
                 type="button"
-                onClick={() => setWithdrawAmount(data.commentEarningsUsdc.toFixed(2))}
+                onClick={() =>
+                  setWithdrawAmount(
+                    (Math.floor(data.commentEarningsUsdc * 100 + 1e-9) / 100).toFixed(2),
+                  )
+                }
                 style={{ fontSize: "11px", padding: "3px 8px", cursor: "pointer" }}
               >
                 Max

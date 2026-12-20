@@ -260,23 +260,23 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       />
                     </span>
                   ) : null}
-                  <span className="cnUser" style={{ cursor: "pointer" }}>
-                    {reply.author ? (
-                      <Link
-                        to={`/user/${encodeURIComponent(reply.author)}`}
-                        onClick={() => {
-                          localStorage.setItem("SelectedUser", reply.author);
-                        }}
-                      >
-                        {reply.author}
-                      </Link>
-                    ) : (
-                      <span>anon</span>
-                    )}
-                    <Og69Badge verified={reply.og69Verified} />
-                    <StreakBadge days={reply.streakDays} />
-                    <CommenterEmojiBadges badges={reply.authorBadges} username={reply.author} />
-                  </span>{" "}
+                  {reply.author ? (
+                    <Link
+                      className="cnUser"
+                      style={{ cursor: "pointer" }}
+                      to={`/user/${encodeURIComponent(reply.author)}`}
+                      onClick={() => {
+                        localStorage.setItem("SelectedUser", reply.author);
+                      }}
+                    >
+                      {reply.author}
+                    </Link>
+                  ) : (
+                    <span className="cnUser">anon</span>
+                  )}
+                  <Og69Badge verified={reply.og69Verified} />
+                  <StreakBadge days={reply.streakDays} />
+                  <CommenterEmojiBadges badges={reply.authorBadges} username={reply.author} />{" "}
                   <span
                     className="age"
                     title={reply.createdAt}

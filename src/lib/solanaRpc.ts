@@ -17,6 +17,16 @@ export function getSolanaRpcEndpoint(): string {
   return `https://topnews.network${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
+export function getSolanaConnectionConfig(token?: string | null): {
+  commitment: "confirmed";
+  httpHeaders?: Record<string, string>;
+} {
+  const cleanToken = (token || "").trim();
+  return cleanToken
+    ? { commitment: "confirmed", httpHeaders: { Authorization: `Bearer ${cleanToken}` } }
+    : { commitment: "confirmed" };
+}
+
 /**
  * Confirms a Solana transaction signature using pure HTTP `getSignatureStatuses` polling
  * (works reliably through HTTP RPC proxies without needing a WebSocket endpoint).

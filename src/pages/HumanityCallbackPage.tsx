@@ -4,6 +4,7 @@ import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell, TopNewsBoardNavLinks } from "../components/layout/HnPageShell";
 import {
   completeHumanityCallback,
+  isSafeRelativeReturnTo,
   startHumanityHandScan,
   type HumanityCallbackResult,
 } from "../lib/humanity";
@@ -26,6 +27,16 @@ export default function HumanityCallbackPage() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const submittedRef = useRef(false);
+  const redirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (oauthError) {
@@ -66,11 +77,14 @@ export default function HumanityCallbackPage() {
         const data = await completeHumanityCallback(token, code, state);
         setResult(data);
         setStatus("success");
-        const dest =
-          data.returnTo && data.returnTo.startsWith("/") && !data.returnTo.startsWith("//")
-            ? data.returnTo
-            : "/profile/badges";
-        window.setTimeout(() => {
+        const dest = isSafeRelativeReturnTo(data.returnTo)
+          ? data.returnTo
+          : "/profile/badges";
+        if (redirectTimerRef.current !== null) {
+          window.clearTimeout(redirectTimerRef.current);
+        }
+        redirectTimerRef.current = window.setTimeout(() => {
+          redirectTimerRef.current = null;
           navigate(dest, { replace: true });
         }, 1800);
       } catch (err: unknown) {
@@ -89,12 +103,17 @@ export default function HumanityCallbackPage() {
     })();
   }, [ready, authenticated, code, state, oauthError, oauthErrorDesc, getAccessToken, navigate]);
 
+  const safeDest = isSafeRelativeReturnTo(result?.returnTo)
+    ? result.returnTo
+    : "/profile/badges";
+
   const handleRetry = async () => {
     if (retrying) return;
     setRetrying(true);
     try {
       const token = await getAccessToken();
       if (!token) {
+        setRetrying(false);
         login();
         return;
       }
@@ -180,7 +199,7 @@ export default function HumanityCallbackPage() {
             <div style={{ fontSize: "11px", color: "#666" }}>
               Redirecting you back…{" "}
               <Link
-                to={result?.returnTo || "/profile/badges"}
+                to={safeDest}
                 style={{ color: "#053eff", textDecoration: "underline" }}
               >
                 Continue now →

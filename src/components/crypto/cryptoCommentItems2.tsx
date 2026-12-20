@@ -9,6 +9,7 @@ import { fetchRecentComments, type LegacyComment } from "../../lib/commentProtoc
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
+import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 
@@ -128,7 +129,8 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                         commitTxSignature={comment.commitTxSignature}
                         authorWallet={comment.authorWallet}
                         commentId={comment._id}
-                      />{" "}
+                      />
+                      <HumanityVerifiedBadge verified={comment.humanityVerified} />{" "}
                     </>
                   ) : null}
                   {itemId ? (

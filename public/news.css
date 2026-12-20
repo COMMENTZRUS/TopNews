@@ -437,7 +437,7 @@ and (max-width : 750px) {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 24%;
+  min-height: 24%;
   padding: 0 6px 5px;
   display: flex;
   align-items: flex-end;
@@ -465,14 +465,16 @@ and (max-width : 750px) {
   padding: 0 4px 5px;
   font-size: clamp(8.5px, 0.7vw, 11.5px);
   letter-spacing: -0.025em;
-  white-space: nowrap;
+  line-height: 1.1;
+  white-space: normal;
+  text-wrap: balance;
 }
 
-@media only screen and (min-width: 641px) and (max-width: 960px) {
+@media only screen and (min-width: 641px) and (max-width: 1100px) {
   .panorama-film-caption--compact {
     white-space: normal;
-    font-size: 8.5px;
-    line-height: 1.05;
+    font-size: clamp(8.5px, 0.78vw, 9.5px);
+    line-height: 1.08;
   }
 }
 
@@ -751,7 +753,7 @@ and (max-width : 750px) {
   }
 
   .panorama-film-caption {
-    height: 24%;
+    min-height: 24%;
     padding: 0 12px 6px;
     font-size: clamp(11px, 3vw, 14px);
     line-height: 1.15;
@@ -760,9 +762,11 @@ and (max-width : 750px) {
 
   .panorama-film-caption--compact {
     padding: 0 10px 6px;
-    font-size: clamp(10.5px, 2.75vw, 13px);
+    font-size: clamp(10px, 2.75vw, 13px);
     letter-spacing: -0.01em;
-    white-space: nowrap;
+    line-height: 1.15;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .panorama-carousel-btn {

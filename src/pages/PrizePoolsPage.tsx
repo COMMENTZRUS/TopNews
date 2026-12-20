@@ -322,6 +322,7 @@ export default function PrizePoolsPage() {
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       <Link
                         to={`${p.pathPrefix}?donate=1`}
+                        onClick={() => trackCategoryLinkClick(p.categoryKey, "prize_pools")}
                         style={{
                           backgroundColor: "#0d7a4f",
                           color: "#fff",

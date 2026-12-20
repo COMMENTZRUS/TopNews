@@ -131,7 +131,14 @@ const CryptoSelectedItem: React.FC<{
   }, []);
 
   const handleServerItem = useCallback((_itemId: string, updated: Item) => {
-    setItem(updated);
+    setItem((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...(typeof updated.points === "number" ? { points: updated.points } : {}),
+          }
+        : updated,
+    );
   }, []);
 
   const { voteItem: handleVote } = useItemVote<Item>({

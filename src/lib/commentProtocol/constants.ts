@@ -215,6 +215,7 @@ export class CommentProtocolClient {
     if (input.limit != null) params.set("limit", String(input.limit));
     const res = await fetch(
       this.url(`/api/v1/apps/${this.defaultAppId}/comments/recent?${params}`),
+      { cache: "no-store" },
     );
     if (!res.ok) throw new Error(`Recent comments fetch failed (${res.status})`);
     const data = (await res.json()) as { comments?: LegacyComment[] };

@@ -16,6 +16,7 @@ import {
   confirmSolanaSignatureHttp,
   connectInjectedSolanaProvider,
   getInjectedSolanaProvider,
+  getSolanaConnectionConfig,
   getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
 import {
@@ -411,7 +412,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         /* non-blocking: never disrupt feed rendering */
       }
     },
-    [authenticated, getAccessToken, categoryKey],
+    [authenticated, getAccessToken, categoryKey, boardTitle],
   );
 
   useEffect(() => {
@@ -541,10 +542,14 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         if (!payerAddress) throw new Error("Could not read Solana wallet address.");
 
         setDonateMsg("Preparing Solana USDC transaction...");
+        const rpcToken = authenticated ? await getAccessToken().catch(() => null) : null;
         const { Connection, Transaction } = await import("@solana/web3.js");
         const { PublicKey, fromPk, fromAta, findAta, makeCreateAtaIx, makeTransferIx } =
           await createSplUsdcInstructionBuilders(payerAddress);
-        const connection = new Connection(getSolanaRpcEndpoint(), "confirmed");
+        const connection = new Connection(
+          getSolanaRpcEndpoint(),
+          getSolanaConnectionConfig(rpcToken),
+        );
         const reservePk = new PublicKey(reserveAddr);
         const revenuePk = new PublicKey(revenueAddr || reserveAddr);
         const reserveAta = findAta(reservePk);
@@ -1104,6 +1109,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                       {donateErr}
                     </div>
                   )}
+
+                  <div style={{ marginTop: "8px", fontSize: "10px", color: "#666", lineHeight: 1.4 }}>
+                    All USDC contributions are final, non-refundable, and <strong>not</strong>{" "}
+                    tax-deductible charitable donations (Unstoppable Code LLC is a for-profit
+                    Wyoming LLC).{" "}
+                    <Link
+                      to="/terms#prize-pools"
+                      onClick={() => setModalOpen(false)}
+                      style={{ color: "#053eff", textDecoration: "underline" }}
+                    >
+                      Prize Pool Rules &amp; Terms
+                    </Link>
+                    .
+                  </div>
 
                   {/* Optional manual transfer / tx hash verification */}
                   {reserveAddr && (

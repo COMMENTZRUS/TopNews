@@ -112,7 +112,7 @@ const SelectedItemComments: React.FC<{
       if (cancelled) return;
       const fetched = list || [];
       const nextList =
-        optimisticComments.length === 0
+        threadFilter !== "all" || optimisticComments.length === 0
           ? fetched
           : (() => {
               const fetchedIds = new Set(fetched.map((c) => c._id));

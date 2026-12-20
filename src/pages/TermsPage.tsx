@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { HnPageShell } from "../components/layout/HnPageShell";
 
 const sectionHeadingStyle: React.CSSProperties = {
@@ -22,6 +23,18 @@ const paragraphStyle: React.CSSProperties = {
 };
 
 export default function TermsPage() {
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) return;
+    const targetId = hash.slice(1);
+    if (!targetId) return;
+    const el = document.getElementById(targetId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [hash]);
+
   return (
     <HnPageShell
       accentColor="#053eff"
@@ -108,7 +121,7 @@ export default function TermsPage() {
             <strong>NO PURCHASE NECESSARY ON STANDARD BOARDS.</strong> Posting links, commenting,
             replying, earning upvotes/karma, and competing for Prize Pool distributions across all
             public TopNews boards is <strong>free</strong>. No NFT purchase, card payment, or USDC
-            contribution is required to participate or win on public boards. (See Section 3 below
+            contribution is required to participate or win on public boards. (See Section 4 below
             for special rules governing the token-gated <em>A Rich Man&apos;s News</em> board.)
           </li>
           <li>

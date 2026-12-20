@@ -86,17 +86,6 @@ const IndexCurrentUser: React.FC = () => {
     [navigate],
   );
 
-  useEffect(() => {
-    if (activeTab !== "overview" || !location.hash) return;
-    const targetId = location.hash.replace(/^#/, "");
-    if (!targetId) return;
-    const timer = window.setTimeout(() => {
-      const el = document.getElementById(targetId);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [activeTab, location.hash]);
-
   const handleLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -114,6 +103,17 @@ const IndexCurrentUser: React.FC = () => {
   const [streakDays, setStreakDays] = useState(0);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "overview" || !location.hash || loadingProfile || !user) return;
+    const targetId = location.hash.replace(/^#/, "");
+    if (!targetId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, location.hash, loadingProfile, user]);
 
   // Live inbox + alerts preview right on the dashboard
   const [recentThreads, setRecentThreads] = useState<InboxThreadPreview[]>([]);
@@ -344,6 +344,12 @@ const IndexCurrentUser: React.FC = () => {
     if (savingDm) return;
     setDmSavedMsg(null);
     setDmError(null);
+    const parsedMinRep = Number(dmMinRep);
+    const parsedPrice = Number(dmPrice);
+    const safeMinRep = Number.isFinite(parsedMinRep) ? Math.max(0, parsedMinRep) : 0;
+    const safePrice = Number.isFinite(parsedPrice) ? Math.max(0, parsedPrice) : 0;
+    setDmMinRep(String(safeMinRep));
+    setDmPrice(String(safePrice));
     setSavingDm(true);
     try {
       const token = await getAccessToken();
@@ -356,8 +362,8 @@ const IndexCurrentUser: React.FC = () => {
         token,
         json: {
           dmMode,
-          dmMinReputationUsdc: Number(dmMinRep) || 0,
-          dmPriceUsdc: Number(dmPrice) || 0,
+          dmMinReputationUsdc: safeMinRep,
+          dmPriceUsdc: safePrice,
           emailNotifications,
         },
       });
@@ -381,6 +387,14 @@ const IndexCurrentUser: React.FC = () => {
     setQuickDmUser("");
     navigate(`/messages/${encodeURIComponent(target)}`);
   };
+
+  if (!ready) {
+    return (
+      <div style={{ padding: "8px 0", fontSize: "12px", color: "#828282" }}>
+        Loading profile...
+      </div>
+    );
+  }
 
   if (!authenticated) {
     return (
@@ -409,7 +423,7 @@ const IndexCurrentUser: React.FC = () => {
     );
   }
 
-  if (loadingProfile || (!ready && !user)) {
+  if (loadingProfile) {
     return (
       <div style={{ padding: "8px 0", fontSize: "12px", color: "#828282" }}>
         Loading profile...

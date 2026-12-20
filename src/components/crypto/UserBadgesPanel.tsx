@@ -150,6 +150,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
   const [filter, setFilter] = useState<FilterKey>(mode === "public" ? "earned" : "all");
   const [expandedPublic, setExpandedPublic] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [startingHumanity, setStartingHumanity] = useState(false);
   const [verifyingGitcoin, setVerifyingGitcoin] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionLink, setActionLink] = useState<{ href: string; label: string } | null>(null);
@@ -311,11 +312,14 @@ export const UserBadgesPanel: React.FC<Props> = ({
       return;
     }
     if (action === "verify_humanity") {
+      if (startingHumanity || effectivePayload?.humanityConfigured === false) return;
       void (async () => {
+        setStartingHumanity(true);
         try {
           const token = await getAccessToken();
           if (!token) {
             setActionNotice("Sign in again to start Humanity Protocol hand scan verification.");
+            setStartingHumanity(false);
             return;
           }
           setActionNotice("Opening Humanity Protocol hand scan verification…");
@@ -326,12 +330,13 @@ export const UserBadgesPanel: React.FC<Props> = ({
               ? err.message
               : "Could not start Humanity Protocol verification.",
           );
+          setStartingHumanity(false);
         }
       })();
       return;
     }
     if (action === "verify_gitcoin") {
-      if (verifyingGitcoin) return;
+      if (verifyingGitcoin || effectivePayload?.gitcoinConfigured === false) return;
       void (async () => {
         setVerifyingGitcoin(true);
         try {
@@ -355,7 +360,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
               ? String((err as { code?: unknown }).code || "")
               : "";
           if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
-            linkWallet("ethereum-and-solana");
+            linkWallet("ethereum-only");
           } else if (maybeCode === "GITCOIN_SCORE_TOO_LOW") {
             setActionLink({
               href: "https://app.passport.xyz",
@@ -409,9 +414,13 @@ export const UserBadgesPanel: React.FC<Props> = ({
       case "connect_wallet":
         return "Connect Wallet →";
       case "verify_humanity":
+        if (startingHumanity) return "Opening Humanity…";
+        if (effectivePayload?.humanityConfigured === false) return "Humanity Setup Pending";
         return "Verify Hand Scan →";
       case "verify_gitcoin":
-        return verifyingGitcoin ? "Checking Passport…" : "Verify Gitcoin Passport →";
+        if (verifyingGitcoin) return "Checking Passport…";
+        if (effectivePayload?.gitcoinConfigured === false) return "Gitcoin Setup Pending";
+        return "Verify Gitcoin Passport →";
       case "fund_usdc":
         return "Fund USDC Wallet →";
       case "verify_og69":
@@ -566,7 +575,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
           {mode === "self" && !effectivePayload.humanityVerified && (
             <button
               type="button"
-              disabled={effectivePayload.humanityConfigured === false}
+              disabled={startingHumanity || effectivePayload.humanityConfigured === false}
               onClick={() => handleBadgeAction("verify_humanity")}
               style={{
                 padding: "4px 9px",
@@ -577,12 +586,15 @@ export const UserBadgesPanel: React.FC<Props> = ({
                 borderRadius: "4px",
                 fontSize: "11px",
                 fontWeight: 700,
-                cursor:
-                  effectivePayload.humanityConfigured === false ? "not-allowed" : "pointer",
+                cursor: startingHumanity
+                  ? "wait"
+                  : effectivePayload.humanityConfigured === false
+                    ? "not-allowed"
+                    : "pointer",
                 fontFamily: "Verdana, Geneva, sans-serif",
               }}
             >
-              🖐️ Verify Hand Scan (Humanity)
+              {startingHumanity ? "Opening Humanity…" : "🖐️ Verify Hand Scan (Humanity)"}
             </button>
           )}
           {mode === "self" && !effectivePayload.gitcoinVerified && (
@@ -828,6 +840,15 @@ export const UserBadgesPanel: React.FC<Props> = ({
                       : 0;
                 const ctaLabel =
                   mode === "self" && !b.unlocked ? actionButtonLabel(b.action) : null;
+                const ctaWaiting =
+                  (b.action === "verify_humanity" && startingHumanity) ||
+                  (b.action === "verify_gitcoin" && verifyingGitcoin);
+                const ctaUnconfigured =
+                  (b.action === "verify_humanity" &&
+                    effectivePayload.humanityConfigured === false) ||
+                  (b.action === "verify_gitcoin" &&
+                    effectivePayload.gitcoinConfigured === false);
+                const ctaDisabled = ctaWaiting || ctaUnconfigured;
 
                 return (
                   <div
@@ -942,18 +963,24 @@ export const UserBadgesPanel: React.FC<Props> = ({
                       {ctaLabel ? (
                         <button
                           type="button"
+                          disabled={ctaDisabled}
                           onClick={() => handleBadgeAction(b.action)}
                           style={{
                             marginTop: b.progress ? "6px" : "2px",
                             width: "100%",
                             padding: "4px 8px",
-                            backgroundColor: "#053eff",
+                            backgroundColor: ctaUnconfigured ? "#99a6a6" : "#053eff",
                             color: "#fff",
                             border: "none",
                             borderRadius: "4px",
                             fontSize: "10.5px",
                             fontWeight: 700,
-                            cursor: "pointer",
+                            cursor: ctaWaiting
+                              ? "wait"
+                              : ctaUnconfigured
+                                ? "not-allowed"
+                                : "pointer",
+                            opacity: ctaDisabled ? 0.8 : 1,
                             fontFamily: "Verdana, Geneva, sans-serif",
                           }}
                         >

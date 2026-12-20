@@ -101,6 +101,23 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     };
   }, [authenticated, userId, getAccessToken]);
 
+  // Auto-refresh verification status when returning from mobile hand scan while QR panel is open
+  useEffect(() => {
+    if (!authenticated || !showMobileQr || status?.verified) return;
+    const onFocus = () => void refreshStatus();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refreshStatus();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [authenticated, showMobileQr, status?.verified, refreshStatus]);
+
   if (!authenticated || !status) return null;
 
   const limit = status.freeCommentLimit || 100;
@@ -154,7 +171,7 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
           : "";
       setGitcoinErrorCode(maybeCode || null);
       if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
-        linkWallet("ethereum-and-solana");
+        linkWallet("ethereum-only");
       }
       setError(
         err instanceof Error

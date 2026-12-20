@@ -332,13 +332,16 @@ function PrivyStateSync({
         const isEvmRequest = Boolean(requestedAddr && requestedAddr.startsWith("0x"));
 
         if (!isEvmRequest) {
-          const matchingSolana =
-            (requestedAddr
-              ? solanaWallets.find((w) => w.address === requestedAddr)
-              : undefined) ?? solanaWallets[0];
+          const matchingSolana = requestedAddr
+            ? solanaWallets.find((w) => w.address === requestedAddr)
+            : solanaWallets[0];
 
           if (!matchingSolana) {
-            throw new Error("Solana wallet not connected");
+            throw new Error(
+              requestedAddr
+                ? `Requested Solana wallet (${requestedAddr}) is not connected.`
+                : "Solana wallet not connected",
+            );
           }
 
           const { signature } = await signSolanaMessage({

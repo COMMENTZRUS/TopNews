@@ -8,6 +8,9 @@ import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadP
 import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
+import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
+import { Og69Badge } from "../Og69Badge";
+import { StreakBadge } from "../StreakBadge";
 
 export const SelectedCommentCard: React.FC<{
   comment: LegacyComment | null;
@@ -70,6 +73,8 @@ export const SelectedCommentCard: React.FC<{
           ) : (
             <span>anon</span>
           )}
+          <Og69Badge verified={comment.og69Verified} />
+          <StreakBadge days={comment.streakDays} />
           <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />{" "}
           <span
             className="age"
@@ -91,7 +96,8 @@ export const SelectedCommentCard: React.FC<{
                 commitTxSignature={comment.commitTxSignature}
                 authorWallet={comment.authorWallet}
                 commentId={comment._id}
-              />{" "}
+              />
+              <HumanityVerifiedBadge verified={comment.humanityVerified} />{" "}
             </>
           ) : null}
           {showContextLink && itemId ? (

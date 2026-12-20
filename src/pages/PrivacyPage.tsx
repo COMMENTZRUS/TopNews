@@ -56,7 +56,7 @@ export default function PrivacyPage() {
           <br />
           Site: <a href="https://topnews.network">https://topnews.network</a>
           <br />
-          Last updated: <time dateTime="2026-12-15">15 December 2026</time>
+          Last updated: <time dateTime="2026-12-19">19 December 2026</time>
         </p>
 
         <h1 style={{ fontSize: "18px", margin: "0 0 10px", color: "#000" }}>Privacy Policy</h1>
@@ -103,6 +103,34 @@ export default function PrivacyPage() {
             Pool payouts), we may collect and retain identity and tax documentation.
           </li>
           <li>
+            <strong>Proof-of-Humanity verification.</strong> To protect Prize Pools against bots and
+            sybil accounts, users may optionally verify humanity via{" "}
+            <a href="https://www.humanity.org/" rel="noopener noreferrer">
+              Humanity Protocol
+            </a>{" "}
+            (zero-knowledge palm scan) or{" "}
+            <a href="https://passport.human.tech/" rel="noopener noreferrer">
+              Gitcoin / Human Passport
+            </a>{" "}
+            (public Humanity score check on your linked Ethereum wallet address). TopNews receives
+            only verification status / attestation signals and score eligibility—
+            <strong>no biometric photos, palm images, or raw biometric templates are collected or
+            stored by TopNews</strong>.
+          </li>
+          <li>
+            <strong>Analytics, telemetry &amp; ad-cohort technologies.</strong> We use{" "}
+            <strong>Google Analytics 4</strong> (<code>gtag.js</code>) for aggregate traffic and
+            navigation analytics, <strong>Microsoft Clarity</strong> for session replays, heatmaps,
+            and usability diagnostics, <strong>Cloudflare Web Analytics</strong> for privacy-first
+            page performance metrics, and the{" "}
+            <a href="https://fairtradedata.org/" rel="noopener noreferrer">
+              Fair Trade Data Protocol (FTDP)
+            </a>{" "}
+            SDK (<code>fairtradedata.org</code>) to capture anonymous browsing and interaction
+            telemetry for privacy-safe ad cohorts with zero personally identifiable information
+            (PII).
+          </li>
+          <li>
             <strong>Technical &amp; security logs.</strong> Our hosting, CDN, and API infrastructure
             may log IP addresses, browser user agents, request timestamps, and diagnostic data to
             prevent abuse, bots, and fraud.
@@ -113,7 +141,9 @@ export default function PrivacyPage() {
         <ul style={listStyle}>
           <li>Operate discussion boards, search, notifications, and daily Top-30 leaderboards;</li>
           <li>Verify OG69 NFT ownership for token-gated boards and badges;</li>
+          <li>Verify Proof-of-Humanity eligibility (Humanity Protocol / Gitcoin Human Passport) for Prize Pool payouts;</li>
           <li>Process Prize Pool contributions, tips, and USDC reward claims;</li>
+          <li>Measure site performance, improve usability, and support privacy-safe ad cohorts;</li>
           <li>Detect spam, bots, vote manipulation, and sanctions violations;</li>
           <li>Comply with tax reporting and other legal obligations.</li>
         </ul>
@@ -122,9 +152,14 @@ export default function PrivacyPage() {
         <p style={paragraphStyle}>
           We share information only as needed with infrastructure and service providers—including{" "}
           <strong>Privy</strong> (authentication &amp; wallets), <strong>Stripe</strong> (card
-          checkout), hosting/database providers, blockchain RPC nodes, and integrated ecosystem
-          services such as Comment Protocol and Panorama Protocol—or when required by law. We do not
-          sell personal information to third-party data brokers.
+          checkout), <strong>Humanity Protocol</strong> and{" "}
+          <strong>Gitcoin / Human Passport</strong> (zero-knowledge Proof-of-Humanity and public
+          wallet score checks), <strong>Google Analytics 4</strong>,{" "}
+          <strong>Microsoft Clarity</strong>, <strong>Cloudflare Web Analytics</strong>,{" "}
+          <strong>Fair Trade Data Protocol (FTDP / fairtradedata.org)</strong>, hosting/database
+          providers, blockchain RPC nodes, and integrated ecosystem services such as Comment
+          Protocol and Panorama Protocol—or when required by law. We do not sell personal
+          information to third-party data brokers.
         </p>
 
         <h2 style={sectionHeadingStyle}>4. Retention &amp; On-Chain Permanence</h2>

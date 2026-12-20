@@ -9,7 +9,7 @@ export const NOTIFICATIONS_UPDATED_EVENT = "topnews:notifications-updated";
 
 function HeaderMain() {
   const { authenticated, user, getAccessToken } = usePrivy();
-  const { username, usernameMissing, emailMissing, resolveUsername } = useViewerSession();
+  const { username, usernameLoading, usernameMissing, emailMissing, resolveUsername } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
   const [unreadAlerts, setUnreadAlerts] = useState(0);
 
@@ -136,7 +136,10 @@ function HeaderMain() {
           </Link>{" "}
           |{" "}
           <Link style={{ color: "white" }} to="/profile">
-            {username || user?.email?.address || user?.wallet?.address || "profile"}
+            {username ||
+              (usernameLoading || !usernameMissing
+                ? "profile"
+                : user?.email?.address || user?.wallet?.address || "profile")}
           </Link>
         </>
       ) : (

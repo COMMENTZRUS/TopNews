@@ -24,4 +24,8 @@ dist-ssr
 *.sw?
 .vercel
 
+# Local environment files
+.env
+.env.*
+!.env.example
 .env.vercel.production

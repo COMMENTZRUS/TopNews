@@ -41,7 +41,7 @@ interface ThreadPayload {
 export default function MessagesPage() {
   const { username: routePeer } = useParams<{ username?: string }>();
   const navigate = useNavigate();
-  const { authenticated, login, getAccessToken } = usePrivy();
+  const { ready, authenticated, login, getAccessToken } = usePrivy();
 
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loadingInbox, setLoadingInbox] = useState(true);
@@ -230,7 +230,9 @@ export default function MessagesPage() {
       }
       contentStyle={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}
     >
-      {!authenticated ? (
+      {!ready ? (
+        <div style={{ padding: "16px 0", color: "#828282" }}>Loading messages...</div>
+      ) : !authenticated ? (
         <div style={{ padding: "16px 0" }}>
           <p>Sign in to view and send direct messages.</p>
           <button type="button" onClick={login} style={{ cursor: "pointer" }}>
@@ -342,9 +344,9 @@ export default function MessagesPage() {
               <div style={{ color: "#828282", padding: "24px 8px" }}>
                 Select a conversation on the left or enter a username to start a direct message.
                 <div style={{ marginTop: "8px", fontSize: "11px" }}>
-                  Configure your own free, reputation-gated, or paid USDC inbox rules on your{" "}
-                  <Link to="/profile" style={{ color: "#053eff", textDecoration: "underline" }}>
-                    profile page
+                  Configure your own free, reputation-gated, or paid USDC inbox rules in your{" "}
+                  <Link to="/profile/messages" style={{ color: "#053eff", textDecoration: "underline" }}>
+                    DM settings
                   </Link>
                   .
                 </div>

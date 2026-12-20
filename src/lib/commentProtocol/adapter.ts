@@ -90,29 +90,48 @@ function mapLegacyRow(
   };
 }
 
+const LEGACY_COMMENTS_BATCH_SIZE = 100;
+const LEGACY_REPLIES_BATCH_SIZE = 50;
+
+function chunkIds(ids: string[], maxSize: number): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += maxSize) {
+    chunks.push(ids.slice(i, i + maxSize));
+  }
+  return chunks;
+}
+
 async function fetchLegacyCommentsByIds(
   commentIds: string[],
   category: string,
   itemId: string,
   accessToken?: string | null,
 ): Promise<LegacyComment[]> {
-  const cleanIds = commentIds.map((x) => String(x || "").trim()).filter(Boolean);
+  const cleanIds = Array.from(
+    new Set(commentIds.map((x) => String(x || "").trim()).filter(Boolean)),
+  );
   if (cleanIds.length === 0) return [];
-  try {
-    const res = await apiFetch("/comments/comments/findbyIds", {
-      method: "POST",
-      token: accessToken,
-      json: { comments: cleanIds },
-    });
-    if (!res.ok) return [];
-    const rows = (await res.json()) as LegacyApiCommentRow[];
-    if (!Array.isArray(rows)) return [];
-    return rows
-      .filter((r) => r && (r._id || r.id))
-      .map((r) => mapLegacyRow(r, category, itemId));
-  } catch {
-    return [];
-  }
+  const chunks = chunkIds(cleanIds, LEGACY_COMMENTS_BATCH_SIZE);
+  const batches = await Promise.all(
+    chunks.map(async (batch) => {
+      try {
+        const res = await apiFetch("/comments/comments/findbyIds", {
+          method: "POST",
+          token: accessToken,
+          json: { comments: batch },
+        });
+        if (!res.ok) return [];
+        const rows = (await res.json()) as LegacyApiCommentRow[];
+        if (!Array.isArray(rows)) return [];
+        return rows
+          .filter((r) => r && (r._id || r.id))
+          .map((r) => mapLegacyRow(r, category, itemId));
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return batches.flat();
 }
 
 export async function fetchLegacyRepliesByIds(
@@ -121,25 +140,33 @@ export async function fetchLegacyRepliesByIds(
   itemId?: string,
   accessToken?: string | null,
 ): Promise<LegacyComment[]> {
-  const cleanIds = replyIds.map((x) => String(x || "").trim()).filter(Boolean);
+  const cleanIds = Array.from(
+    new Set(replyIds.map((x) => String(x || "").trim()).filter(Boolean)),
+  );
   if (cleanIds.length === 0) return [];
-  try {
-    const res = await apiFetch("/replies/replies/findbyIds", {
-      method: "POST",
-      token: accessToken,
-      json: { replies: cleanIds },
-    });
-    if (!res.ok) return [];
-    const rows = (await res.json()) as LegacyApiCommentRow[];
-    if (!Array.isArray(rows)) return [];
-    const cat = category ?? getCategoryKey();
-    const resolvedItem = itemId ?? getItemId();
-    return rows
-      .filter((r) => r && (r._id || r.id))
-      .map((r) => mapLegacyRow(r, cat, resolvedItem));
-  } catch {
-    return [];
-  }
+  const cat = category ?? getCategoryKey();
+  const resolvedItem = itemId ?? getItemId();
+  const chunks = chunkIds(cleanIds, LEGACY_REPLIES_BATCH_SIZE);
+  const batches = await Promise.all(
+    chunks.map(async (batch) => {
+      try {
+        const res = await apiFetch("/replies/replies/findbyIds", {
+          method: "POST",
+          token: accessToken,
+          json: { replies: batch },
+        });
+        if (!res.ok) return [];
+        const rows = (await res.json()) as LegacyApiCommentRow[];
+        if (!Array.isArray(rows)) return [];
+        return rows
+          .filter((r) => r && (r._id || r.id))
+          .map((r) => mapLegacyRow(r, cat, resolvedItem));
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return batches.flat();
 }
 
 function collectAuthorsAndWallets(
@@ -307,24 +334,6 @@ export async function fetchItemThreadComments(
   return enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
 }
 
-export class HumanVerificationRequiredError extends Error {
-  readonly code = "HUMAN_VERIFICATION_REQUIRED";
-  readonly verifyUrl: string;
-  readonly commentCount?: number;
-  readonly freeCommentLimit?: number;
-
-  constructor(
-    message: string,
-    opts?: { verifyUrl?: string; commentCount?: number; freeCommentLimit?: number },
-  ) {
-    super(message);
-    this.name = "HumanVerificationRequiredError";
-    this.verifyUrl = opts?.verifyUrl || "/profile?verifyHuman=1#humanity-verification";
-    this.commentCount = opts?.commentCount;
-    this.freeCommentLimit = opts?.freeCommentLimit;
-  }
-}
-
 export async function postItemComment(input: {
   body: string;
   pathPrefix?: string;
@@ -364,7 +373,7 @@ export async function postItemComment(input: {
 
   if (input.accessToken) {
     // Wait briefly so Railway clears its comment-count & feed caches and returns updated
-    // Humanity Protocol prize pool eligibility status (prompts user after 40 comments).
+    // Humanity Protocol prize pool eligibility status.
     await Promise.race([
       apiFetch("/users/me/comment-gate/record", {
         method: "POST",

@@ -64,16 +64,19 @@ export async function fetchHumanityStatus(
   return (await res.json()) as HumanityVerificationStatus;
 }
 
+export function isSafeRelativeReturnTo(path: string | null | undefined): path is string {
+  return typeof path === "string" && /^\/(?![/\\])/.test(path);
+}
+
 export async function startHumanityHandScan(
   token: string,
   returnTo?: string,
 ): Promise<void> {
-  const safeReturnTo =
-    returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")
-      ? returnTo
-      : typeof window !== "undefined"
-        ? `${window.location.pathname}${window.location.search}`
-        : "/profile/badges";
+  const safeReturnTo = isSafeRelativeReturnTo(returnTo)
+    ? returnTo
+    : typeof window !== "undefined"
+      ? `${window.location.pathname}${window.location.search}`
+      : "/profile/badges";
 
   const res = await apiFetch("/users/me/humanity/start", {
     method: "POST",
@@ -91,11 +94,21 @@ export async function startHumanityHandScan(
 
   const data = (await res.json()) as { authorizeUrl?: string };
   const authorizeUrl = (data?.authorizeUrl || "").trim();
-  if (!authorizeUrl || !/^https:\/\//i.test(authorizeUrl)) {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(authorizeUrl);
+  } catch {
+    throw new Error("Invalid Humanity Protocol authorization URL returned by server.");
+  }
+  const host = parsedUrl.hostname.toLowerCase();
+  if (
+    parsedUrl.protocol !== "https:" ||
+    (host !== "humanity.org" && !host.endsWith(".humanity.org"))
+  ) {
     throw new Error("Invalid Humanity Protocol authorization URL returned by server.");
   }
 
-  window.location.assign(authorizeUrl);
+  window.location.assign(parsedUrl.toString());
 }
 
 export async function completeHumanityCallback(

@@ -5,7 +5,11 @@ import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, extractApiError } from "../lib/apiClient";
 import { invalidateAllCachedFeeds, type CategoryItemsListMode } from "../lib/feedPrefetch";
-import { matchCategoryInstance, pathPrefixForCategoryKey } from "../lib/categoryInstances";
+import {
+  matchCategoryByPathname,
+  matchCategoryInstance,
+  pathPrefixForCategoryKey,
+} from "../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 
@@ -115,10 +119,76 @@ export default function CategoryInstancePage() {
   }, [parsed]);
 
   if (!parsed) {
+    const fallbackBoard = matchCategoryByPathname(pathname);
     return (
-      <div className="category-unknown" style={{ padding: 24, fontFamily: "sans-serif" }}>
-        Unknown category instance for <code>{pathname}</code>
-      </div>
+      <HnPageShell
+        wrapperClassName="category-instance-page"
+        accentColor={fallbackBoard?.accent ?? "#053eff"}
+        pathPrefix={fallbackBoard?.pathPrefix}
+        navLeft={
+          fallbackBoard ? (
+            <CategoryNavLinks pathPrefix={fallbackBoard.pathPrefix} title={fallbackBoard.title} />
+          ) : (
+            <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
+              <Link to="/" style={{ color: "white" }}>
+                TopNews Network
+              </Link>
+            </b>
+          )
+        }
+        footerMode="compact"
+        contentStyle={{
+          padding: "24px 20px",
+          fontFamily: "Verdana, Geneva, sans-serif",
+          fontSize: "12px",
+          color: "#222",
+        }}
+      >
+        <div
+          className="category-unknown"
+          style={{
+            maxWidth: "560px",
+            margin: "12px auto",
+            padding: "16px 18px",
+            backgroundColor: "#fff",
+            border: "1px solid #d5dede",
+            borderRadius: "4px",
+            textAlign: "left",
+            lineHeight: 1.6,
+          }}
+        >
+          <div style={{ fontSize: "14px", fontWeight: 700, color: "#111", marginBottom: "6px" }}>
+            Page not found
+          </div>
+          <p style={{ margin: "0 0 12px", color: "#555" }}>
+            We couldn&apos;t find a board view for <code>{pathname}</code>.
+          </p>
+          <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
+            {fallbackBoard ? (
+              <Link
+                to={fallbackBoard.pathPrefix}
+                style={{
+                  color: "#053eff",
+                  fontWeight: 700,
+                  textDecoration: "underline",
+                }}
+              >
+                ← Back to {fallbackBoard.title}
+              </Link>
+            ) : null}
+            <Link
+              to="/"
+              style={{
+                color: fallbackBoard ? "#555" : "#053eff",
+                fontWeight: fallbackBoard ? 400 : 700,
+                textDecoration: "underline",
+              }}
+            >
+              TopNews Network Home
+            </Link>
+          </div>
+        </div>
+      </HnPageShell>
     );
   }
 

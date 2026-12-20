@@ -14,7 +14,7 @@ interface UseCommentVoteOptions {
  */
 export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
   const { login, authenticated, getAccessToken, user } = usePrivy();
-  const { markItemUpvotedLocal } = useViewerSession();
+  const { markCommentUpvotedLocal } = useViewerSession();
   const pendingIdsRef = useRef<Set<string>>(new Set());
 
   const handleVoteComment = useCallback(
@@ -32,7 +32,7 @@ export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
 
       pendingIdsRef.current.add(commentId);
       const delta = isUpvote ? 1 : -1;
-      markItemUpvotedLocal(commentId, isUpvote);
+      markCommentUpvotedLocal(commentId, isUpvote);
       onAdjustPoints(commentId, delta);
 
       try {
@@ -43,13 +43,13 @@ export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
         });
       } catch (error) {
         console.error("Error voting on comment:", error);
-        markItemUpvotedLocal(commentId, !isUpvote);
+        markCommentUpvotedLocal(commentId, !isUpvote);
         onAdjustPoints(commentId, -delta);
       } finally {
         pendingIdsRef.current.delete(commentId);
       }
     },
-    [authenticated, getAccessToken, login, markItemUpvotedLocal, onAdjustPoints, user?.id],
+    [authenticated, getAccessToken, login, markCommentUpvotedLocal, onAdjustPoints, user?.id],
   );
 
   return { handleVoteComment };

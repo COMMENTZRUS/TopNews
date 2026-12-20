@@ -497,6 +497,7 @@ export default function LeaderboardPage() {
                           </Link>
                           <Link
                             to={`${selectedBoard.pathPrefix}?donate=1`}
+                            onClick={() => trackCategoryLinkClick(selectedBoard.categoryKey, "leaderboard")}
                             style={{
                               padding: "4px 9px",
                               backgroundColor: "#0d7a4f",

@@ -44,6 +44,7 @@ export interface WalletLike {
   connectorType?: string;
   isEmbedded?: boolean;
   signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>;
+  signMessage?: (...args: unknown[]) => Promise<unknown>;
 }
 
 export type SignMessageFn = (
@@ -93,6 +94,57 @@ interface AuthBridgeContextValue {
   upvotedSubmissionIds: Set<string>;
   refreshUpvotedIds: () => Promise<Set<string>>;
   markItemUpvotedLocal: (id: string, upvoted: boolean) => void;
+  markCommentUpvotedLocal: (id: string, upvoted: boolean) => void;
+}
+
+const UPVOTED_COMMENTS_KEY_PREFIX = "tn:upvotedComments:";
+const MAX_STORED_UPVOTED_COMMENTS = 500;
+
+function readStoredUpvotedComments(ownerId: string | null | undefined): string[] {
+  if (!ownerId || typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(`${UPVOTED_COMMENTS_KEY_PREFIX}${ownerId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === "string" && item.trim() && !seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    }
+    return out.slice(-MAX_STORED_UPVOTED_COMMENTS);
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredUpvotedComments(ownerId: string | null | undefined, ids: string[]): void {
+  if (!ownerId || typeof window === "undefined") return;
+  try {
+    const bounded = ids.slice(-MAX_STORED_UPVOTED_COMMENTS);
+    localStorage.setItem(`${UPVOTED_COMMENTS_KEY_PREFIX}${ownerId}`, JSON.stringify(bounded));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+function clearAllStoredUpvotedComments(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(UPVOTED_COMMENTS_KEY_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 function hasStoredPrivySession(): boolean {
@@ -147,7 +199,9 @@ const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
 
 export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const privyAppId = getResolvedPrivyAppId();
-  const hasStoredSession = Boolean(privyAppId) && hasStoredPrivySession();
+  const [hasStoredSession] = useState<boolean>(
+    () => Boolean(privyAppId) && hasStoredPrivySession(),
+  );
   const [privyEnabled, setPrivyEnabled] = useState<boolean>(
     () => hasStoredSession && isImmediateAuthRoute(),
   );
@@ -192,7 +246,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [hasStoredSession, privyEnabled]);
-  const [ready, setReady] = useState(false);
+  const [privyReady, setPrivyReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [user, setUser] = useState<AuthUserLike | null>(null);
   const [wallets, setWallets] = useState<WalletLike[]>([]);
@@ -202,6 +256,13 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [usernameMissing, setUsernameMissing] = useState(false);
   const [emailMissing, setEmailMissing] = useState(false);
   const [upvotedSubmissionIds, setUpvotedSubmissionIds] = useState<Set<string>>(() => new Set());
+
+  // When Privy is not enabled (no stored session), expose ready=true & authenticated=false
+  // immediately so auth-gated pages show Sign In UI instead of deadlocking on Loading.
+  const ready = privyEnabled ? privyReady : !hasStoredSession;
+
+  const ownerIdRef = useRef<string | null>(null);
+  ownerIdRef.current = user?.id ?? null;
 
   const pendingLoginRef = useRef(false);
   const loginCompleteCallbacksRef = useRef<Set<() => void>>(new Set());
@@ -245,7 +306,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       signMessage: snapshot.signMessage,
       ensureSolanaWallet: snapshot.ensureSolanaWallet,
     };
-    setReady(snapshot.ready);
+    setPrivyReady(snapshot.ready);
     setAuthenticated(snapshot.authenticated);
     setUser((prev) => {
       const prevAccounts = prev?.linkedAccounts ?? [];
@@ -279,7 +340,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             w.address === snapshot.wallets[i]?.address &&
             w.chainType === snapshot.wallets[i]?.chainType &&
             w.walletClientType === snapshot.wallets[i]?.walletClientType &&
-            w.isEmbedded === snapshot.wallets[i]?.isEmbedded,
+            w.isEmbedded === snapshot.wallets[i]?.isEmbedded &&
+            Boolean(w.signTransaction) === Boolean(snapshot.wallets[i]?.signTransaction) &&
+            Boolean(w.signMessage) === Boolean(snapshot.wallets[i]?.signMessage),
         )
       ) {
         return prev;
@@ -312,15 +375,15 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setPrivyEnabled(true);
       return;
     }
-    if (!ready) {
+    if (!privyReady) {
       pendingLoginRef.current = true;
       return;
     }
     actionsRef.current.login();
-  }, [privyAppId, privyEnabled, ready]);
+  }, [privyAppId, privyEnabled, privyReady]);
 
   const logout = useCallback(async () => {
-    if (privyEnabled && ready) {
+    if (privyEnabled && privyReady) {
       await actionsRef.current.logout();
     } else {
       try {
@@ -336,6 +399,8 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         /* ignore */
       }
     }
+    clearWebDelegatedSession();
+    clearAllStoredUpvotedComments();
     try {
       localStorage.removeItem("username");
       localStorage.removeItem("SelectedUser");
@@ -356,44 +421,44 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setAuthenticated(false);
     setUser(null);
     setWallets([]);
-  }, [privyEnabled, ready]);
+  }, [privyEnabled, privyReady]);
 
   const linkWallet = useCallback(
     (chainType?: LinkWalletChainFilter | unknown) => {
-      if (!privyAppId || !privyEnabled || !ready) return;
+      if (!privyAppId || !privyEnabled || !privyReady) return;
       actionsRef.current.linkWallet(chainType);
     },
-    [privyAppId, privyEnabled, ready],
+    [privyAppId, privyEnabled, privyReady],
   );
 
   const unlinkWallet = useCallback(
     async (address: string) => {
-      if (!privyAppId || !privyEnabled || !ready) {
+      if (!privyAppId || !privyEnabled || !privyReady) {
         throw new Error("Authentication not ready yet.");
       }
       await actionsRef.current.unlinkWallet(address);
     },
-    [privyAppId, privyEnabled, ready],
+    [privyAppId, privyEnabled, privyReady],
   );
 
   const linkTwitter = useCallback(() => {
-    if (!privyAppId || !privyEnabled || !ready) return;
+    if (!privyAppId || !privyEnabled || !privyReady) return;
     actionsRef.current.linkTwitter();
-  }, [privyAppId, privyEnabled, ready]);
+  }, [privyAppId, privyEnabled, privyReady]);
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
-    if (!privyEnabled || !ready) return null;
+    if (!privyEnabled || !privyReady) return null;
     return actionsRef.current.getAccessToken();
-  }, [privyEnabled, ready]);
+  }, [privyEnabled, privyReady]);
 
   const signMessage: SignMessageFn = useCallback(async (input, options) => {
     return actionsRef.current.signMessage(input, options);
   }, []);
 
   const ensureSolanaWallet = useCallback(async (): Promise<string | null> => {
-    if (!privyEnabled || !ready) return null;
+    if (!privyEnabled || !privyReady) return null;
     return actionsRef.current.ensureSolanaWallet();
-  }, [privyEnabled, ready]);
+  }, [privyEnabled, privyReady]);
 
   const registerLoginComplete = useCallback((cb: () => void) => {
     loginCompleteCallbacksRef.current.add(cb);
@@ -448,9 +513,11 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             const fetchedEmail = String(doc?.email || "").trim();
             if (doc?.id) setUserId(String(doc.id));
             if (Array.isArray(doc?.upvotedSubmissions)) {
-              setUpvotedSubmissionIds(
-                new Set(doc.upvotedSubmissions.map((id) => String(id))),
-              );
+              const merged = new Set<string>(doc.upvotedSubmissions.map((id) => String(id)));
+              for (const cid of readStoredUpvotedComments(privyId)) {
+                merged.add(cid);
+              }
+              setUpvotedSubmissionIds(merged);
             }
             if (fetched) {
               setCachedUsername(fetched, doc?.id ? String(doc.id) : undefined);
@@ -480,8 +547,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Fetch self profile + upvoted IDs once whenever authenticated user changes.
   useEffect(() => {
     if (authenticated && user?.id) {
+      const storedComments = readStoredUpvotedComments(user.id);
+      if (storedComments.length > 0) {
+        setUpvotedSubmissionIds((prev) => {
+          const next = new Set(prev);
+          for (const cid of storedComments) next.add(cid);
+          return next;
+        });
+      }
       void resolveUsername();
-    } else if (!authenticated && ready) {
+    } else if (!authenticated && privyReady) {
       setUsername(null);
       setUserId(null);
       setUsernameMissing(false);
@@ -494,7 +569,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         /* ignore */
       }
     }
-  }, [authenticated, user?.id, ready, resolveUsername]);
+  }, [authenticated, user?.id, privyReady, resolveUsername]);
 
   const refreshUpvotedIds = useCallback(async (): Promise<Set<string>> => {
     if (!authenticated) {
@@ -516,6 +591,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           ? data.upvotedSubmissions.map((id) => String(id))
           : [];
         const next = new Set(ids);
+        for (const cid of readStoredUpvotedComments(ownerIdRef.current)) {
+          next.add(cid);
+        }
         setUpvotedSubmissionIds(next);
         return next;
       } catch {
@@ -529,6 +607,21 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [authenticated]);
 
   const markItemUpvotedLocal = useCallback((id: string, upvoted: boolean) => {
+    setUpvotedSubmissionIds((prev) => {
+      const next = new Set(prev);
+      if (upvoted) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const markCommentUpvotedLocal = useCallback((id: string, upvoted: boolean) => {
+    const ownerId = ownerIdRef.current;
+    if (ownerId) {
+      const existing = readStoredUpvotedComments(ownerId).filter((x) => x !== id);
+      if (upvoted) existing.push(id);
+      writeStoredUpvotedComments(ownerId, existing);
+    }
     setUpvotedSubmissionIds((prev) => {
       const next = new Set(prev);
       if (upvoted) next.add(id);
@@ -563,6 +656,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       upvotedSubmissionIds,
       refreshUpvotedIds,
       markItemUpvotedLocal,
+      markCommentUpvotedLocal,
     }),
     [
       ready,
@@ -589,6 +683,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       upvotedSubmissionIds,
       refreshUpvotedIds,
       markItemUpvotedLocal,
+      markCommentUpvotedLocal,
     ],
   );
 
@@ -684,6 +779,7 @@ export function useViewerSession() {
     upvotedSubmissionIds,
     refreshUpvotedIds,
     markItemUpvotedLocal,
+    markCommentUpvotedLocal,
   } = useAuthBridge();
   return {
     username,
@@ -697,5 +793,6 @@ export function useViewerSession() {
     upvotedSubmissionIds,
     refreshUpvotedIds,
     markItemUpvotedLocal,
+    markCommentUpvotedLocal,
   };
 }
