@@ -32,12 +32,11 @@ function OpenSeaLogoIcon() {
     <svg
       width="18"
       height="18"
-      viewBox="0 0 90 90"
+      viewBox="14 14 62 62"
       fill="none"
       aria-hidden="true"
       style={{ flexShrink: 0, display: "block" }}
     >
-      <circle cx="45" cy="45" r="45" fill="#2081E2" />
       <path
         d="M22.2 46.5L22.4 46.2L35.9 25.1C36.1 24.8 36.6 24.8 36.8 25.2C39.1 30.3 41 37.9 40.3 42.3C40.1 43.9 39 46.2 38 47.8C37.9 48.1 37.7 48.4 37.5 48.7C37.4 48.8 37.3 48.9 37.1 48.9H22.6C22.2 48.9 22 48.5 22.2 46.5Z"
         fill="#FFFFFF"
@@ -517,13 +516,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                         alignItems: "center",
                         justifyContent: "center",
                         gap: "8px",
-                        backgroundColor: "#f5f8f8",
-                        color: "#111",
-                        border: "1px solid #d5d5d5",
+                        backgroundColor: "#2081E2",
+                        color: "#ffffff",
+                        border: "none",
                         borderRadius: "6px",
-                        padding: "10px 16px",
+                        padding: "11px 16px",
                         fontSize: "12.5px",
-                        fontWeight: 600,
+                        fontWeight: 700,
                         textDecoration: "none",
                       }}
                     >
@@ -611,13 +610,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                           alignItems: "center",
                           justifyContent: "center",
                           gap: "8px",
-                          backgroundColor: "#f5f8f8",
-                          color: "#111",
-                          border: "1px solid #d5d5d5",
+                          backgroundColor: "#2081E2",
+                          color: "#ffffff",
+                          border: "none",
                           borderRadius: "6px",
-                          padding: "10px 16px",
+                          padding: "11px 16px",
                           fontSize: "12.5px",
-                          fontWeight: 600,
+                          fontWeight: 700,
                           textDecoration: "none",
                         }}
                       >
