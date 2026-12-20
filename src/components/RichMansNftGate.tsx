@@ -325,18 +325,18 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
           <p
             style={{
               margin: choseRich ? "0 auto 18px" : "0 0 16px",
-              maxWidth: choseRich ? "375px" : undefined,
+              maxWidth: choseRich ? "400px" : undefined,
               fontSize: "12.5px",
               lineHeight: 1.55,
               color: "#444",
-              textWrap: choseRich ? "balance" : undefined,
             }}
           >
             {choseRich ? (
               <>
                 This ultra luxury news feed is token-gated to holders of the{" "}
-                <strong>Original Sixty Nine</strong> NFT collection on Ethereum. Sign in and link
-                your wallet to gain access.
+                <strong>Original Sixty Nine</strong> NFT collection on Ethereum.
+                <br />
+                Sign in and link your wallet to gain access.
               </>
             ) : (
               <>
