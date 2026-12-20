@@ -342,7 +342,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               <>
                 Welcome to the world&apos;s most luxurious news feed. You&apos;ve always wanted a
                 Hacker News instance with a 6 figure buy in, and now it&apos;s here. Are you ready
-                to upgrade to a richer and more exclusive news feed than MSM would ever allow?
+                to upgrade to a richer and more exclusive news experience than MSM would ever allow?
               </>
             )}
           </p>
