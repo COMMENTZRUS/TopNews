@@ -70,7 +70,7 @@ const RICH_MANS_FAQ: RichMansFaqItem[] = [
   {
     question: "What are the advantages of holding the Rich Man’s News jpeg?",
     answer:
-      "As one of the first 69 members of the A Rich Man’s News feed, your comments will always be weighted higher than anyone else's across the Top News ecosystem, which means you are first in line for all reward pools. While poors clamour to make the top 30 lists, you’ll get there comfortably every time with top tier karma.",
+      "As one of the first 69 members of A Rich Man’s News feed, your comments will always be weighted higher than anyone else's across the Top News ecosystem, which means you are first in line for all reward pools. While poors clamour to make the top 30 lists, you’ll get there comfortably every time with top tier karma.",
   },
   {
     question:
