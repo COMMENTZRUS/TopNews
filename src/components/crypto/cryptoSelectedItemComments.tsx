@@ -10,7 +10,6 @@ import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { AwardBountyButton, WinningAnswerBadge } from "../commentProtocol/BountyBadge";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
-import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import {
   fetchItemThreadComments,
   type LegacyComment,
@@ -334,21 +333,6 @@ const SelectedItemComments: React.FC<{
                           recipientUsername={comment.author}
                           onAwarded={handleBountyAwarded}
                         />
-                      ) : null}
-                      {resolvedItemId ? (
-                        <span>
-                          <Link
-                            className="cnContext"
-                            style={{ cursor: "pointer" }}
-                            id={`${resolvedItemId}%`}
-                            to={itemThreadHref(prefix, resolvedItemId)}
-                            onClick={() =>
-                              primeItemThreadNavigation(prefix, comment.category, resolvedItemId)
-                            }
-                          >
-                            | context
-                          </Link>{" "}
-                        </span>
                       ) : null}
                       {!comment.isLegacy ? (
                         <a
