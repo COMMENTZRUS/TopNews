@@ -6,11 +6,22 @@ import {
 import {
   CommentProtocolClient,
   flattenProtocolRoots,
+  isContentAddressedCommentId,
+  isValidCommentId,
   protocolNodeToLegacyComment,
+  safeArweaveUrl,
   TOPNEWS_APP_ID,
   type EarnedEmojiBadge,
+  type ForceIncludeIngestResponse,
+  type ForceIncludePrepareResponse,
   type LegacyComment,
+  type ProtocolCommentProof,
 } from "./constants";
+import {
+  recordWatchdogPost,
+  verifyCommentLocally,
+  verifyLegacyCommentTreeLocally,
+} from "./light-verifier";
 import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget, sha256Hex } from "./target";
 import { ensureOnChainProfile } from "./profile";
 import {
@@ -331,7 +342,8 @@ export async function fetchItemThreadComments(
 
   if (merged.length === 0) return [];
 
-  return enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
+  const enriched = await enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
+  return verifyLegacyCommentTreeLocally(enriched);
 }
 
 export async function postItemComment(input: {
@@ -352,11 +364,14 @@ export async function postItemComment(input: {
   const resolvedCategory = categoryKeyForPathPrefix(prefix);
   const target = itemThreadTargetUrl(prefix, id);
 
+  const cleanParentId =
+    input.parentId && isValidCommentId(input.parentId) ? input.parentId.trim() : null;
+
   const unsigned = await buildUnsignedComment({
     author: input.walletAddress,
     target,
     body: input.body,
-    parent: input.parentId ?? null,
+    parent: cleanParentId,
     client: "topnews-web",
   });
   const message = await buildSignatureMessageAsync(unsigned);
@@ -365,8 +380,19 @@ export async function postItemComment(input: {
 
   const posted = await client.postComment({
     comment: signed,
-    parentId: input.parentId ?? null,
+    parentId: cleanParentId,
     accessToken: input.accessToken,
+  });
+
+  // Cache the signed comment locally for the Watchdog + Solana Force-Include Escape Hatch.
+  recordWatchdogPost({
+    id: posted.id,
+    targetHash: posted.targetHash || signed.target_hash,
+    pathPrefix: prefix,
+    itemId: id,
+    bodyPreview: signed.body.slice(0, 140),
+    postedAt: Date.now(),
+    signedComment: signed,
   });
 
   invalidateAllCachedFeeds();
@@ -440,9 +466,37 @@ export async function postItemComment(input: {
     });
   }
 
+  const resolvedArweaveUrl = safeArweaveUrl(posted.arweaveTxId, posted.arweaveUrl);
+  const localVerification = await verifyCommentLocally({
+    id: posted.id,
+    body: signed.body,
+    authorWallet: input.walletAddress,
+    parentId: cleanParentId,
+    targetHash: posted.targetHash || signed.target_hash,
+    signature: signed.signature,
+    nonce: signed.nonce,
+    client: signed.client,
+    signedCreatedAt: signed.created_at,
+    createdAt: signed.created_at,
+    arweaveTxId: posted.arweaveTxId ?? null,
+    source: posted.source ?? "api",
+  });
+
   return {
     _id: posted.id,
     cid: posted.cid,
+    cidHash: posted.cidHash,
+    parentId: cleanParentId,
+    targetHash: posted.targetHash || signed.target_hash,
+    signature: signed.signature,
+    nonce: signed.nonce,
+    client: signed.client,
+    signedCreatedAt: signed.created_at,
+    contentAddressed: posted.contentAddressed ?? isContentAddressedCommentId(posted.id),
+    arweaveTxId: posted.arweaveTxId ?? null,
+    arweaveUrl: resolvedArweaveUrl,
+    source: posted.source ?? "api",
+    localVerification,
     author: input.authorLabel || input.walletAddress.slice(0, 8),
     comment: signed.body,
     createdAt: signed.created_at,
@@ -544,29 +598,33 @@ export async function fetchRecentComments(
     merged.push(c);
   }
   merged.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
-  return enrichCommentsWithAuthors(merged, false);
+  const enriched = await enrichCommentsWithAuthors(merged, false);
+  return verifyLegacyCommentTreeLocally(enriched);
 }
 
 export async function fetchSingleComment(
   commentId: string,
   opts?: { category?: string; itemId?: string; accessToken?: string | null; isReply?: boolean },
 ): Promise<LegacyComment | null> {
+  if (!isValidCommentId(commentId)) return null;
+  const cleanId = commentId.trim();
   const fallbackCategory = opts?.category ?? getCategoryKey();
   const fallbackItemId = opts?.itemId ?? getItemId();
   try {
-    const node = await client.fetchComment(commentId);
+    const node = await client.fetchComment(cleanId);
     const mapped = protocolNodeToLegacyComment(
       node,
       node.categoryTag ?? fallbackCategory,
       fallbackItemId,
     );
     const [enriched] = await enrichCommentsWithAuthors([mapped], false);
-    return enriched ?? mapped;
+    const [verified] = await verifyLegacyCommentTreeLocally([enriched ?? mapped]);
+    return verified ?? enriched ?? mapped;
   } catch {
     // Fallback to legacy Postgres comments or replies tables when not found on Comment Protocol.
     const legacyList = opts?.isReply
-      ? await fetchLegacyRepliesByIds([commentId], fallbackCategory, fallbackItemId, opts?.accessToken)
-      : await fetchLegacyCommentsByIds([commentId], fallbackCategory, fallbackItemId, opts?.accessToken);
+      ? await fetchLegacyRepliesByIds([cleanId], fallbackCategory, fallbackItemId, opts?.accessToken)
+      : await fetchLegacyCommentsByIds([cleanId], fallbackCategory, fallbackItemId, opts?.accessToken);
     const legacy = legacyList[0] ?? null;
     if (legacy) {
       const [enriched] = await enrichCommentsWithAuthors([legacy], false);
@@ -574,7 +632,7 @@ export async function fetchSingleComment(
     }
     if (!opts?.isReply) {
       const replyFallback = await fetchLegacyRepliesByIds(
-        [commentId],
+        [cleanId],
         fallbackCategory,
         fallbackItemId,
         opts?.accessToken,
@@ -586,6 +644,32 @@ export async function fetchSingleComment(
     }
     return null;
   }
+}
+
+export async function fetchCommentProof(commentId: string): Promise<ProtocolCommentProof | null> {
+  if (!isValidCommentId(commentId)) return null;
+  try {
+    return await client.fetchCommentProof(commentId.trim());
+  } catch {
+    return null;
+  }
+}
+
+export async function prepareForceIncludeComment(input: {
+  comment: Parameters<CommentProtocolClient["prepareForceIncludeComment"]>[0]["comment"];
+  feePayer?: string | null;
+}): Promise<ForceIncludePrepareResponse> {
+  return client.prepareForceIncludeComment({
+    comment: input.comment,
+    appId: TOPNEWS_APP_ID,
+    feePayer: input.feePayer,
+  });
+}
+
+export async function ingestForceIncludeTx(
+  txSignature: string,
+): Promise<ForceIncludeIngestResponse> {
+  return client.ingestForceIncludeTx(txSignature);
 }
 
 export { client as protocolClient };

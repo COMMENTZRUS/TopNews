@@ -14,6 +14,10 @@ import { UsdcWalletsPanel } from "./UsdcWalletsPanel";
 import { EarningsHistoryPanel } from "./EarningsHistoryPanel";
 import { UserBadgesPanel, type UserBadgesPayload } from "./UserBadgesPanel";
 import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
+import {
+  loadCustomIndexerOrigin,
+  saveCustomIndexerOrigin,
+} from "../../lib/commentProtocol/constants";
 
 interface User {
   id?: string;
@@ -148,6 +152,42 @@ const IndexCurrentUser: React.FC = () => {
     body: "",
     category: "",
   });
+
+  // Optional custom self-hosted community indexer override (read-only thread/proof endpoints)
+  const [showIndexerSettings, setShowIndexerSettings] = useState(false);
+  const [customIndexerInput, setCustomIndexerInput] = useState<string>(
+    () => loadCustomIndexerOrigin() || "",
+  );
+  const [activeCustomIndexer, setActiveCustomIndexer] = useState<string | null>(() =>
+    loadCustomIndexerOrigin(),
+  );
+  const [indexerMsg, setIndexerMsg] = useState<string | null>(null);
+  const [indexerError, setIndexerError] = useState<string | null>(null);
+
+  const handleSaveCustomIndexer = () => {
+    setIndexerMsg(null);
+    setIndexerError(null);
+    try {
+      const saved = saveCustomIndexerOrigin(customIndexerInput);
+      setActiveCustomIndexer(saved);
+      setCustomIndexerInput(saved || "");
+      setIndexerMsg(
+        saved
+          ? `Read-only thread & proof requests will now query ${saved}. Signatures are still verified locally in your browser.`
+          : "Reset to default read indexer.",
+      );
+    } catch (err) {
+      setIndexerError(err instanceof Error ? err.message : "Invalid indexer URL");
+    }
+  };
+
+  const handleResetCustomIndexer = () => {
+    saveCustomIndexerOrigin(null);
+    setActiveCustomIndexer(null);
+    setCustomIndexerInput("");
+    setIndexerError(null);
+    setIndexerMsg("Reset to default read indexer.");
+  };
 
   const loadProfile = useCallback(
     async (signal?: AbortSignal) => {
@@ -1020,6 +1060,63 @@ const IndexCurrentUser: React.FC = () => {
               </button>
               {jobError ? <span style={{ color: "#c00", fontSize: "11px" }}>{jobError}</span> : null}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* 6. Advanced: Custom Community Indexer Override (collapsible, zero visual clutter) */}
+      <div style={sectionCardStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <div>
+            <strong style={{ fontSize: "13px" }}>Community Indexer Node</strong>
+            <span style={{ marginLeft: "8px", fontSize: "11px", color: "#666" }}>
+              {activeCustomIndexer ? `Custom: ${activeCustomIndexer}` : "Default"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowIndexerSettings((v) => !v)}
+            style={{ fontSize: "11px", padding: "3px 10px", cursor: "pointer" }}
+          >
+            {showIndexerSettings ? "Hide" : "Configure"}
+          </button>
+        </div>
+
+        {showIndexerSettings && (
+          <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px", maxWidth: "560px" }}>
+            <div style={{ fontSize: "11px", color: "#555", lineHeight: 1.5 }}>
+              Optional read-only override for thread and cryptographic proof lookups. Point TopNews at
+              your own self-hosted indexer node (<code>https://...</code> or{" "}
+              <code>http://localhost:8787</code>). Every comment signature and Merkle proof is still
+              verified locally in your browser.
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+              <input
+                type="url"
+                value={customIndexerInput}
+                onChange={(e) => setCustomIndexerInput(e.target.value)}
+                placeholder="https://indexer.example.com or http://localhost:8787"
+                style={{ flex: 1, minWidth: "240px", padding: "4px 6px", fontSize: "12px" }}
+              />
+              <button
+                type="button"
+                onClick={handleSaveCustomIndexer}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+              >
+                Save
+              </button>
+              {activeCustomIndexer && (
+                <button
+                  type="button"
+                  onClick={handleResetCustomIndexer}
+                  style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+                >
+                  Reset Default
+                </button>
+              )}
+            </div>
+            {indexerMsg ? <div style={{ color: "#15803d", fontSize: "11px" }}>{indexerMsg}</div> : null}
+            {indexerError ? <div style={{ color: "#c00", fontSize: "11px" }}>{indexerError}</div> : null}
           </div>
         )}
       </div>

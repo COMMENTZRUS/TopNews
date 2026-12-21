@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { voteComment as voteProtocolComment } from "../lib/commentProtocol/adapter";
+import { isValidCommentId } from "../lib/commentProtocol/constants";
 
 interface UseCommentVoteOptions {
   onAdjustPoints: (commentId: string, delta: number) => void;
@@ -19,7 +20,7 @@ export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
 
   const handleVoteComment = useCallback(
     async (commentId: string, isUpvote: boolean, isLegacy = false, cid?: string) => {
-      if (!commentId || isLegacy || pendingIdsRef.current.has(commentId)) return;
+      if (!isValidCommentId(commentId) || isLegacy || pendingIdsRef.current.has(commentId)) return;
       if (!authenticated) {
         login();
         return;

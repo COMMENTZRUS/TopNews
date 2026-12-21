@@ -12,7 +12,11 @@ import { timeSince } from "../../lib/safeUrl";
 import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
 import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
 import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
-import type { EarnedEmojiBadge } from "../../lib/commentProtocol/constants";
+import type {
+  CommentSource,
+  EarnedEmojiBadge,
+  LocalVerificationResult,
+} from "../../lib/commentProtocol/constants";
 import { CommentTipButton } from "../commentProtocol/CommentTipButton";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { Og69Badge } from "../Og69Badge";
@@ -40,6 +44,12 @@ interface Reply {
   humanityTier?: number;
   onChainBatchId?: string | null;
   commitTxSignature?: string | null;
+  arweaveTxId?: string | null;
+  arweaveUrl?: string | null;
+  source?: CommentSource;
+  forceIncludeTxSig?: string | null;
+  contentAddressed?: boolean;
+  localVerification?: LocalVerificationResult;
   authorWallet?: string;
   og69Verified?: boolean;
   humanityVerified?: boolean;
@@ -66,6 +76,12 @@ function toReply(c: LegacyComment): Reply {
     humanityTier: c.humanityTier,
     onChainBatchId: c.onChainBatchId,
     commitTxSignature: c.commitTxSignature,
+    arweaveTxId: c.arweaveTxId,
+    arweaveUrl: c.arweaveUrl,
+    source: c.source,
+    forceIncludeTxSig: c.forceIncludeTxSig,
+    contentAddressed: c.contentAddressed,
+    localVerification: c.localVerification,
     authorWallet: c.authorWallet,
     og69Verified: c.og69Verified,
     humanityVerified: c.humanityVerified,
@@ -313,6 +329,12 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                             humanityTier={reply.humanityTier}
                             onChainBatchId={reply.onChainBatchId}
                             commitTxSignature={reply.commitTxSignature}
+                            arweaveTxId={reply.arweaveTxId}
+                            arweaveUrl={reply.arweaveUrl}
+                            source={reply.source}
+                            forceIncludeTxSig={reply.forceIncludeTxSig}
+                            contentAddressed={reply.contentAddressed}
+                            localVerification={reply.localVerification}
                             authorWallet={reply.authorWallet}
                             commentId={reply._id}
                           />

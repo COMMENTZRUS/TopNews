@@ -94,6 +94,12 @@ export const SelectedCommentCard: React.FC<{
                 humanityTier={comment.humanityTier}
                 onChainBatchId={comment.onChainBatchId}
                 commitTxSignature={comment.commitTxSignature}
+                arweaveTxId={comment.arweaveTxId}
+                arweaveUrl={comment.arweaveUrl}
+                source={comment.source}
+                forceIncludeTxSig={comment.forceIncludeTxSig}
+                contentAddressed={comment.contentAddressed}
+                localVerification={comment.localVerification}
                 authorWallet={comment.authorWallet}
                 commentId={comment._id}
               />

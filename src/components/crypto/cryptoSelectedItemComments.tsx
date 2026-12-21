@@ -16,6 +16,7 @@ import {
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
+import { ForceIncludeWatchdogBar } from "../commentProtocol/ForceIncludeWatchdogBar";
 import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
@@ -59,6 +60,7 @@ const SelectedItemComments: React.FC<{
       : "/crypto");
 
   const [comments, setComments] = useState<LegacyComment[]>([]);
+  const [threadLoaded, setThreadLoaded] = useState(false);
   const [pageNumber, setPageNumber] = useState(0);
   const [threadSort, setThreadSort] = useState<ThreadSort>("reputation");
   const [threadFilter, setThreadFilter] = useState<ThreadFilter>("all");
@@ -108,6 +110,7 @@ const SelectedItemComments: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
+    setThreadLoaded(false);
     void loadComments().then((list) => {
       if (cancelled) return;
       const fetched = list || [];
@@ -120,6 +123,7 @@ const SelectedItemComments: React.FC<{
               return [...pending, ...fetched];
             })();
       setComments(nextList);
+      setThreadLoaded(true);
       if (onTotalCountChange && threadFilter === "all") {
         const total = nextList.reduce((sum, c) => sum + 1 + countCommentTree(c), 0);
         onTotalCountChange(total);
@@ -193,6 +197,14 @@ const SelectedItemComments: React.FC<{
         onFilterChange={setThreadFilter}
         pathPrefix={resolvedPathPrefix}
         itemId={routeItemId}
+      />
+      <ForceIncludeWatchdogBar
+        pathPrefix={resolvedPathPrefix}
+        itemId={routeItemId}
+        loadedComments={comments}
+        threadLoaded={threadLoaded}
+        filterIsAll={threadFilter === "all"}
+        onIngested={() => setLocalRefresh((n) => n + 1)}
       />
       {pageComments.map((comment) => {
         if (!comment) return null;
@@ -292,6 +304,12 @@ const SelectedItemComments: React.FC<{
                             humanityTier={comment.humanityTier}
                             onChainBatchId={comment.onChainBatchId}
                             commitTxSignature={comment.commitTxSignature}
+                            arweaveTxId={comment.arweaveTxId}
+                            arweaveUrl={comment.arweaveUrl}
+                            source={comment.source}
+                            forceIncludeTxSig={comment.forceIncludeTxSig}
+                            contentAddressed={comment.contentAddressed}
+                            localVerification={comment.localVerification}
                             authorWallet={comment.authorWallet}
                             commentId={comment._id}
                             authorReputation={comment.authorReputation}
