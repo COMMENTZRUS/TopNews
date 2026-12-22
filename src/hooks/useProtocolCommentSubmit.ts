@@ -25,7 +25,7 @@ export interface SubmitProtocolCommentInput {
  * in-flight posting lock, signing, and error state.
  */
 export function useProtocolCommentSubmit() {
-  const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const { ready, authenticated, user, login, getAccessToken } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { signMessage } = useSignMessage();
   const { wallets, ensureSolanaWallet } = useWallets();
@@ -54,11 +54,12 @@ export function useProtocolCommentSubmit() {
       }
 
       const solanaWallet = selectSolanaWallet(wallets);
+      const ownerId = user?.id ?? null;
+      const existingWalletAddress =
+        solanaWallet?.address || solanaWallet?.walletAddress || null;
       const walletAddress =
-        solanaWallet?.address ||
-        solanaWallet?.walletAddress ||
-        (await ensureSolanaWallet());
-      if (!walletAddress) {
+        existingWalletAddress || (!ownerId ? await ensureSolanaWallet() : null);
+      if (!ownerId && !walletAddress) {
         setPostError(
           input.missingWalletMessage ?? "Connect a Solana wallet to post comments.",
         );
@@ -78,6 +79,8 @@ export function useProtocolCommentSubmit() {
           walletAddress,
           authorLabel: username,
           accessToken: token,
+          ownerId,
+          getAccessToken,
           signMessage: async (message, address) => {
             const { signature } = await signMessage(
               { message },
@@ -104,6 +107,7 @@ export function useProtocolCommentSubmit() {
       ready,
       resolveUsername,
       signMessage,
+      user?.id,
       wallets,
     ],
   );

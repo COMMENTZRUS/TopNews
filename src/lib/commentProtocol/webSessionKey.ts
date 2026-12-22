@@ -152,6 +152,19 @@ export async function getOrCreateWebDelegatedSession(
   return promise;
 }
 
+export async function signWebSessionMessage(
+  session: WebDelegatedSession,
+  message: string,
+): Promise<string> {
+  const secretKey = base64ToBytes(session.secretKeyBase64);
+  const cryptoKeyPair = await createKeyPairFromBytes(secretKey);
+  const sigBytes = await signBytes(
+    cryptoKeyPair.privateKey,
+    new TextEncoder().encode(message),
+  );
+  return getBase58Decoder().decode(sigBytes);
+}
+
 export async function signWebVotePayload(input: {
   session: WebDelegatedSession;
   commentId: string;
@@ -175,13 +188,7 @@ export async function signWebVotePayload(input: {
     client,
   ].join("\n");
 
-  const secretKey = base64ToBytes(input.session.secretKeyBase64);
-  const cryptoKeyPair = await createKeyPairFromBytes(secretKey);
-  const sigBytes = await signBytes(
-    cryptoKeyPair.privateKey,
-    new TextEncoder().encode(message),
-  );
-  const signature = getBase58Decoder().decode(sigBytes);
+  const signature = await signWebSessionMessage(input.session, message);
 
   return {
     protocol: PROTOCOL_NAME,

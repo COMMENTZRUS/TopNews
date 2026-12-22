@@ -27,6 +27,7 @@ import { ensureOnChainProfile } from "./profile";
 import {
   clearWebDelegatedSession,
   getOrCreateWebDelegatedSession,
+  signWebSessionMessage,
   signWebVotePayload,
 } from "./webSessionKey";
 import { apiFetch } from "../apiClient";
@@ -353,10 +354,12 @@ export async function postItemComment(input: {
   parentId?: string | null;
   parentAuthor?: string | null;
   parentAuthorWallet?: string | null;
-  signMessage: (message: string, address: string) => Promise<string>;
-  walletAddress: string;
+  signMessage?: (message: string, address: string) => Promise<string>;
+  walletAddress?: string | null;
   authorLabel?: string;
   accessToken?: string | null;
+  ownerId?: string | null;
+  getAccessToken?: () => Promise<string | null>;
   signTransaction?: (tx: Transaction) => Promise<Transaction>;
 }): Promise<LegacyComment> {
   const prefix = input.pathPrefix ?? getPathPrefix();
@@ -367,22 +370,76 @@ export async function postItemComment(input: {
   const cleanParentId =
     input.parentId && isValidCommentId(input.parentId) ? input.parentId.trim() : null;
 
-  const unsigned = await buildUnsignedComment({
-    author: input.walletAddress,
-    target,
-    body: input.body,
-    parent: cleanParentId,
-    client: "topnews-web",
-  });
-  const message = await buildSignatureMessageAsync(unsigned);
-  const signature = await input.signMessage(message, input.walletAddress);
-  const signed = attachSignature(unsigned, signature);
+  const tokenProvider = input.getAccessToken ?? (async () => input.accessToken ?? null);
 
-  const posted = await client.postComment({
-    comment: signed,
-    parentId: cleanParentId,
-    accessToken: input.accessToken,
-  });
+  let signed: ReturnType<typeof attachSignature> | null = null;
+  let posted: Awaited<ReturnType<CommentProtocolClient["postComment"]>> | null = null;
+  let authorWalletUsed = input.walletAddress?.trim() || "";
+  let usedDelegatedSession = false;
+
+  // Prefer silent ephemeral Ed25519 delegated session keys (zero wallet popups, even with Phantom linked).
+  if (input.ownerId && (input.accessToken || input.getAccessToken)) {
+    const attemptSessionPost = async () => {
+      const session = await getOrCreateWebDelegatedSession(tokenProvider, input.ownerId!);
+      if (!session) return false;
+      const unsigned = await buildUnsignedComment({
+        author: session.pubkey,
+        target,
+        body: input.body,
+        parent: cleanParentId,
+        client: "topnews-web",
+      });
+      const message = await buildSignatureMessageAsync(unsigned);
+      const signature = await signWebSessionMessage(session, message);
+      const candidateSigned = attachSignature(unsigned, signature);
+      const candidatePosted = await client.postComment({
+        comment: candidateSigned,
+        parentId: cleanParentId,
+        accessToken: session.sessionToken,
+      });
+      signed = candidateSigned;
+      posted = candidatePosted;
+      authorWalletUsed = session.pubkey;
+      usedDelegatedSession = true;
+      return true;
+    };
+
+    try {
+      await attemptSessionPost();
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401) {
+        // Delegated session expired or was revoked — clear and mint a fresh key once.
+        clearWebDelegatedSession();
+        await attemptSessionPost();
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  // Fallback to direct wallet signing if delegated session minting is unavailable.
+  if (!signed || !posted) {
+    if (!input.walletAddress || !input.signMessage) {
+      throw new Error("Could not initialize signing session. Please sign in again.");
+    }
+    const unsigned = await buildUnsignedComment({
+      author: input.walletAddress,
+      target,
+      body: input.body,
+      parent: cleanParentId,
+      client: "topnews-web",
+    });
+    const message = await buildSignatureMessageAsync(unsigned);
+    const signature = await input.signMessage(message, input.walletAddress);
+    signed = attachSignature(unsigned, signature);
+    posted = await client.postComment({
+      comment: signed,
+      parentId: cleanParentId,
+      accessToken: input.accessToken,
+    });
+    authorWalletUsed = input.walletAddress;
+  }
 
   // Cache the signed comment locally for the Watchdog + Solana Force-Include Escape Hatch.
   recordWatchdogPost({
@@ -425,7 +482,8 @@ export async function postItemComment(input: {
       new Promise<void>((resolve) => setTimeout(resolve, 1200)),
     ]);
 
-    const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signed.body);
+    const signedBody = signed.body;
+    const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signedBody);
     if (input.parentId || input.parentAuthor || input.parentAuthorWallet || hasMention) {
       void (async () => {
         try {
@@ -442,7 +500,7 @@ export async function postItemComment(input: {
             method: "POST",
             token: input.accessToken,
             json: {
-              body: signed.body,
+              body: signedBody,
               itemId: id,
               pathPrefix: prefix,
               parentAuthor,
@@ -456,7 +514,7 @@ export async function postItemComment(input: {
     }
   }
 
-  if (input.signTransaction) {
+  if (!usedDelegatedSession && input.signTransaction && input.walletAddress) {
     void ensureOnChainProfile({
       wallet: input.walletAddress,
       signTransaction: input.signTransaction,
@@ -470,7 +528,7 @@ export async function postItemComment(input: {
   const localVerification = await verifyCommentLocally({
     id: posted.id,
     body: signed.body,
-    authorWallet: input.walletAddress,
+    authorWallet: authorWalletUsed,
     parentId: cleanParentId,
     targetHash: posted.targetHash || signed.target_hash,
     signature: signed.signature,
@@ -497,7 +555,7 @@ export async function postItemComment(input: {
     arweaveUrl: resolvedArweaveUrl,
     source: posted.source ?? "api",
     localVerification,
-    author: input.authorLabel || input.walletAddress.slice(0, 8),
+    author: input.authorLabel || authorWalletUsed.slice(0, 8),
     comment: signed.body,
     createdAt: signed.created_at,
     points: 0,
@@ -505,7 +563,7 @@ export async function postItemComment(input: {
     replyNodes: [],
     item: id,
     category: resolvedCategory,
-    authorWallet: input.walletAddress,
+    authorWallet: authorWalletUsed,
   };
 }
 

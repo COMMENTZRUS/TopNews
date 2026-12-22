@@ -384,7 +384,11 @@ export class CommentProtocolClient {
     });
     if (!res.ok) {
       const err = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(err?.error ?? `Comment post failed (${res.status})`);
+      const error = new Error(err?.error ?? `Comment post failed (${res.status})`) as Error & {
+        status?: number;
+      };
+      error.status = res.status;
+      throw error;
     }
     return (await res.json()) as {
       id: string;
