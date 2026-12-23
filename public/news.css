@@ -598,40 +598,16 @@ and (max-width : 750px) {
 
   .tn-header-bar-left {
     width: auto;
-    min-width: 0;
     white-space: normal;
   }
 
   .tn-header-bar-mid {
     padding: 0 4px;
-    min-width: 0;
-    white-space: normal;
   }
 
   .tn-header-bar-right {
     width: auto;
-    min-width: 0;
-    white-space: normal;
-  }
-
-  .tn-header-bar-right .pagetop,
-  #hnmain > tbody > tr:first-child td:last-child .pagetop {
-    display: flex !important;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: center;
-    column-gap: 4px;
-    row-gap: 2px;
-    min-width: 0;
-  }
-
-  #hnmain > tbody > tr:first-child td:last-child .pagetop a[href="/profile"] {
-    display: inline-block;
-    max-width: 120px;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    vertical-align: bottom;
   }
 
   .tn-messages-sidebar {
