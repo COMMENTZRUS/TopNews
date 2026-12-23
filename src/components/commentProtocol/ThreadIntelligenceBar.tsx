@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { getCommentProtocolApiBase } from "../../lib/commentProtocol/constants";
-import { computeTargetHash, itemThreadTargetUrl } from "../../lib/commentProtocol/target";
+import { computeTargetHashAsync } from "@commentzrus/protocol-sdk/browser";
+import {
+  getCommentProtocolApiBase,
+  itemThreadTargetUrl,
+} from "../../lib/commentProtocol/constants";
 
 type Intel = {
   trustScore?: number;
@@ -29,7 +32,7 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId, inline = false }: Pr
     const target = itemThreadTargetUrl(pathPrefix, itemId);
     void (async () => {
       try {
-        const hash = await computeTargetHash(target.type, target.id);
+        const hash = await computeTargetHashAsync(target.type, target.id);
         if (controller.signal.aborted) return;
         const base = getCommentProtocolApiBase();
         const res = await fetch(

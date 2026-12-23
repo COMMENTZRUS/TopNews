@@ -1,22 +1,24 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Connection, Transaction } from "@solana/web3.js";
+import {
+  base64ToBytes,
+  computeTargetHashAsync,
+  detectMissingWatchdogPosts,
+  loadWatchdogPosts,
+  normalizeUrlTarget,
+  removeWatchdogPost,
+  type WatchdogPostRecord,
+} from "@commentzrus/protocol-sdk/browser";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import {
   ingestForceIncludeTx,
   prepareForceIncludeComment,
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
-import type { ForceIncludePrepareResponse } from "../../lib/commentProtocol/constants";
 import {
-  loadWatchdogPosts,
-  removeWatchdogPost,
-  type WatchdogPostRecord,
-} from "../../lib/commentProtocol/light-verifier";
-import {
-  computeTargetHash,
   itemThreadTargetUrl,
-  normalizeUrlTarget,
-} from "../../lib/commentProtocol/target";
+  type ForceIncludePrepareResponse,
+} from "../../lib/commentProtocol/constants";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 import {
   confirmSolanaSignatureHttp,
@@ -46,15 +48,6 @@ function collectCommentIds(nodes: LegacyComment[], out = new Set<string>()): Set
   return out;
 }
 
-function base64ToUint8Array(b64: string): Uint8Array {
-  const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
 export const ForceIncludeWatchdogBar: React.FC<Props> = ({
   pathPrefix,
   itemId,
@@ -67,9 +60,7 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
   const { wallets } = useWallets();
 
   const [targetHashes, setTargetHashes] = useState<string[]>([]);
-  const [watchdogPosts, setWatchdogPosts] = useState<WatchdogPostRecord[]>(() =>
-    loadWatchdogPosts(),
-  );
+  const [watchdogPosts, setWatchdogPosts] = useState<WatchdogPostRecord[]>([]);
   const [working, setWorking] = useState(false);
   const [prepared, setPrepared] = useState<ForceIncludePrepareResponse | null>(null);
   const [manualTxSig, setManualTxSig] = useState("");
@@ -78,7 +69,13 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
   const [ingestedTxSig, setIngestedTxSig] = useState<string | null>(null);
 
   useEffect(() => {
-    setWatchdogPosts(loadWatchdogPosts());
+    let cancelled = false;
+    void loadWatchdogPosts().then((posts) => {
+      if (!cancelled) setWatchdogPosts(posts);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadedComments]);
 
   useEffect(() => {
@@ -89,11 +86,11 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
     let cancelled = false;
     void (async () => {
       const target = itemThreadTargetUrl(pathPrefix, itemId);
-      const primaryHash = await computeTargetHash(target.type, target.id);
+      const primaryHash = await computeTargetHashAsync(target.type, target.id);
       const hashes = [primaryHash];
       if (target.id.includes("://topnews.network")) {
         const legacyUrl = normalizeUrlTarget(`https://toptop.network${pathPrefix}/item/${itemId}`);
-        const legacyHash = await computeTargetHash("url", legacyUrl);
+        const legacyHash = await computeTargetHashAsync("url", legacyUrl);
         hashes.push(legacyHash);
       }
       if (!cancelled) setTargetHashes(hashes);
@@ -109,8 +106,10 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
     }
     const targetSet = new Set(targetHashes);
     const loadedIds = collectCommentIds(loadedComments);
-    return watchdogPosts.filter(
-      (rec) => targetSet.has(rec.targetHash) && !loadedIds.has(rec.id),
+    return detectMissingWatchdogPosts(
+      watchdogPosts.filter((rec) => targetSet.has(rec.targetHash)),
+      loadedIds,
+      { gracePeriodMs: 0 },
     );
   }, [threadLoaded, filterIsAll, targetHashes, watchdogPosts, loadedComments]);
 
@@ -146,7 +145,7 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       if (prep.unsignedTxBase64 && (privySigner || injected)) {
         try {
           setStatusMsg("Sign the Solana Memo transaction in your wallet...");
-          const tx = Transaction.from(base64ToUint8Array(prep.unsignedTxBase64));
+          const tx = Transaction.from(base64ToBytes(prep.unsignedTxBase64));
           const token = authenticated ? await getAccessToken().catch(() => null) : null;
           const connection = new Connection(
             getSolanaRpcEndpoint(),
@@ -179,8 +178,8 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
             await confirmSolanaSignatureHttp(connection, txSig, "confirmed");
             setStatusMsg("Ingesting force-included comment from Solana L1...");
             await ingestForceIncludeTx(txSig);
-            removeWatchdogPost(record.id);
-            setWatchdogPosts(loadWatchdogPosts());
+            const remaining = await removeWatchdogPost(record.id);
+            setWatchdogPosts(remaining);
             setPrepared(null);
             setIngestedTxSig(txSig);
             setStatusMsg(null);
@@ -198,8 +197,9 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
         }
       }
 
+      const inboxPreview = prep.inboxAddress ? `${prep.inboxAddress.slice(0, 8)}…` : "configured inbox";
       setStatusMsg(
-        `Prepared ${prep.memoBytes}B SPL Memo payload. Broadcast to Solana with inbox key ${prep.inboxAddress.slice(0, 8)}… and paste the TX signature below to ingest.`,
+        `Prepared ${prep.memoBytes}B SPL Memo payload. Broadcast to Solana with inbox key ${inboxPreview} and paste the TX signature below to ingest.`,
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to prepare force-include payload.");
@@ -217,8 +217,12 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
     setStatusMsg("Verifying Solana L1 transaction and ingesting...");
     try {
       await ingestForceIncludeTx(sig);
-      if (activeRecord) removeWatchdogPost(activeRecord.id);
-      setWatchdogPosts(loadWatchdogPosts());
+      if (activeRecord) {
+        const remaining = await removeWatchdogPost(activeRecord.id);
+        setWatchdogPosts(remaining);
+      } else {
+        setWatchdogPosts(await loadWatchdogPosts());
+      }
       setPrepared(null);
       setManualTxSig("");
       setIngestedTxSig(sig);
@@ -302,8 +306,7 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
-                removeWatchdogPost(activeRecord.id);
-                setWatchdogPosts(loadWatchdogPosts());
+                void removeWatchdogPost(activeRecord.id).then(setWatchdogPosts);
               }}
               style={{
                 background: "none",

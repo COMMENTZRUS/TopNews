@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import { apiFetch } from "../../lib/apiClient";
-import { clearWebDelegatedSession } from "../../lib/commentProtocol/webSessionKey";
+import { clearWebDelegatedSession } from "@commentzrus/protocol-sdk/browser";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));

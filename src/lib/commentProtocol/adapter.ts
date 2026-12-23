@@ -1,35 +1,38 @@
 import {
+  CommentProtocolClient,
+  TOPNEWS_APP_ID,
   attachSignature,
   buildSignatureMessageAsync,
-  buildUnsignedComment,
-} from "./canonical-comment";
-import {
-  CommentProtocolClient,
-  flattenProtocolRoots,
+  buildUnsignedCommentAsync,
+  clearWebDelegatedSession,
+  computeTargetHashAsync,
+  getOrCreateWebDelegatedSession,
   isContentAddressedCommentId,
+  normalizeUrlTarget,
+  recordWatchdogPost,
+  sha256HexAsync,
+  signWebCommentPayload,
+  signWebVotePayload,
+  verifyCommentLocally,
+  type CanonicalCommentV1,
+} from "@commentzrus/protocol-sdk/browser";
+import {
+  flattenProtocolRoots,
+  getCommentProtocolApiBase,
   isValidCommentId,
+  itemThreadTargetUrl,
+  loadCustomIndexerOrigin,
   protocolNodeToLegacyComment,
   safeArweaveUrl,
-  TOPNEWS_APP_ID,
+  type CommentSource,
   type EarnedEmojiBadge,
   type ForceIncludeIngestResponse,
   type ForceIncludePrepareResponse,
   type LegacyComment,
+  type ProtocolCommentNode,
   type ProtocolCommentProof,
 } from "./constants";
-import {
-  recordWatchdogPost,
-  verifyCommentLocally,
-  verifyLegacyCommentTreeLocally,
-} from "./light-verifier";
-import { computeTargetHash, itemThreadTargetUrl, normalizeUrlTarget, sha256Hex } from "./target";
 import { ensureOnChainProfile } from "./profile";
-import {
-  clearWebDelegatedSession,
-  getOrCreateWebDelegatedSession,
-  signWebSessionMessage,
-  signWebVotePayload,
-} from "./webSessionKey";
 import { apiFetch } from "../apiClient";
 import { categoryKeyForPathPrefix } from "../categoryInstances";
 import { invalidateAllCachedFeeds } from "../feedPrefetch";
@@ -42,7 +45,89 @@ import type { Transaction } from "@solana/web3.js";
 
 export type { LegacyComment };
 
-const client = new CommentProtocolClient();
+const noStoreFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, cache: "no-store" });
+
+const client = new CommentProtocolClient(getCommentProtocolApiBase(), TOPNEWS_APP_ID, {
+  fetchImpl: noStoreFetch,
+});
+
+/**
+ * Read-only endpoints (`/api/v1/thread/:targetHash`, `/api/v1/comment/:commentId`,
+ * `/api/v1/comment/:commentId/proof`) respect the optional user-configured
+ * self-hosted community indexer override validated via `@commentzrus/protocol-sdk/browser`.
+ */
+function createReadClient(threadOpts?: { sort?: string; filter?: string }): CommentProtocolClient {
+  const customOrigin = loadCustomIndexerOrigin();
+  const baseUrl = customOrigin ?? getCommentProtocolApiBase();
+  return new CommentProtocolClient(baseUrl, TOPNEWS_APP_ID, {
+    fetchImpl: (input, init) => {
+      let url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (threadOpts && url.includes("/api/v1/thread/")) {
+        const extra = new URLSearchParams();
+        if (threadOpts.sort) extra.set("sort", threadOpts.sort);
+        if (threadOpts.filter) extra.set("filter", threadOpts.filter);
+        const qs = extra.toString();
+        if (qs) {
+          url = `${url}${url.includes("?") ? "&" : "?"}${qs}`;
+        }
+      }
+      return fetch(url, { ...init, cache: "no-store" });
+    },
+  });
+}
+
+async function verifyLegacyCommentTreeLocally(
+  nodes: LegacyComment[],
+  expectedTargetHash?: string,
+): Promise<LegacyComment[]> {
+  return Promise.all(
+    nodes.map(async (c) => {
+      const nextReplies = Array.isArray(c.replyNodes)
+        ? await verifyLegacyCommentTreeLocally(c.replyNodes, expectedTargetHash)
+        : c.replyNodes;
+      if (c.isLegacy) {
+        return nextReplies ? { ...c, replyNodes: nextReplies } : c;
+      }
+      const hasExplicitLeafHash = Boolean(c.leafHash);
+      const localVerification = await verifyCommentLocally(
+        {
+          id: c._id,
+          appId: TOPNEWS_APP_ID,
+          body: c.comment,
+          authorWallet: c.authorWallet,
+          parentId: c.parentId ?? null,
+          targetHash: c.targetHash,
+          cidHash: hasExplicitLeafHash ? c.cidHash : undefined,
+          signature: c.signature,
+          nonce: c.nonce,
+          client: c.client,
+          signedCreatedAt: c.signedCreatedAt,
+          createdAt: c.createdAt,
+          merkleRoot: c.merkleRoot,
+          leafHash: c.leafHash ?? c.cidHash,
+          leafIndex: c.leafIndex,
+          merkleProof: c.merkleProof,
+          arweaveTxId: c.arweaveTxId,
+          source: c.source,
+        },
+        expectedTargetHash
+          ? { expectedTargetHash, appId: TOPNEWS_APP_ID }
+          : { appId: TOPNEWS_APP_ID },
+      );
+      return {
+        ...c,
+        localVerification,
+        ...(nextReplies ? { replyNodes: nextReplies } : {}),
+      };
+    }),
+  );
+}
 
 function getPathPrefix(): string {
   return localStorage.getItem("tnItemPathPrefix") || "/crypto";
@@ -302,17 +387,26 @@ export async function fetchItemThreadComments(
     filter: opts?.filter ?? "all",
   };
 
+  let activeTargetHash: string | undefined;
+
   const fetchProtocolComments = async (): Promise<LegacyComment[]> => {
     try {
+      const readClient = createReadClient(threadOpts);
       const target = itemThreadTargetUrl(prefix, id);
-      const targetHash = await computeTargetHash(target.type, target.id);
-      let tree = await client.fetchThread(targetHash, TOPNEWS_APP_ID, threadOpts);
+      const targetHash = await computeTargetHashAsync(target.type, target.id);
+      activeTargetHash = targetHash;
+      let tree = (await readClient.fetchThread(targetHash, TOPNEWS_APP_ID)) as ProtocolCommentNode[];
 
       // Also check historical toptop.network target hash if no comments exist yet under topnews.network.
       if (tree.length === 0 && target.id.includes("://topnews.network")) {
         const legacyTargetUrl = normalizeUrlTarget(`https://toptop.network${prefix}/item/${id}`);
-        const legacyHash = await computeTargetHash("url", legacyTargetUrl);
-        tree = await client.fetchThread(legacyHash, TOPNEWS_APP_ID, threadOpts).catch(() => []);
+        const legacyHash = await computeTargetHashAsync("url", legacyTargetUrl);
+        tree = (await readClient
+          .fetchThread(legacyHash, TOPNEWS_APP_ID)
+          .catch(() => [])) as ProtocolCommentNode[];
+        if (tree.length > 0) {
+          activeTargetHash = legacyHash;
+        }
       }
 
       return flattenProtocolRoots(tree, cat, id);
@@ -344,8 +438,15 @@ export async function fetchItemThreadComments(
   if (merged.length === 0) return [];
 
   const enriched = await enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
-  return verifyLegacyCommentTreeLocally(enriched);
+  return verifyLegacyCommentTreeLocally(enriched, activeTargetHash);
 }
+
+type PostedCommentResult = Awaited<ReturnType<CommentProtocolClient["postComment"]>> & {
+  contentAddressed?: boolean;
+  arweaveTxId?: string | null;
+  arweaveUrl?: string | null;
+  source?: CommentSource;
+};
 
 export async function postItemComment(input: {
   body: string;
@@ -372,31 +473,30 @@ export async function postItemComment(input: {
 
   const tokenProvider = input.getAccessToken ?? (async () => input.accessToken ?? null);
 
-  let signed: ReturnType<typeof attachSignature> | null = null;
-  let posted: Awaited<ReturnType<CommentProtocolClient["postComment"]>> | null = null;
+  let signed: CanonicalCommentV1 | null = null;
+  let posted: PostedCommentResult | null = null;
   let authorWalletUsed = input.walletAddress?.trim() || "";
   let usedDelegatedSession = false;
 
   // Prefer silent ephemeral Ed25519 delegated session keys (zero wallet popups, even with Phantom linked).
   if (input.ownerId && (input.accessToken || input.getAccessToken)) {
     const attemptSessionPost = async () => {
-      const session = await getOrCreateWebDelegatedSession(tokenProvider, input.ownerId!);
+      const session = await getOrCreateWebDelegatedSession(tokenProvider, input.ownerId!, {
+        baseUrl: getCommentProtocolApiBase(),
+      });
       if (!session) return false;
-      const unsigned = await buildUnsignedComment({
-        author: session.pubkey,
+      const candidateSigned = await signWebCommentPayload({
+        session,
         target,
         body: input.body,
         parent: cleanParentId,
         client: "topnews-web",
       });
-      const message = await buildSignatureMessageAsync(unsigned);
-      const signature = await signWebSessionMessage(session, message);
-      const candidateSigned = attachSignature(unsigned, signature);
-      const candidatePosted = await client.postComment({
+      const candidatePosted = (await client.postComment({
         comment: candidateSigned,
         parentId: cleanParentId,
         accessToken: session.sessionToken,
-      });
+      })) as PostedCommentResult;
       signed = candidateSigned;
       posted = candidatePosted;
       authorWalletUsed = session.pubkey;
@@ -423,7 +523,7 @@ export async function postItemComment(input: {
     if (!input.walletAddress || !input.signMessage) {
       throw new Error("Could not initialize signing session. Please sign in again.");
     }
-    const unsigned = await buildUnsignedComment({
+    const unsigned = await buildUnsignedCommentAsync({
       author: input.walletAddress,
       target,
       body: input.body,
@@ -433,16 +533,16 @@ export async function postItemComment(input: {
     const message = await buildSignatureMessageAsync(unsigned);
     const signature = await input.signMessage(message, input.walletAddress);
     signed = attachSignature(unsigned, signature);
-    posted = await client.postComment({
+    posted = (await client.postComment({
       comment: signed,
       parentId: cleanParentId,
       accessToken: input.accessToken,
-    });
+    })) as PostedCommentResult;
     authorWalletUsed = input.walletAddress;
   }
 
   // Cache the signed comment locally for the Watchdog + Solana Force-Include Escape Hatch.
-  recordWatchdogPost({
+  void recordWatchdogPost({
     id: posted.id,
     targetHash: posted.targetHash || signed.target_hash,
     pathPrefix: prefix,
@@ -490,7 +590,9 @@ export async function postItemComment(input: {
           let parentAuthor = input.parentAuthor ?? null;
           let parentAuthorWallet = input.parentAuthorWallet ?? null;
           if (input.parentId && !parentAuthor && !parentAuthorWallet) {
-            const parentNode = await client.fetchComment(input.parentId).catch(() => null);
+            const parentNode = await createReadClient()
+              .fetchComment(input.parentId)
+              .catch(() => null);
             if (parentNode) {
               parentAuthor = parentNode.authorUsername ?? null;
               parentAuthorWallet = parentNode.authorWallet ?? null;
@@ -525,20 +627,24 @@ export async function postItemComment(input: {
   }
 
   const resolvedArweaveUrl = safeArweaveUrl(posted.arweaveTxId, posted.arweaveUrl);
-  const localVerification = await verifyCommentLocally({
-    id: posted.id,
-    body: signed.body,
-    authorWallet: authorWalletUsed,
-    parentId: cleanParentId,
-    targetHash: posted.targetHash || signed.target_hash,
-    signature: signed.signature,
-    nonce: signed.nonce,
-    client: signed.client,
-    signedCreatedAt: signed.created_at,
-    createdAt: signed.created_at,
-    arweaveTxId: posted.arweaveTxId ?? null,
-    source: posted.source ?? "api",
-  });
+  const localVerification = await verifyCommentLocally(
+    {
+      id: posted.id,
+      appId: TOPNEWS_APP_ID,
+      body: signed.body,
+      authorWallet: authorWalletUsed,
+      parentId: cleanParentId,
+      targetHash: posted.targetHash || signed.target_hash,
+      signature: signed.signature,
+      nonce: signed.nonce,
+      client: signed.client,
+      signedCreatedAt: signed.created_at,
+      createdAt: signed.created_at,
+      arweaveTxId: posted.arweaveTxId ?? null,
+      source: posted.source ?? "api",
+    },
+    { expectedTargetHash: posted.targetHash || signed.target_hash, appId: TOPNEWS_APP_ID },
+  );
 
   return {
     _id: posted.id,
@@ -577,6 +683,10 @@ export async function voteComment(
     getAccessToken?: () => Promise<string | null>;
   },
 ): Promise<void> {
+  if (!isValidCommentId(commentId)) {
+    throw new Error("Invalid commentId");
+  }
+  const cleanId = commentId.trim();
   const voteType = isUpvote ? "up" : "down";
   const value: 1 | -1 = isUpvote ? 1 : -1;
   const ownerId = opts?.ownerId ?? null;
@@ -585,23 +695,25 @@ export async function voteComment(
   // Resolve CID for Option 3 `comment_cid_hash = sha256(cid)`.
   let cid = opts?.cid?.trim() || "";
   if (!cid && ownerId) {
-    const node = await client.fetchComment(commentId).catch(() => null);
+    const node = await createReadClient().fetchComment(cleanId).catch(() => null);
     cid = node?.cid?.trim() || "";
   }
 
   if (cid && ownerId) {
-    const commentCidHash = await sha256Hex(cid);
+    const commentCidHash = await sha256HexAsync(cid);
     const attemptSignedVote = async () => {
-      const session = await getOrCreateWebDelegatedSession(tokenProvider, ownerId);
+      const session = await getOrCreateWebDelegatedSession(tokenProvider, ownerId, {
+        baseUrl: getCommentProtocolApiBase(),
+      });
       if (!session) return false;
-      const signedVote = await signWebVotePayload({
+      const signedVote = signWebVotePayload({
         session,
-        commentId,
+        commentId: cleanId,
         commentCidHash,
         value,
         client: "topnews-web",
       });
-      await client.voteComment(commentId, voteType, session.sessionToken, signedVote);
+      await client.voteComment(cleanId, voteType, session.sessionToken, signedVote);
       return true;
     };
 
@@ -622,7 +734,7 @@ export async function voteComment(
   }
 
   // Fallback to Privy Bearer token if delegated session minting is unavailable.
-  await client.voteComment(commentId, voteType, accessToken);
+  await client.voteComment(cleanId, voteType, accessToken);
 }
 
 export async function fetchRecentComments(
@@ -631,7 +743,10 @@ export async function fetchRecentComments(
   accessToken?: string | null,
 ): Promise<LegacyComment[]> {
   const [protocolComments, legacyComments] = await Promise.all([
-    client.fetchRecentComments({ category: categoryKey, page }).catch(() => []),
+    client
+      .fetchRecentComments({ appId: TOPNEWS_APP_ID, category: categoryKey, page })
+      .then((rows) => rows as LegacyComment[])
+      .catch(() => [] as LegacyComment[]),
     apiFetch("/comments/comments/newest/pages/cat", {
       method: "PUT",
       token: accessToken,
@@ -669,7 +784,7 @@ export async function fetchSingleComment(
   const fallbackCategory = opts?.category ?? getCategoryKey();
   const fallbackItemId = opts?.itemId ?? getItemId();
   try {
-    const node = await client.fetchComment(cleanId);
+    const node = (await createReadClient().fetchComment(cleanId)) as ProtocolCommentNode;
     const mapped = protocolNodeToLegacyComment(
       node,
       node.categoryTag ?? fallbackCategory,
@@ -707,27 +822,36 @@ export async function fetchSingleComment(
 export async function fetchCommentProof(commentId: string): Promise<ProtocolCommentProof | null> {
   if (!isValidCommentId(commentId)) return null;
   try {
-    return await client.fetchCommentProof(commentId.trim());
+    return (await createReadClient().fetchCommentProof(commentId.trim())) as ProtocolCommentProof;
   } catch {
     return null;
   }
 }
 
 export async function prepareForceIncludeComment(input: {
-  comment: Parameters<CommentProtocolClient["prepareForceIncludeComment"]>[0]["comment"];
+  comment: CanonicalCommentV1;
   feePayer?: string | null;
 }): Promise<ForceIncludePrepareResponse> {
-  return client.prepareForceIncludeComment({
-    comment: input.comment,
+  const prep = (await client.prepareForceInclude({
+    kind: "comment",
     appId: TOPNEWS_APP_ID,
+    comment: input.comment,
     feePayer: input.feePayer,
-  });
+  })) as ForceIncludePrepareResponse;
+  if (!prep?.memoText) {
+    throw new Error("Force-include prepare returned an empty memo payload");
+  }
+  return prep;
 }
 
 export async function ingestForceIncludeTx(
   txSignature: string,
 ): Promise<ForceIncludeIngestResponse> {
-  return client.ingestForceIncludeTx(txSignature);
+  const res = await client.ingestForceInclude(txSignature);
+  if (!res?.ok) {
+    throw new Error("Force-include ingest failed");
+  }
+  return res;
 }
 
 export { client as protocolClient };

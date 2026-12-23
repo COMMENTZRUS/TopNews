@@ -1,34 +1,66 @@
-export const PROTOCOL_NAME = "comment-protocol";
-export const COMMENT_SCHEMA = "comment.v1";
-export const SIGNATURE_DOMAIN = "COMMENT_PROTOCOL_COMMENT_V1";
-export const MAX_BODY_LENGTH = 4000;
-export const TOPNEWS_APP_ID = "topnews";
+import {
+  ARWEAVE_TX_ID_RE,
+  COMMENT_SCHEMA,
+  CONTENT_ADDRESSED_COMMENT_ID_RE,
+  MAX_BODY_LENGTH,
+  PROTOCOL_NAME,
+  SIGNATURE_DOMAIN,
+  TOPNEWS_APP_ID,
+  buildSafeArweaveUrl,
+  isContentAddressedCommentId,
+  itemIdFromTargetUrl,
+  itemThreadTargetUrl as sdkItemThreadTargetUrl,
+  validateCustomIndexerOrigin,
+  type BodyFormat,
+  type CanonicalCommentV1,
+  type CommentProofResponse,
+  type CommentTarget,
+  type CommentTargetType,
+  type IngestForceIncludeResponse,
+  type LocalVerificationResult,
+  type PrepareForceIncludeResponse,
+  type ProtocolCommentNode as SdkProtocolCommentNode,
+} from "@commentzrus/protocol-sdk/browser";
 
-/** Deterministic 64-char lowercase hex content-addressed commentId (`sha256(canonicalJson)`). */
-export const CONTENT_ADDRESSED_COMMENT_ID_RE = /^[a-f0-9]{64}$/;
+export {
+  ARWEAVE_TX_ID_RE,
+  COMMENT_SCHEMA,
+  CONTENT_ADDRESSED_COMMENT_ID_RE,
+  MAX_BODY_LENGTH,
+  PROTOCOL_NAME,
+  SIGNATURE_DOMAIN,
+  TOPNEWS_APP_ID,
+  isContentAddressedCommentId,
+  validateCustomIndexerOrigin,
+};
+
+export type {
+  BodyFormat,
+  CanonicalCommentV1,
+  CommentProofResponse,
+  CommentTarget,
+  CommentTargetType,
+  IngestForceIncludeResponse,
+  LocalVerificationResult,
+};
+
 /** Accepts both 64-char content-addressed hex IDs and legacy CUIDs / Mongo ObjectIds. */
 export const VALID_COMMENT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
-/** Valid Arweave transaction IDs are 43-char URL-safe base64 strings. */
-export const ARWEAVE_TX_ID_RE = /^[A-Za-z0-9_-]{43}$/;
-
-export function isContentAddressedCommentId(id?: string | null): boolean {
-  return typeof id === "string" && CONTENT_ADDRESSED_COMMENT_ID_RE.test(id.trim());
-}
 
 export function isValidCommentId(id?: string | null): boolean {
   if (typeof id !== "string") return false;
   const trimmed = id.trim();
-  return CONTENT_ADDRESSED_COMMENT_ID_RE.test(trimmed) || VALID_COMMENT_ID_RE.test(trimmed);
+  return isContentAddressedCommentId(trimmed) || VALID_COMMENT_ID_RE.test(trimmed);
 }
 
 export function safeArweaveUrl(
   arweaveTxId?: string | null,
   arweaveUrl?: string | null,
 ): string | null {
-  const cleanId = typeof arweaveTxId === "string" ? arweaveTxId.trim() : "";
-  if (cleanId && ARWEAVE_TX_ID_RE.test(cleanId)) {
-    return `https://arweave.net/${encodeURIComponent(cleanId)}`;
-  }
+  const fromTxId = buildSafeArweaveUrl(
+    typeof arweaveTxId === "string" ? arweaveTxId.trim() : arweaveTxId,
+  );
+  if (fromTxId) return fromTxId;
   const cleanUrl = typeof arweaveUrl === "string" ? arweaveUrl.trim() : "";
   if (cleanUrl) {
     try {
@@ -43,138 +75,36 @@ export function safeArweaveUrl(
   return null;
 }
 
-export type LocalVerificationResult = {
-  status: "verified" | "tampered" | "legacy";
-  sigValid: boolean | null;
-  merkleValid: boolean | null;
-  contentAddressed: boolean;
-  summary: string;
-};
-
 export type CommentSource = "api" | "solana_force_include" | string;
 
-export type CommentTargetType =
-  | "url"
-  | "domain"
-  | "solana_account"
-  | "token_mint"
-  | "nft_mint"
-  | "transaction"
-  | "dao_proposal"
-  | "app_thread";
-
-export type CommentTarget = {
-  type: CommentTargetType;
-  id: string;
-};
-
-export type BodyFormat = "plain_text" | "markdown" | "limited_markdown";
-
-export type CanonicalCommentV1 = {
-  protocol: typeof PROTOCOL_NAME;
-  schema: typeof COMMENT_SCHEMA;
-  author: string;
-  target: CommentTarget;
-  target_hash: string;
-  parent: string | null;
-  body: string;
-  body_format: BodyFormat;
-  created_at: string;
-  nonce: string;
-  client: string;
-  signature: string;
-};
-
-export type ProtocolCommentNode = {
-  id: string;
-  appId?: string;
-  targetHash?: string;
+export type ProtocolCommentNode = SdkProtocolCommentNode & {
   targetType?: string;
-  targetId?: string;
-  authorWallet: string;
-  authorUsername?: string | null;
-  parentId: string | null;
-  body: string;
   bodyFormat?: string;
-  cid: string;
-  cidHash?: string;
-  signature?: string;
-  nonce?: string;
-  client?: string;
-  signedCreatedAt?: string;
   contentAddressed?: boolean;
-  score: number;
-  upvotes: number;
-  downvotes: number;
-  commitmentStatus: string;
   authorHumanityTier?: number;
   authorReputation?: number;
-  verifiedOnChain?: boolean;
   onChainBatchId?: string | null;
-  commitTxSignature?: string | null;
-  leafIndex?: number | null;
-  leafHash?: string | null;
-  merkleRoot?: string | null;
-  merkleProof?: string[] | null;
-  arweaveTxId?: string | null;
   arweaveUrl?: string | null;
-  source?: CommentSource;
   forceIncludeTxSig?: string | null;
-  categoryTag?: string | null;
   hasActiveStake?: boolean;
   commentKind?: string;
-  createdAt: string;
   replies: ProtocolCommentNode[];
 };
 
-export type ProtocolCommentProof = {
-  commentId: string;
-  contentAddressed?: boolean;
-  cid: string;
-  cidHash?: string;
-  verified: boolean;
-  origin?: string;
-  source?: CommentSource;
-  forceIncludeTxSig?: string | null;
-  batchId?: string | null;
-  batchDbId?: string | null;
-  treeId?: string | null;
-  leafIndex?: number | null;
-  leafHash?: string | null;
-  merkleRoot?: string | null;
-  merkleProof?: string[];
-  solanaTx?: string | null;
+export type ProtocolCommentProof = CommentProofResponse & {
   commitTxSignature?: string | null;
-  solanaRecord?: string | null;
-  manifestCid?: string | null;
-  arweaveTxId?: string | null;
-  arweaveUrl?: string | null;
-  commitmentStatus?: string;
-  signature?: string;
-  nonce?: string;
-  client?: string;
   signedCreatedAt?: string;
   targetHash?: string;
-  object?: CanonicalCommentV1 | null;
 };
 
-export type ForceIncludePrepareResponse = {
-  kind: "comment" | "vote";
-  memoProgramId: string;
-  inboxAddress: string;
-  memoText: string;
-  memoBytes: number;
+export type ForceIncludePrepareResponse = PrepareForceIncludeResponse & {
+  inboxAddress?: string;
   commentId?: string;
   arweaveTxId?: string | null;
   cid?: string | null;
-  unsignedTxBase64?: string | null;
 };
 
-export type ForceIncludeIngestResponse = {
-  ok: boolean;
-  ingestedComments: string[];
-  ingestedVotes: string[];
-};
+export type ForceIncludeIngestResponse = IngestForceIncludeResponse;
 
 export type EarnedEmojiBadge = {
   id: string;
@@ -246,12 +176,7 @@ export function loadCustomIndexerOrigin(): string | null {
   try {
     const val = window.localStorage.getItem(CUSTOM_INDEXER_STORAGE_KEY);
     if (!val || !val.trim()) return null;
-    const parsed = new URL(val.trim());
-    const isLocal =
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
-    if (parsed.protocol !== "https:" && !isLocal) return null;
-    return parsed.origin;
+    return validateCustomIndexerOrigin(val, { allowDevLocalhost: true });
   } catch {
     return null;
   }
@@ -263,14 +188,10 @@ export function saveCustomIndexerOrigin(origin: string | null): string | null {
     window.localStorage.removeItem(CUSTOM_INDEXER_STORAGE_KEY);
     return null;
   }
-  const parsed = new URL(origin.trim());
-  const isLocal =
-    parsed.protocol === "http:" &&
-    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
-  if (parsed.protocol !== "https:" && !isLocal) {
+  const clean = validateCustomIndexerOrigin(origin, { allowDevLocalhost: true });
+  if (!clean) {
     throw new Error("Indexer URL must use https:// (or http://localhost for local nodes).");
   }
-  const clean = parsed.origin;
   window.localStorage.setItem(CUSTOM_INDEXER_STORAGE_KEY, clean);
   return clean;
 }
@@ -289,218 +210,14 @@ export function getCommentProtocolApiBase(): string {
   return trimmed || "https://www.commentprotocol.com";
 }
 
-export class CommentProtocolClient {
-  constructor(
-    private readonly baseUrl: string = getCommentProtocolApiBase(),
-    private readonly defaultAppId = TOPNEWS_APP_ID,
-  ) {}
+const CANONICAL_PUBLIC_ORIGIN = (
+  import.meta.env.VITE_CANONICAL_PUBLIC_ORIGIN || "https://topnews.network"
+)
+  .trim()
+  .replace(/\/+$/, "");
 
-  private url(path: string): string {
-    return `${this.baseUrl.replace(/\/$/, "")}${path}`;
-  }
-
-  /**
-   * Read-only endpoints (`/api/v1/thread/:targetHash`, `/api/v1/comment/:commentId`,
-   * `/api/v1/comment/:commentId/proof`) respect the optional user-configured
-   * self-hosted community indexer override.
-   */
-  private readUrl(path: string): string {
-    const customOrigin = loadCustomIndexerOrigin();
-    if (customOrigin) {
-      return `${customOrigin.replace(/\/$/, "")}${path}`;
-    }
-    return this.url(path);
-  }
-
-  async fetchThread(
-    targetHash: string,
-    appId = this.defaultAppId,
-    opts?: { sort?: string; filter?: string },
-  ): Promise<ProtocolCommentNode[]> {
-    const params = new URLSearchParams({ appId });
-    if (opts?.sort) params.set("sort", opts.sort);
-    if (opts?.filter) params.set("filter", opts.filter);
-    const res = await fetch(
-      this.readUrl(`/api/v1/thread/${encodeURIComponent(targetHash)}?${params}`),
-      { cache: "no-store" },
-    );
-    if (!res.ok) throw new Error(`Thread fetch failed (${res.status})`);
-    const data = (await res.json()) as { comments?: ProtocolCommentNode[] };
-    return data.comments ?? [];
-  }
-
-  async fetchComment(commentId: string): Promise<ProtocolCommentNode> {
-    if (!isValidCommentId(commentId)) {
-      throw new Error("Invalid commentId");
-    }
-    const res = await fetch(
-      this.readUrl(`/api/v1/comment/${encodeURIComponent(commentId.trim())}`),
-      { cache: "no-store" },
-    );
-    if (!res.ok) throw new Error(`Comment fetch failed (${res.status})`);
-    return (await res.json()) as ProtocolCommentNode;
-  }
-
-  async fetchCommentProof(commentId: string): Promise<ProtocolCommentProof> {
-    if (!isValidCommentId(commentId)) {
-      throw new Error("Invalid commentId");
-    }
-    const res = await fetch(
-      this.readUrl(`/api/v1/comment/${encodeURIComponent(commentId.trim())}/proof`),
-      { cache: "no-store" },
-    );
-    if (!res.ok) throw new Error(`Comment proof fetch failed (${res.status})`);
-    return (await res.json()) as ProtocolCommentProof;
-  }
-
-  async postComment(input: {
-    comment: CanonicalCommentV1;
-    appId?: string;
-    parentId?: string | null;
-    accessToken?: string | null;
-  }): Promise<{
-    id: string;
-    cid: string;
-    cidHash?: string;
-    targetHash: string;
-    contentAddressed?: boolean;
-    arweaveTxId?: string | null;
-    arweaveUrl?: string | null;
-    source?: CommentSource;
-  }> {
-    const cleanParentId =
-      input.parentId && isValidCommentId(input.parentId) ? input.parentId.trim() : null;
-    const res = await fetch(this.url("/api/v1/comments"), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(input.accessToken ? { Authorization: `Bearer ${input.accessToken}` } : {}),
-      },
-      body: JSON.stringify({
-        appId: input.appId ?? this.defaultAppId,
-        comment: input.comment,
-        ...(cleanParentId ? { parentId: cleanParentId } : {}),
-      }),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: string } | null;
-      const error = new Error(err?.error ?? `Comment post failed (${res.status})`) as Error & {
-        status?: number;
-      };
-      error.status = res.status;
-      throw error;
-    }
-    return (await res.json()) as {
-      id: string;
-      cid: string;
-      cidHash?: string;
-      targetHash: string;
-      contentAddressed?: boolean;
-      arweaveTxId?: string | null;
-      arweaveUrl?: string | null;
-      source?: CommentSource;
-    };
-  }
-
-  async prepareForceIncludeComment(input: {
-    comment: CanonicalCommentV1;
-    appId?: string;
-    feePayer?: string | null;
-  }): Promise<ForceIncludePrepareResponse> {
-    const res = await fetch(this.url("/api/v1/force-include/prepare"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        kind: "comment",
-        appId: input.appId ?? this.defaultAppId,
-        comment: input.comment,
-        ...(input.feePayer ? { feePayer: input.feePayer } : {}),
-      }),
-    });
-    const data = (await res.json().catch(() => null)) as
-      | (ForceIncludePrepareResponse & { error?: string })
-      | null;
-    if (!res.ok || !data?.memoText) {
-      throw new Error(data?.error ?? `Force-include prepare failed (${res.status})`);
-    }
-    return data;
-  }
-
-  async ingestForceIncludeTx(txSignature: string): Promise<ForceIncludeIngestResponse> {
-    const res = await fetch(this.url("/api/v1/force-include/ingest"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ txSignature: txSignature.trim() }),
-    });
-    const data = (await res.json().catch(() => null)) as
-      | (Partial<ForceIncludeIngestResponse> & { error?: string })
-      | null;
-    if (!res.ok || !data?.ok) {
-      throw new Error(data?.error ?? `Force-include ingest failed (${res.status})`);
-    }
-    return {
-      ok: true,
-      ingestedComments: Array.isArray(data.ingestedComments) ? data.ingestedComments : [],
-      ingestedVotes: Array.isArray(data.ingestedVotes) ? data.ingestedVotes : [],
-    };
-  }
-
-  async voteComment(
-    commentId: string,
-    voteType: "up" | "down",
-    accessToken: string,
-    signedVote?: Record<string, unknown>,
-  ): Promise<void> {
-    if (!isValidCommentId(commentId)) {
-      throw new Error("Invalid commentId");
-    }
-    const res = await fetch(
-      this.url(`/api/v1/comment/${encodeURIComponent(commentId.trim())}/vote`),
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          voteType,
-          ...(signedVote ? { signedVote } : {}),
-        }),
-      },
-    );
-    if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: string } | null;
-      const error = new Error(err?.error ?? `Vote failed (${res.status})`) as Error & {
-        status?: number;
-      };
-      error.status = res.status;
-      throw error;
-    }
-  }
-
-  async fetchRecentComments(input: {
-    category?: string;
-    page?: number;
-    limit?: number;
-  }): Promise<LegacyComment[]> {
-    const params = new URLSearchParams();
-    if (input.category) params.set("category", input.category);
-    if (input.page != null) params.set("page", String(input.page));
-    if (input.limit != null) params.set("limit", String(input.limit));
-    const res = await fetch(
-      this.url(`/api/v1/apps/${this.defaultAppId}/comments/recent?${params}`),
-      { cache: "no-store" },
-    );
-    if (!res.ok) throw new Error(`Recent comments fetch failed (${res.status})`);
-    const data = (await res.json()) as { comments?: LegacyComment[] };
-    return data.comments ?? [];
-  }
-}
-
-export function extractItemIdFromTargetId(targetId?: string): string {
-  if (!targetId) return "";
-  const match = /\/item\/([^/?#]+)/i.exec(targetId);
-  return match?.[1] ? decodeURIComponent(match[1]) : "";
+export function itemThreadTargetUrl(pathPrefix: string, itemId: string): CommentTarget {
+  return sdkItemThreadTargetUrl(CANONICAL_PUBLIC_ORIGIN, pathPrefix, itemId);
 }
 
 export function protocolNodeToLegacyComment(
@@ -509,7 +226,7 @@ export function protocolNodeToLegacyComment(
   itemId = "",
 ): LegacyComment {
   const cat = category ?? n.categoryTag ?? "Crypto";
-  const resolvedItem = itemId || extractItemIdFromTargetId(n.targetId);
+  const resolvedItem = itemId || itemIdFromTargetUrl(n.targetId ?? "");
   const childNodes = Array.isArray(n.replies)
     ? n.replies.map((r) => protocolNodeToLegacyComment(r, cat, resolvedItem))
     : [];
@@ -526,12 +243,12 @@ export function protocolNodeToLegacyComment(
     category: cat,
     parentId: n.parentId ?? null,
     cid: n.cid,
-    cidHash: n.cidHash,
+    cidHash: n.cidHash ?? undefined,
     targetHash: n.targetHash,
-    signature: n.signature,
-    nonce: n.nonce,
-    client: n.client,
-    signedCreatedAt: n.signedCreatedAt,
+    signature: n.signature ?? undefined,
+    nonce: n.nonce ?? undefined,
+    client: n.client ?? undefined,
+    signedCreatedAt: n.signedCreatedAt ?? undefined,
     contentAddressed: n.contentAddressed ?? isContentAddressedCommentId(n.id),
     commitmentStatus: n.commitmentStatus,
     verifiedOnChain: n.verifiedOnChain,
@@ -544,7 +261,7 @@ export function protocolNodeToLegacyComment(
     merkleProof: Array.isArray(n.merkleProof) ? n.merkleProof : null,
     arweaveTxId: n.arweaveTxId ?? null,
     arweaveUrl: resolvedArweaveUrl,
-    source: n.source,
+    source: n.source ?? undefined,
     forceIncludeTxSig: n.forceIncludeTxSig ?? null,
     authorReputation: n.authorReputation,
     authorWallet: n.authorWallet,
