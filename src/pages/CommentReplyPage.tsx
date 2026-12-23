@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
-import { usePopup } from "../assets/providers/popupContext";
 import SelectedCommentCard from "../components/crypto/SelectedCommentCard";
 import { CommentPostError } from "../components/commentProtocol/CommentPostError";
 import { HumanityPayoutPrompt } from "../components/commentProtocol/HumanityPayoutPrompt";
@@ -17,7 +16,6 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { authenticated, getAccessToken } = usePrivy();
-  const { setItemComments } = usePopup();
 
   const instance = useMemo(
     () => matchCategoryByPathname(pathname) ?? CATEGORY_INSTANCES[0],
@@ -57,7 +55,6 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
       });
       if (cancelled) return;
       setComment(fetched);
-      setItemComments(fetched?.replies);
       if (fetched?.item) {
         localStorage.setItem("selectedItem", fetched.item);
       }
@@ -66,33 +63,38 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
     return () => {
       cancelled = true;
     };
-  }, [id, authenticated, getAccessToken, categoryKey, queryItemId, isReply, setItemComments, setPostError]);
+  }, [id, authenticated, getAccessToken, categoryKey, queryItemId, isReply, setPostError]);
 
   const handleAdjustPoints = useCallback((delta: number) => {
     setComment((prev) => (prev ? { ...prev, points: prev.points + delta } : prev));
   }, []);
 
-  const resolvedItemId = String(
-    comment?.item || queryItemId || localStorage.getItem("selectedItem") || "",
-  ).trim();
+  // M5: Never fall back to stale localStorage("selectedItem") on direct reply links.
+  const resolvedItemId = String(comment?.item || queryItemId || "").trim();
+  const canSubmit = !loading && Boolean(comment) && !posting && Boolean(bodyInput.trim());
 
   const handleSubmitReply = async () => {
+    if (loading || !comment) return;
     if (!resolvedItemId) {
-      setPostError("Could not determine the parent story for this comment. Open the story thread directly to reply.");
+      setPostError(
+        "Could not determine the parent story for this comment. Open the story thread directly to reply.",
+      );
       return;
     }
     const created = await submitComment({
       body: bodyInput,
       pathPrefix,
       itemId: resolvedItemId,
-      parentId: comment?.isLegacy ? null : id || null,
-      parentAuthor: comment?.author ?? null,
-      parentAuthorWallet: comment?.authorWallet ?? null,
+      parentId: comment.isLegacy ? null : id || null,
+      parentAuthor: comment.author ?? null,
+      parentAuthorWallet: comment.authorOwnerWallet ?? comment.authorWallet ?? null,
       missingWalletMessage: "Connect a Solana wallet to post replies.",
     });
     if (created) {
       setBodyInput("");
-      navigate(resolvedItemId ? itemThreadHref(pathPrefix, resolvedItemId) : `${pathPrefix}/comments`);
+      navigate(
+        resolvedItemId ? itemThreadHref(pathPrefix, resolvedItemId) : `${pathPrefix}/comments`,
+      );
     }
   };
 
@@ -136,7 +138,7 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
                       <button
                         type="button"
                         onClick={() => void handleSubmitReply()}
-                        disabled={posting || !bodyInput.trim()}
+                        disabled={!canSubmit}
                       >
                         {posting ? "Posting..." : "Reply"}
                       </button>

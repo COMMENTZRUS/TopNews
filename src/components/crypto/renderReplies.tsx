@@ -1,100 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { useCommentVote } from "../../hooks/useCommentVote";
 import {
+  enrichCommentsWithAuthors,
   fetchLegacyRepliesByIds,
   fetchSingleComment,
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
-import { timeSince } from "../../lib/safeUrl";
-import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
-import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
-import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
-import type {
-  CommentSource,
-  EarnedEmojiBadge,
-  LocalVerificationResult,
-} from "../../lib/commentProtocol/constants";
-import { CommentTipButton } from "../commentProtocol/CommentTipButton";
+import { CommentHeader } from "../commentProtocol/CommentHeader";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
-import { Og69Badge } from "../Og69Badge";
-import { StreakBadge } from "../StreakBadge";
-import {
-  AwardBountyButton,
-  WinningAnswerBadge,
-  type ItemBountyInfo,
-} from "../commentProtocol/BountyBadge";
+import type { ItemBountyInfo } from "../commentProtocol/BountyBadge";
 
-interface Reply {
-  _id: string;
-  author: string;
-  createdAt: string;
-  points: number;
-  reply: string;
-  commentId: string;
-  item?: string;
-  category?: string;
-  replies?: string[];
-  replyNodes?: LegacyComment[];
-  cid?: string;
-  commitmentStatus?: string;
-  verifiedOnChain?: boolean;
-  humanityTier?: number;
-  onChainBatchId?: string | null;
-  commitTxSignature?: string | null;
-  arweaveTxId?: string | null;
-  arweaveUrl?: string | null;
-  source?: CommentSource;
-  forceIncludeTxSig?: string | null;
-  contentAddressed?: boolean;
-  localVerification?: LocalVerificationResult;
-  authorWallet?: string;
-  og69Verified?: boolean;
-  humanityVerified?: boolean;
-  authorBadges?: EarnedEmojiBadge[];
-  streakDays?: number;
-  isLegacy?: boolean;
-}
-
-function toReply(c: LegacyComment): Reply {
-  return {
-    _id: c._id,
-    author: c.author,
-    createdAt: c.createdAt,
-    points: c.points,
-    reply: c.comment,
-    commentId: c._id,
-    item: c.item,
-    category: c.category,
-    replies: c.replies,
-    replyNodes: c.replyNodes,
-    cid: c.cid,
-    commitmentStatus: c.commitmentStatus,
-    verifiedOnChain: c.verifiedOnChain,
-    humanityTier: c.humanityTier,
-    onChainBatchId: c.onChainBatchId,
-    commitTxSignature: c.commitTxSignature,
-    arweaveTxId: c.arweaveTxId,
-    arweaveUrl: c.arweaveUrl,
-    source: c.source,
-    forceIncludeTxSig: c.forceIncludeTxSig,
-    contentAddressed: c.contentAddressed,
-    localVerification: c.localVerification,
-    authorWallet: c.authorWallet,
-    og69Verified: c.og69Verified,
-    humanityVerified: c.humanityVerified,
-    authorBadges: c.authorBadges,
-    streakDays: c.streakDays,
-    isLegacy: c.isLegacy,
-  };
-}
-
-function countSubtreeReplies(reply: Reply): number {
+function countSubtreeReplies(reply: LegacyComment): number {
   if (reply.replyNodes?.length) {
     return reply.replyNodes.reduce(
-      (sum, child) => sum + 1 + countSubtreeReplies(toReply(child)),
+      (sum, child) => sum + 1 + countSubtreeReplies(child),
       0,
     );
   }
@@ -105,26 +26,30 @@ const fetchReplies = async (
   replyIds: string[],
   itemId?: string,
   accessToken?: string | null,
-): Promise<Reply[]> => {
+): Promise<LegacyComment[]> => {
   try {
-    const protocolRows = await Promise.all(
-      replyIds.map((id) => fetchSingleComment(id, { itemId, accessToken, isReply: true })),
-    );
+    // M7: Batch-fetch legacy replies first and enrich once, avoiding N+1 fetchSingleComment calls.
+    const legacyRows = await fetchLegacyRepliesByIds(replyIds, undefined, itemId, accessToken);
+    const enrichedLegacy =
+      legacyRows.length > 0 ? await enrichCommentsWithAuthors(legacyRows, false) : [];
     const foundById = new Map<string, LegacyComment>();
-    for (const row of protocolRows) {
-      if (row) foundById.set(row._id, row);
+    for (const row of enrichedLegacy) {
+      if (row._id) foundById.set(row._id, row);
     }
+
     const missingIds = replyIds.filter((id) => !foundById.has(id));
     if (missingIds.length > 0) {
-      const legacyRows = await fetchLegacyRepliesByIds(missingIds, undefined, itemId, accessToken);
-      for (const row of legacyRows) {
-        foundById.set(row._id, row);
+      const protocolRows = await Promise.all(
+        missingIds.map((id) => fetchSingleComment(id, { itemId, accessToken, isReply: true })),
+      );
+      for (const row of protocolRows) {
+        if (row?._id) foundById.set(row._id, row);
       }
     }
+
     return replyIds
       .map((id) => foundById.get(id))
-      .filter((c): c is LegacyComment => Boolean(c))
-      .map(toReply);
+      .filter((c): c is LegacyComment => Boolean(c));
   } catch (error) {
     console.error("Fetch error:", error);
     return [];
@@ -153,8 +78,8 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   onBountyAwarded,
 }) => {
   const hasPreloaded = Array.isArray(replyNodes);
-  const [nestedReplies, setNestedReplies] = useState<Reply[]>(() =>
-    hasPreloaded ? replyNodes.map(toReply) : [],
+  const [nestedReplies, setNestedReplies] = useState<LegacyComment[]>(() =>
+    hasPreloaded ? replyNodes : [],
   );
   const [loading, setLoading] = useState<boolean>(() => !hasPreloaded && Boolean(replies?.length));
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
@@ -163,8 +88,13 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   const { username, upvotedSubmissionIds } = useViewerSession();
 
   useEffect(() => {
+    setCollapsedIds(new Set());
+    setReplyingToId(null);
+  }, [itemId]);
+
+  useEffect(() => {
     if (Array.isArray(replyNodes)) {
-      setNestedReplies(replyNodes.map(toReply));
+      setNestedReplies(replyNodes);
       setLoading(false);
       return;
     }
@@ -173,7 +103,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     const fetchNestedReplies = async () => {
       if (replies && replies.length > 0) {
         setLoading(true);
-        const token = authenticated ? await getAccessToken() : null;
+        const token = authenticated ? await getAccessToken().catch(() => null) : null;
         const fetchedReplies = await fetchReplies(replies, itemId, token);
         if (cancelled) return;
         setNestedReplies(fetchedReplies);
@@ -189,14 +119,14 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     };
   }, [replies, replyNodes, itemId, authenticated, getAccessToken]);
 
-  const toggleCollapse = (id: string) => {
+  const toggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
 
   const adjustPoints = useCallback((id: string, delta: number) => {
     setNestedReplies((prev) =>
@@ -227,13 +157,10 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
       {nestedReplies.map((reply) => {
         const replyPrefix =
           pathPrefix ?? pathPrefixForCategoryKey(reply.category ?? "Crypto");
-        const resolvedItemId = itemId || reply.item || localStorage.getItem("selectedItem") || "";
+        const resolvedItemId = itemId || reply.item || "";
         const isCollapsed = collapsedIds.has(reply._id);
         const isUpvoted = !reply.isLegacy && upvotedSubmissionIds.has(reply._id);
         const hiddenCount = 1 + countSubtreeReplies(reply);
-        const isWinner =
-          Boolean(bounty?.bountyAwardedTx) &&
-          bounty?.bountyWinnerCommentId === reply._id;
 
         return (
           <div
@@ -247,141 +174,30 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
           >
             <div className="default">
               <div style={{ marginBottom: isCollapsed ? "2px" : "-10px" }}>
-                <span className="comhead">
-                  {!isCollapsed && !reply.isLegacy ? (
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        marginRight: "4px",
-                        marginLeft: "4px",
-                      }}
-                    >
-                      <img
-                        style={{
-                          cursor: "pointer",
-                          marginRight: "8px",
-                          visibility: isUpvoted ? "hidden" : "visible",
-                        }}
-                        id={reply._id}
-                        onClick={() =>
-                          void handleVoteComment(reply._id, true, reply.isLegacy, reply.cid)
-                        }
-                        src="/tpp.png"
-                        height="18"
-                        width="18"
-                        loading="lazy"
-                        decoding="async"
-                        alt="Upvote"
-                        className="cnReplyUpVote"
-                      />
-                    </span>
-                  ) : null}
-                  {reply.author ? (
-                    <Link
-                      className="cnUser"
-                      style={{ cursor: "pointer" }}
-                      to={`/user/${encodeURIComponent(reply.author)}`}
-                      onClick={() => {
-                        localStorage.setItem("SelectedUser", reply.author);
-                      }}
-                    >
-                      {reply.author}
-                    </Link>
-                  ) : (
-                    <span className="cnUser">anon</span>
-                  )}
-                  <Og69Badge verified={reply.og69Verified} />
-                  <StreakBadge days={reply.streakDays} />
-                  <CommenterEmojiBadges badges={reply.authorBadges} username={reply.author} />{" "}
-                  <span
-                    className="age"
-                    title={reply.createdAt}
-                    style={{ pointerEvents: "none", cursor: "default" }}
-                  >
-                    | {timeSince(reply.createdAt)}
-                  </span>{" "}
-                  <span style={{ pointerEvents: "none", cursor: "default" }}>
-                    | {reply.points} points
-                  </span>{" "}
-                  <button
-                    type="button"
-                    onClick={() => toggleCollapse(reply._id)}
-                    aria-label={isCollapsed ? "Expand reply thread" : "Collapse reply thread"}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#828282",
-                      cursor: "pointer",
-                      fontSize: "10px",
-                      padding: "0 3px",
-                      fontFamily: "inherit",
-                    }}
-                  >
-                    {isCollapsed ? `[+${hiddenCount} more]` : "[-]"}
-                  </button>{" "}
-                  {!isCollapsed ? (
-                    <>
-                      {!reply.isLegacy ? (
-                        <>
-                          <CommentTrustBadge
-                            commitmentStatus={reply.commitmentStatus}
-                            verifiedOnChain={reply.verifiedOnChain}
-                            humanityTier={reply.humanityTier}
-                            onChainBatchId={reply.onChainBatchId}
-                            commitTxSignature={reply.commitTxSignature}
-                            arweaveTxId={reply.arweaveTxId}
-                            arweaveUrl={reply.arweaveUrl}
-                            source={reply.source}
-                            forceIncludeTxSig={reply.forceIncludeTxSig}
-                            contentAddressed={reply.contentAddressed}
-                            localVerification={reply.localVerification}
-                            authorWallet={reply.authorWallet}
-                            commentId={reply._id}
-                          />
-                          <HumanityVerifiedBadge verified={reply.humanityVerified} />
-                        </>
-                      ) : null}{" "}
-                      <CommentTipButton commentId={reply._id} authorLabel={reply.author} />{" "}
-                      {isWinner && bounty?.bountyAwardedTx ? (
-                        <WinningAnswerBadge
-                          amount={bounty.bountyAmount}
-                          mint={bounty.bountyMint}
-                          txSignature={bounty.bountyAwardedTx}
-                        />
-                      ) : canAwardBounty && bounty && onBountyAwarded ? (
-                        <AwardBountyButton
-                          bounty={bounty}
-                          commentId={reply._id}
-                          recipientUsername={reply.author}
-                          onAwarded={onBountyAwarded}
-                        />
-                      ) : null}
-                      {!reply.isLegacy ? (
-                        <a
-                          style={{
-                            visibility: isUpvoted ? "visible" : "hidden",
-                            pointerEvents: isUpvoted ? "auto" : "none",
-                            cursor: "pointer",
-                          }}
-                          id={`${reply._id}$`}
-                          className="cnReplyDownVote"
-                          onClick={() =>
-                            void handleVoteComment(reply._id, false, reply.isLegacy, reply.cid)
-                          }
-                        >
-                          | unvote
-                        </a>
-                      ) : null}
-                    </>
-                  ) : null}
-                </span>
+                <CommentHeader
+                  comment={reply}
+                  isUpvoted={isUpvoted}
+                  onVote={handleVoteComment}
+                  voteClassVariant="reply"
+                  isCollapsed={isCollapsed}
+                  hiddenCount={hiddenCount}
+                  onToggleCollapse={toggleCollapse}
+                  collapseAriaLabel={{
+                    expand: "Expand reply thread",
+                    collapse: "Collapse reply thread",
+                  }}
+                  showTipButton
+                  bounty={bounty}
+                  canAwardBounty={canAwardBounty}
+                  onBountyAwarded={onBountyAwarded}
+                />
               </div>
               {!isCollapsed ? (
                 <>
                   <br />
                   <div className="comment">
                     <div className="commtext c00" style={{ marginLeft: "40px" }}>
-                      {reply.reply}
+                      {reply.comment}
                     </div>
                     <div style={{ marginLeft: "40px" }}>
                       <p>
@@ -404,7 +220,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                         <InlineReplyBox
                           parentId={reply.isLegacy ? null : reply._id}
                           parentAuthor={reply.author}
-                          parentAuthorWallet={reply.authorWallet}
+                          parentAuthorWallet={reply.authorOwnerWallet || reply.authorWallet}
                           itemId={resolvedItemId}
                           pathPrefix={replyPrefix}
                           onCancel={() => setReplyingToId(null)}

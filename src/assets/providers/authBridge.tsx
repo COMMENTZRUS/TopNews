@@ -10,7 +10,10 @@ import React, {
   useState,
 } from "react";
 import { apiFetch } from "../../lib/apiClient";
-import { clearWebDelegatedSession } from "@commentzrus/protocol-sdk/browser";
+import {
+  clearWatchdogPosts,
+  clearWebDelegatedSession,
+} from "@commentzrus/protocol-sdk/browser";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
@@ -43,6 +46,8 @@ export interface WalletLike {
   walletClientType?: string;
   connectorType?: string;
   isEmbedded?: boolean;
+  signerSource?: "live" | "linked" | "none";
+  signerRef?: unknown;
   signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>;
   signMessage?: (...args: unknown[]) => Promise<unknown>;
 }
@@ -186,6 +191,7 @@ function isImmediateAuthRoute(): boolean {
     p.startsWith("/a-rich-mans-news") ||
     p.startsWith("/profile") ||
     p.startsWith("/user/") ||
+    p.startsWith("/user-submissions") ||
     p.startsWith("/user-comments") ||
     p.startsWith("/user-votes") ||
     p.startsWith("/messages") ||
@@ -265,6 +271,12 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   ownerIdRef.current = user?.id ?? null;
 
   const pendingLoginRef = useRef(false);
+  const pendingLogoutRef = useRef(false);
+  const pendingLinkActionRef = useRef<
+    | { type: "wallet"; chainType?: LinkWalletChainFilter | unknown }
+    | { type: "twitter" }
+    | null
+  >(null);
   const loginCompleteCallbacksRef = useRef<Set<() => void>>(new Set());
   const actionsRef = useRef<{
     login: () => void;
@@ -307,6 +319,24 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       ensureSolanaWallet: snapshot.ensureSolanaWallet,
     };
     setPrivyReady(snapshot.ready);
+
+    // If logout() was invoked while Privy was still hydrating, complete Privy logout as soon
+    // as Privy becomes ready and never let cookie/IndexedDB state re-hydrate into React state.
+    if (pendingLogoutRef.current) {
+      if (!snapshot.ready) {
+        return;
+      }
+      pendingLogoutRef.current = false;
+      pendingLoginRef.current = false;
+      pendingLinkActionRef.current = null;
+      if (snapshot.authenticated) {
+        void snapshot.logout().catch(() => {
+          /* ignore deferred logout error */
+        });
+        return;
+      }
+    }
+
     setAuthenticated(snapshot.authenticated);
     setUser((prev) => {
       const prevAccounts = prev?.linkedAccounts ?? [];
@@ -340,7 +370,10 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             w.address === snapshot.wallets[i]?.address &&
             w.chainType === snapshot.wallets[i]?.chainType &&
             w.walletClientType === snapshot.wallets[i]?.walletClientType &&
+            w.connectorType === snapshot.wallets[i]?.connectorType &&
             w.isEmbedded === snapshot.wallets[i]?.isEmbedded &&
+            w.signerSource === snapshot.wallets[i]?.signerSource &&
+            w.signerRef === snapshot.wallets[i]?.signerRef &&
             Boolean(w.signTransaction) === Boolean(snapshot.wallets[i]?.signTransaction) &&
             Boolean(w.signMessage) === Boolean(snapshot.wallets[i]?.signMessage),
         )
@@ -353,6 +386,20 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (snapshot.ready && pendingLoginRef.current) {
       pendingLoginRef.current = false;
       if (!snapshot.authenticated) {
+        snapshot.login();
+      }
+    }
+
+    if (snapshot.ready && pendingLinkActionRef.current) {
+      const queued = pendingLinkActionRef.current;
+      pendingLinkActionRef.current = null;
+      if (snapshot.authenticated) {
+        if (queued.type === "wallet") {
+          snapshot.linkWallet(queued.chainType);
+        } else {
+          snapshot.linkTwitter();
+        }
+      } else {
         snapshot.login();
       }
     }
@@ -370,6 +417,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const login = useCallback(() => {
     if (!privyAppId) return;
+    pendingLogoutRef.current = false;
     if (!privyEnabled) {
       pendingLoginRef.current = true;
       setPrivyEnabled(true);
@@ -383,9 +431,15 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [privyAppId, privyEnabled, privyReady]);
 
   const logout = useCallback(async () => {
+    pendingLoginRef.current = false;
+    pendingLinkActionRef.current = null;
     if (privyEnabled && privyReady) {
+      pendingLogoutRef.current = false;
       await actionsRef.current.logout();
     } else {
+      if (privyEnabled && !privyReady) {
+        pendingLogoutRef.current = true;
+      }
       try {
         const privyKeys: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
@@ -400,6 +454,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     }
     clearWebDelegatedSession();
+    clearWatchdogPosts();
     clearAllStoredUpvotedComments();
     try {
       localStorage.removeItem("username");
@@ -425,7 +480,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const linkWallet = useCallback(
     (chainType?: LinkWalletChainFilter | unknown) => {
-      if (!privyAppId || !privyEnabled || !privyReady) return;
+      if (!privyAppId) return;
+      if (!privyEnabled) {
+        pendingLinkActionRef.current = { type: "wallet", chainType };
+        setPrivyEnabled(true);
+        return;
+      }
+      if (!privyReady) {
+        pendingLinkActionRef.current = { type: "wallet", chainType };
+        return;
+      }
       actionsRef.current.linkWallet(chainType);
     },
     [privyAppId, privyEnabled, privyReady],
@@ -442,7 +506,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   const linkTwitter = useCallback(() => {
-    if (!privyAppId || !privyEnabled || !privyReady) return;
+    if (!privyAppId) return;
+    if (!privyEnabled) {
+      pendingLinkActionRef.current = { type: "twitter" };
+      setPrivyEnabled(true);
+      return;
+    }
+    if (!privyReady) {
+      pendingLinkActionRef.current = { type: "twitter" };
+      return;
+    }
     actionsRef.current.linkTwitter();
   }, [privyAppId, privyEnabled, privyReady]);
 
@@ -524,7 +597,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               setEmailMissing(!fetchedEmail);
               return fetched;
             }
-            setUserId(null);
+            // Clear stale localStorage("username") BEFORE setting usernameMissing so
+            // mandatory onboarding (`usernameMissing && !username`) is never blocked.
+            setCachedUsername(null, null);
             setEmailMissing(false);
             setUsernameMissing(true);
             return null;
@@ -563,6 +638,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setEmailMissing(false);
       setUpvotedSubmissionIds(new Set());
       clearWebDelegatedSession();
+      clearWatchdogPosts();
       try {
         localStorage.removeItem("username");
       } catch {
@@ -754,13 +830,14 @@ export function useLogin(callbacks?: { onComplete?: () => void }) {
   const { login, registerLoginComplete } = useAuthBridge();
   const cbRef = useRef(callbacks?.onComplete);
   cbRef.current = callbacks?.onComplete;
+  const hasOnComplete = Boolean(callbacks?.onComplete);
 
   useEffect(() => {
-    if (!cbRef.current) return;
+    if (!hasOnComplete) return;
     return registerLoginComplete(() => {
       cbRef.current?.();
     });
-  }, [registerLoginComplete]);
+  }, [registerLoginComplete, hasOnComplete]);
 
   return { login };
 }

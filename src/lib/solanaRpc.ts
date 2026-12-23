@@ -33,10 +33,7 @@ export function getSolanaConnectionConfig(token?: string | null): {
  */
 export async function confirmSolanaSignatureHttp(
   connection: {
-    getSignatureStatuses: (
-      signatures: string[],
-      config?: { searchTransactionHistory: boolean },
-    ) => Promise<{
+    getSignatureStatuses: (signatures: string[]) => Promise<{
       value: Array<{
         err: unknown;
         confirmationStatus?: "processed" | "confirmed" | "finalized" | null;
@@ -50,9 +47,9 @@ export async function confirmSolanaSignatureHttp(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await connection.getSignatureStatuses([signature], {
-        searchTransactionHistory: true,
-      });
+      // Do NOT pass `{ searchTransactionHistory: true }`: TopNews-API's hardened
+      // Solana RPC proxy explicitly forbids archival history lookups.
+      const res = await connection.getSignatureStatuses([signature]);
       const status = res?.value?.[0];
       if (status) {
         if (status.err) {
@@ -100,18 +97,24 @@ export interface InjectedSolanaProvider {
   signAndSendTransaction?: (
     tx: import("@solana/web3.js").Transaction,
   ) => Promise<{ signature: string } | string>;
+  signMessage?: (
+    message: Uint8Array,
+    display?: string,
+  ) => Promise<{ signature: Uint8Array } | Uint8Array>;
 }
 
-/**
- * Finds an installed browser Solana wallet provider directly (Phantom, Solflare, Backpack, etc.)
- * without routing through Privy's external connector modal (which redirects to the Chrome Web Store
- * if its lazy Wallet Standard session missed the initial page load).
- */
-export function getInjectedSolanaProvider(): {
+function inferSolanaProviderLabel(provider: InjectedSolanaProvider, fallback = "Solana Wallet"): string {
+  if (provider.isPhantom) return "Phantom";
+  if (provider.isSolflare) return "Solflare";
+  if (provider.isBackpack) return "Backpack";
+  return fallback;
+}
+
+export function getAllInjectedSolanaProviders(): Array<{
   provider: InjectedSolanaProvider;
   label: string;
-} | null {
-  if (typeof window === "undefined") return null;
+}> {
+  if (typeof window === "undefined") return [];
   const win = window as unknown as {
     phantom?: { solana?: InjectedSolanaProvider };
     solflare?: InjectedSolanaProvider;
@@ -119,26 +122,73 @@ export function getInjectedSolanaProvider(): {
     solana?: InjectedSolanaProvider & { providers?: InjectedSolanaProvider[] };
   };
 
-  if (win.phantom?.solana) {
-    return { provider: win.phantom.solana, label: "Phantom" };
+  const candidates: Array<{ provider: InjectedSolanaProvider; label: string }> = [];
+  const seen = new Set<InjectedSolanaProvider>();
+  const add = (provider: InjectedSolanaProvider | undefined | null, fallbackLabel: string) => {
+    if (!provider || typeof provider !== "object" || seen.has(provider)) return;
+    seen.add(provider);
+    candidates.push({
+      provider,
+      label: inferSolanaProviderLabel(provider, fallbackLabel),
+    });
+  };
+
+  add(win.phantom?.solana, "Phantom");
+  add(win.solflare, "Solflare");
+  add(win.backpack?.solana, "Backpack");
+  if (win.backpack && typeof win.backpack.connect === "function") {
+    add(win.backpack, "Backpack");
   }
-  if (win.solana?.isPhantom) {
-    return { provider: win.solana, label: "Phantom" };
+  if (Array.isArray(win.solana?.providers)) {
+    for (const p of win.solana.providers) {
+      add(p, "Solana Wallet");
+    }
   }
-  const multiPhantom = win.solana?.providers?.find((p) => p?.isPhantom);
-  if (multiPhantom) {
-    return { provider: multiPhantom, label: "Phantom" };
+  add(win.solana, "Solana Wallet");
+
+  return candidates;
+}
+
+/**
+ * Finds an installed browser Solana wallet provider directly (Phantom, Solflare, Backpack, etc.)
+ * without routing through Privy's external connector modal.
+ * When `expectedAddress` is provided, scans all installed providers and prefers the one whose
+ * active `publicKey` matches `expectedAddress` (or whose client name matches `preferredClientType`).
+ */
+export function getInjectedSolanaProvider(
+  expectedAddress?: string | null,
+  preferredClientType?: string | null,
+): {
+  provider: InjectedSolanaProvider;
+  label: string;
+} | null {
+  const candidates = getAllInjectedSolanaProviders();
+  if (candidates.length === 0) return null;
+
+  const targetAddr = (expectedAddress || "").trim();
+  if (targetAddr) {
+    const exactMatch = candidates.find(
+      ({ provider }) => provider.publicKey?.toBase58?.() === targetAddr,
+    );
+    if (exactMatch) return exactMatch;
   }
-  if (win.solflare) {
-    return { provider: win.solflare, label: "Solflare" };
+
+  const clientHint = (preferredClientType || "").trim().toLowerCase();
+  if (clientHint) {
+    const hintMatch = candidates.find(({ label, provider }) => {
+      const l = label.toLowerCase();
+      if (clientHint.includes("phantom") && (l === "phantom" || provider.isPhantom)) return true;
+      if (clientHint.includes("solflare") && (l === "solflare" || provider.isSolflare)) return true;
+      if (clientHint.includes("backpack") && (l === "backpack" || provider.isBackpack)) return true;
+      return l === clientHint;
+    });
+    if (hintMatch) return hintMatch;
   }
-  if (win.backpack?.solana) {
-    return { provider: win.backpack.solana, label: "Backpack" };
-  }
-  if (win.solana) {
-    return { provider: win.solana, label: "Solana Wallet" };
-  }
-  return null;
+
+  const connected = candidates.find(
+    ({ provider }) => Boolean(provider.publicKey?.toBase58?.()),
+  );
+  return connected ?? candidates[0];
 }
 
 export async function connectInjectedSolanaProvider(

@@ -1,18 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell, TopNewsBoardNavLinks } from "../components/layout/HnPageShell";
 import {
   completeHumanityCallback,
+  emitHumanityStatusUpdate,
+  fetchHumanityStatus,
   isSafeRelativeReturnTo,
-  startHumanityHandScan,
   type HumanityCallbackResult,
 } from "../lib/humanity";
+import {
+  extractPohErrorCode,
+  invalidateHumanityStatusCache,
+  runHumanityHandScanStart,
+  setCachedHumanityStatus,
+  useResetOnPageShow,
+} from "../lib/pohClient";
 
 export default function HumanityCallbackPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const { ready, authenticated, user, login, getAccessToken } = usePrivy();
 
   const code = (searchParams.get("code") || "").trim();
   const state = (searchParams.get("state") || "").trim();
@@ -28,9 +36,14 @@ export default function HumanityCallbackPage() {
   const [retrying, setRetrying] = useState(false);
   const submittedRef = useRef(false);
   const redirectTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useResetOnPageShow(useCallback(() => setRetrying(false), []));
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (redirectTimerRef.current !== null) {
         window.clearTimeout(redirectTimerRef.current);
         redirectTimerRef.current = null;
@@ -66,15 +79,32 @@ export default function HumanityCallbackPage() {
     submittedRef.current = true;
     setStatus("loading");
 
+    let cancelled = false;
+    const statusController = new AbortController();
+
     void (async () => {
       try {
         const token = await getAccessToken();
+        if (cancelled) return;
         if (!token) {
           submittedRef.current = false;
           setStatus("auth_required");
           return;
         }
         const data = await completeHumanityCallback(token, code, state);
+        if (cancelled) return;
+
+        // Bust the 30s HumanityPayoutPrompt cache immediately and broadcast fresh status.
+        invalidateHumanityStatusCache();
+        const freshStatus = await fetchHumanityStatus(token, statusController.signal).catch(
+          () => null,
+        );
+        if (cancelled) return;
+        if (freshStatus) {
+          if (user?.id) setCachedHumanityStatus(user.id, freshStatus);
+          emitHumanityStatusUpdate(freshStatus);
+        }
+
         setResult(data);
         setStatus("success");
         const dest = isSafeRelativeReturnTo(data.returnTo)
@@ -85,15 +115,14 @@ export default function HumanityCallbackPage() {
         }
         redirectTimerRef.current = window.setTimeout(() => {
           redirectTimerRef.current = null;
-          navigate(dest, { replace: true });
+          if (!cancelled && mountedRef.current) {
+            navigate(dest, { replace: true });
+          }
         }, 1800);
       } catch (err: unknown) {
+        if (cancelled) return;
         setStatus("error");
-        const maybeCode =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code?: unknown }).code || "")
-            : "";
-        setErrorCode(maybeCode || null);
+        setErrorCode(extractPohErrorCode(err));
         setErrorMessage(
           err instanceof Error
             ? err.message
@@ -101,7 +130,16 @@ export default function HumanityCallbackPage() {
         );
       }
     })();
-  }, [ready, authenticated, code, state, oauthError, oauthErrorDesc, getAccessToken, navigate]);
+
+    return () => {
+      cancelled = true;
+      statusController.abort();
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+  }, [ready, authenticated, user?.id, code, state, oauthError, oauthErrorDesc, getAccessToken, navigate]);
 
   const safeDest = isSafeRelativeReturnTo(result?.returnTo)
     ? result.returnTo
@@ -110,18 +148,20 @@ export default function HumanityCallbackPage() {
   const handleRetry = async () => {
     if (retrying) return;
     setRetrying(true);
-    try {
-      const token = await getAccessToken();
-      if (!token) {
-        setRetrying(false);
-        login();
-        return;
-      }
-      await startHumanityHandScan(token, "/profile/badges");
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Could not restart Humanity verification.",
-      );
+    const token = await getAccessToken().catch(() => null);
+    if (!mountedRef.current) return;
+    if (!token) {
+      setRetrying(false);
+      login();
+      return;
+    }
+    const res = await runHumanityHandScanStart({
+      getAccessToken: async () => token,
+      returnTo: "/profile/badges",
+    });
+    if (!mountedRef.current) return;
+    if (!res.ok) {
+      setErrorMessage(res.message);
       setRetrying(false);
     }
   };

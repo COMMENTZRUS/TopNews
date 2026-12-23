@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, isAbortError } from "../../lib/apiClient";
 import {
-  emitHumanityStatusUpdate,
-  startHumanityHandScan,
-  verifyGitcoinPassport,
-} from "../../lib/humanity";
+  GITCOIN_PASSPORT_APP_URL,
+  runGitcoinPassportVerify,
+  runHumanityHandScanStart,
+  useResetOnPageShow,
+} from "../../lib/pohClient";
 import { collectLinkedWallets } from "../../lib/walletNormalize";
 
 export type BadgeCategory =
@@ -156,6 +157,8 @@ export const UserBadgesPanel: React.FC<Props> = ({
   const [actionLink, setActionLink] = useState<{ href: string; label: string } | null>(null);
   const onBadgesLoadedRef = useRef(onBadgesLoaded);
   onBadgesLoadedRef.current = onBadgesLoaded;
+
+  useResetOnPageShow(useCallback(() => setStartingHumanity(false), []));
 
   const loadBadges = useCallback(
     async (signal?: AbortSignal, silent = false) => {
@@ -315,21 +318,13 @@ export const UserBadgesPanel: React.FC<Props> = ({
       if (startingHumanity || effectivePayload?.humanityConfigured === false) return;
       void (async () => {
         setStartingHumanity(true);
-        try {
-          const token = await getAccessToken();
-          if (!token) {
-            setActionNotice("Sign in again to start Humanity Protocol hand scan verification.");
-            setStartingHumanity(false);
-            return;
-          }
-          setActionNotice("Opening Humanity Protocol hand scan verification…");
-          await startHumanityHandScan(token, "/profile/badges");
-        } catch (err) {
-          setActionNotice(
-            err instanceof Error
-              ? err.message
-              : "Could not start Humanity Protocol verification.",
-          );
+        setActionNotice("Opening Humanity Protocol hand scan verification…");
+        const res = await runHumanityHandScanStart({
+          getAccessToken,
+          returnTo: "/profile/badges",
+        });
+        if (!res.ok) {
+          setActionNotice(res.message);
           setStartingHumanity(false);
         }
       })();
@@ -339,39 +334,25 @@ export const UserBadgesPanel: React.FC<Props> = ({
       if (verifyingGitcoin || effectivePayload?.gitcoinConfigured === false) return;
       void (async () => {
         setVerifyingGitcoin(true);
+        setActionNotice("Checking your Gitcoin Passport score…");
         try {
-          const token = await getAccessToken();
-          if (!token) {
-            setActionNotice("Sign in again to verify your Gitcoin Passport.");
-            return;
+          const res = await runGitcoinPassportVerify({
+            getAccessToken,
+            linkWallet,
+            userId: privyUser?.id,
+          });
+          if (res.ok) {
+            setActionNotice(res.notice);
+            await loadBadges(undefined, true);
+          } else {
+            if (res.showPassportLink) {
+              setActionLink({
+                href: GITCOIN_PASSPORT_APP_URL,
+                label: "Open app.passport.xyz →",
+              });
+            }
+            setActionNotice(res.message);
           }
-          setActionNotice("Checking your Gitcoin Passport score…");
-          const res = await verifyGitcoinPassport(token);
-          if (res.humanVerification) {
-            emitHumanityStatusUpdate(res.humanVerification);
-          }
-          setActionNotice(
-            `✓ Gitcoin Passport verified (score ${res.score.toFixed(1)} / ${res.threshold})! Unlocked the 🪪 Gitcoin Passport badge & Prize Pool payout eligibility.`,
-          );
-          await loadBadges(undefined, true);
-        } catch (err: unknown) {
-          const maybeCode =
-            typeof err === "object" && err !== null && "code" in err
-              ? String((err as { code?: unknown }).code || "")
-              : "";
-          if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
-            linkWallet("ethereum-only");
-          } else if (maybeCode === "GITCOIN_SCORE_TOO_LOW") {
-            setActionLink({
-              href: "https://app.passport.xyz",
-              label: "Open app.passport.xyz →",
-            });
-          }
-          setActionNotice(
-            err instanceof Error
-              ? err.message
-              : "Could not verify Gitcoin Passport right now.",
-          );
         } finally {
           setVerifyingGitcoin(false);
         }

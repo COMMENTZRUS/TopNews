@@ -8,7 +8,7 @@ import {
   computeTargetHashAsync,
   getOrCreateWebDelegatedSession,
   isContentAddressedCommentId,
-  normalizeUrlTarget,
+  itemThreadTargetUrl as sdkItemThreadTargetUrl,
   recordWatchdogPost,
   sha256HexAsync,
   signWebCommentPayload,
@@ -52,14 +52,16 @@ const client = new CommentProtocolClient(getCommentProtocolApiBase(), TOPNEWS_AP
   fetchImpl: noStoreFetch,
 });
 
-/**
- * Read-only endpoints (`/api/v1/thread/:targetHash`, `/api/v1/comment/:commentId`,
- * `/api/v1/comment/:commentId/proof`) respect the optional user-configured
- * self-hosted community indexer override validated via `@commentzrus/protocol-sdk/browser`.
- */
-function createReadClient(threadOpts?: { sort?: string; filter?: string }): CommentProtocolClient {
-  const customOrigin = loadCustomIndexerOrigin();
-  const baseUrl = customOrigin ?? getCommentProtocolApiBase();
+export type ThreadReadMeta = {
+  customIndexerOrigin: string | null;
+  readError: string | null;
+  usedFallbackToCanonical: boolean;
+};
+
+function buildThreadReadClient(
+  baseUrl: string,
+  threadOpts?: { sort?: string; filter?: string },
+): CommentProtocolClient {
   return new CommentProtocolClient(baseUrl, TOPNEWS_APP_ID, {
     fetchImpl: (input, init) => {
       let url =
@@ -82,44 +84,76 @@ function createReadClient(threadOpts?: { sort?: string; filter?: string }): Comm
   });
 }
 
-async function verifyLegacyCommentTreeLocally(
+/**
+ * Read-only endpoints (`/api/v1/thread/:targetHash`, `/api/v1/comment/:commentId`,
+ * `/api/v1/comment/:commentId/proof`, `/api/v1/apps/:appId/comments/recent`) respect
+ * the optional user-configured self-hosted community indexer override validated via
+ * `@commentzrus/protocol-sdk/browser`.
+ */
+function createReadClient(threadOpts?: { sort?: string; filter?: string }): CommentProtocolClient {
+  const customOrigin = loadCustomIndexerOrigin();
+  const baseUrl = customOrigin ?? getCommentProtocolApiBase();
+  return buildThreadReadClient(baseUrl, threadOpts);
+}
+
+export async function verifyLegacyCommentTreeLocally(
   nodes: LegacyComment[],
-  expectedTargetHash?: string,
+  expectedTargetHash?: string | Map<string, string>,
 ): Promise<LegacyComment[]> {
   return Promise.all(
     nodes.map(async (c) => {
+      const resolvedExpectedHash =
+        expectedTargetHash instanceof Map
+          ? expectedTargetHash.get(c._id)
+          : expectedTargetHash;
       const nextReplies = Array.isArray(c.replyNodes)
-        ? await verifyLegacyCommentTreeLocally(c.replyNodes, expectedTargetHash)
+        ? await verifyLegacyCommentTreeLocally(
+            c.replyNodes,
+            expectedTargetHash instanceof Map ? expectedTargetHash : resolvedExpectedHash,
+          )
         : c.replyNodes;
       if (c.isLegacy) {
         return nextReplies ? { ...c, replyNodes: nextReplies } : c;
       }
-      const hasExplicitLeafHash = Boolean(c.leafHash);
-      const localVerification = await verifyCommentLocally(
+      const signerPubkey = c.signerPubkey || c.authorWallet;
+      const isContentAddressed =
+        Boolean(c.contentAddressed) || isContentAddressedCommentId(c._id);
+      let localVerification = await verifyCommentLocally(
         {
           id: c._id,
           appId: TOPNEWS_APP_ID,
           body: c.comment,
-          authorWallet: c.authorWallet,
+          authorWallet: signerPubkey,
           parentId: c.parentId ?? null,
           targetHash: c.targetHash,
-          cidHash: hasExplicitLeafHash ? c.cidHash : undefined,
+          cidHash: c.cidHash,
           signature: c.signature,
           nonce: c.nonce,
           client: c.client,
           signedCreatedAt: c.signedCreatedAt,
           createdAt: c.createdAt,
           merkleRoot: c.merkleRoot,
-          leafHash: c.leafHash ?? c.cidHash,
+          leafHash: c.leafHash,
           leafIndex: c.leafIndex,
           merkleProof: c.merkleProof,
           arweaveTxId: c.arweaveTxId,
           source: c.source,
         },
-        expectedTargetHash
-          ? { expectedTargetHash, appId: TOPNEWS_APP_ID }
+        resolvedExpectedHash
+          ? { expectedTargetHash: resolvedExpectedHash, appId: TOPNEWS_APP_ID }
           : { appId: TOPNEWS_APP_ID },
       );
+      // H4: A content-addressed comment missing its Ed25519 signature must never downgrade to "legacy".
+      if (isContentAddressed && !c.signature && localVerification.status !== "tampered") {
+        localVerification = {
+          ...localVerification,
+          status: "tampered",
+          sigValid: false,
+          contentAddressed: true,
+          summary:
+            "Local verification failed: Content-addressed comment is missing Ed25519 signature",
+        };
+      }
       return {
         ...c,
         localVerification,
@@ -189,6 +223,8 @@ function mapLegacyRow(
 
 const LEGACY_COMMENTS_BATCH_SIZE = 100;
 const LEGACY_REPLIES_BATCH_SIZE = 50;
+const AUTHOR_BADGES_BATCH_SIZE = 100;
+const RECENT_COMMENTS_PAGE_SIZE = 30;
 
 function chunkIds(ids: string[], maxSize: number): string[][] {
   const chunks: string[][] = [];
@@ -273,14 +309,16 @@ function collectAuthorsAndWallets(
 ): void {
   for (const c of nodes) {
     if (c.author?.trim()) usernamesOut.add(c.author.trim());
+    if (c.authorOwnerWallet?.trim()) walletsOut.add(c.authorOwnerWallet.trim());
     if (c.authorWallet?.trim()) walletsOut.add(c.authorWallet.trim());
+    if (c.signerPubkey?.trim()) walletsOut.add(c.signerPubkey.trim());
     if (Array.isArray(c.replyNodes) && c.replyNodes.length > 0) {
       collectAuthorsAndWallets(c.replyNodes, usernamesOut, walletsOut);
     }
   }
 }
 
-type AuthorBadgeInfo = {
+export type AuthorBadgeInfo = {
   username?: string;
   reputationUsdc: number;
   og69Verified: boolean;
@@ -289,30 +327,42 @@ type AuthorBadgeInfo = {
   badges?: EarnedEmojiBadge[];
 };
 
-async function fetchAuthorBadges(
+export async function fetchAuthorBadges(
   usernames: string[],
   wallets: string[] = [],
 ): Promise<Record<string, AuthorBadgeInfo>> {
-  const cleanUsernames = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean))).slice(
-    0,
-    100,
-  );
-  const cleanWallets = Array.from(new Set(wallets.map((w) => w.trim()).filter(Boolean))).slice(
-    0,
-    100,
-  );
+  const cleanUsernames = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean)));
+  const cleanWallets = Array.from(new Set(wallets.map((w) => w.trim()).filter(Boolean)));
   if (cleanUsernames.length === 0 && cleanWallets.length === 0) return {};
-  try {
-    const params = new URLSearchParams();
-    if (cleanUsernames.length > 0) params.set("usernames", cleanUsernames.join(","));
-    if (cleanWallets.length > 0) params.set("wallets", cleanWallets.join(","));
-    const res = await apiFetch(`/wallets/author-badges?${params.toString()}`);
-    if (!res.ok) return {};
-    const data = (await res.json()) as Record<string, AuthorBadgeInfo> | null;
-    return data && typeof data === "object" ? data : {};
-  } catch {
-    return {};
+
+  const usernameChunks = chunkIds(cleanUsernames, AUTHOR_BADGES_BATCH_SIZE);
+  const walletChunks = chunkIds(cleanWallets, AUTHOR_BADGES_BATCH_SIZE);
+  const batchCount = Math.max(usernameChunks.length, walletChunks.length);
+
+  const batchResults = await Promise.all(
+    Array.from({ length: batchCount }, async (_, idx) => {
+      const uBatch = usernameChunks[idx] ?? [];
+      const wBatch = walletChunks[idx] ?? [];
+      if (uBatch.length === 0 && wBatch.length === 0) return {};
+      try {
+        const params = new URLSearchParams();
+        if (uBatch.length > 0) params.set("usernames", uBatch.join(","));
+        if (wBatch.length > 0) params.set("wallets", wBatch.join(","));
+        const res = await apiFetch(`/wallets/author-badges?${params.toString()}`);
+        if (!res.ok) return {};
+        const data = (await res.json()) as Record<string, AuthorBadgeInfo> | null;
+        return data && typeof data === "object" ? data : {};
+      } catch {
+        return {};
+      }
+    }),
+  );
+
+  const merged: Record<string, AuthorBadgeInfo> = {};
+  for (const part of batchResults) {
+    Object.assign(merged, part);
   }
+  return merged;
 }
 
 function applyReputationAndSort(
@@ -321,12 +371,17 @@ function applyReputationAndSort(
   sortByReputation: boolean,
 ): LegacyComment[] {
   const mapped = nodes.map((c) => {
-    const walletKey = c.authorWallet?.trim() || "";
+    const ownerWalletKey = c.authorOwnerWallet?.trim() || "";
+    const signerWalletKey = (c.signerPubkey || c.authorWallet || "").trim();
     const info =
-      (walletKey ? badgeMap[walletKey] : undefined) ??
+      (ownerWalletKey ? badgeMap[ownerWalletKey] : undefined) ??
       badgeMap[c.author] ??
-      (walletKey.length >= 8 ? badgeMap[walletKey.slice(0, 8)] : undefined);
-    const resolvedAuthor = info?.username?.trim() || c.author;
+      (ownerWalletKey.length >= 8 ? badgeMap[ownerWalletKey.slice(0, 8)] : undefined) ??
+      (signerWalletKey ? badgeMap[signerWalletKey] : undefined) ??
+      (signerWalletKey.length >= 8 ? badgeMap[signerWalletKey.slice(0, 8)] : undefined);
+    const resolvedUsername = info?.username?.trim() || "";
+    const resolvedAuthor = resolvedUsername || c.author;
+    const hasCanonicalAuthor = Boolean(c.hasCanonicalAuthor || resolvedUsername || c.isLegacy);
     const rep = Number(info?.reputationUsdc ?? 0);
     const og69Verified = Boolean(info?.og69Verified);
     const humanityVerified = Boolean(info?.humanityVerified);
@@ -338,6 +393,7 @@ function applyReputationAndSort(
     return {
       ...c,
       author: resolvedAuthor,
+      hasCanonicalAuthor,
       reputationUsdc: rep,
       og69Verified,
       humanityVerified,
@@ -357,7 +413,7 @@ function applyReputationAndSort(
   });
 }
 
-async function enrichCommentsWithAuthors(
+export async function enrichCommentsWithAuthors(
   nodes: LegacyComment[],
   sortByReputation: boolean,
 ): Promise<LegacyComment[]> {
@@ -369,49 +425,179 @@ async function enrichCommentsWithAuthors(
   return applyReputationAndSort(nodes, badgeMap, sortByReputation);
 }
 
+function recordExpectedHashTree(
+  nodes: LegacyComment[],
+  expectedHash: string,
+  map: Map<string, string>,
+): void {
+  for (const c of nodes) {
+    if (c._id && !map.has(c._id)) {
+      map.set(c._id, expectedHash);
+    }
+    if (Array.isArray(c.replyNodes) && c.replyNodes.length > 0) {
+      recordExpectedHashTree(c.replyNodes, expectedHash, map);
+    }
+  }
+}
+
+async function fetchDualOriginProtocolThreads(
+  readClient: CommentProtocolClient,
+  primaryHash: string,
+  legacyHash: string | null,
+  category: string,
+  itemId: string,
+): Promise<{ comments: LegacyComment[]; expectedHashById: Map<string, string> }> {
+  const [primaryResult, legacyResult] = await Promise.allSettled([
+    readClient.fetchThread(primaryHash, TOPNEWS_APP_ID) as Promise<ProtocolCommentNode[]>,
+    legacyHash
+      ? (readClient.fetchThread(legacyHash, TOPNEWS_APP_ID) as Promise<ProtocolCommentNode[]>)
+      : Promise.resolve([] as ProtocolCommentNode[]),
+  ]);
+
+  if (
+    primaryResult.status === "rejected" &&
+    (!legacyHash || legacyResult.status === "rejected")
+  ) {
+    throw primaryResult.reason;
+  }
+
+  const primaryList =
+    primaryResult.status === "fulfilled" && Array.isArray(primaryResult.value)
+      ? flattenProtocolRoots(primaryResult.value, category, itemId)
+      : [];
+  const legacyProtocolList =
+    legacyResult.status === "fulfilled" && Array.isArray(legacyResult.value)
+      ? flattenProtocolRoots(legacyResult.value, category, itemId)
+      : [];
+
+  const expectedHashById = new Map<string, string>();
+  recordExpectedHashTree(primaryList, primaryHash, expectedHashById);
+  if (legacyHash) {
+    recordExpectedHashTree(legacyProtocolList, legacyHash, expectedHashById);
+  }
+
+  const combined: LegacyComment[] = [];
+  const seen = new Set<string>();
+  for (const c of [...primaryList, ...legacyProtocolList]) {
+    if (!c._id || seen.has(c._id)) continue;
+    seen.add(c._id);
+    combined.push(c);
+  }
+
+  return { comments: combined, expectedHashById };
+}
+
 export async function fetchItemThreadComments(
   pathPrefix?: string,
   itemId?: string,
   category?: string,
-  opts?: { sort?: ThreadSort; filter?: ThreadFilter },
+  opts?: {
+    sort?: ThreadSort;
+    filter?: ThreadFilter;
+    onReadMeta?: (meta: ThreadReadMeta) => void;
+  },
   legacyCommentIds?: string[],
   accessToken?: string | null,
 ): Promise<LegacyComment[]> {
   const prefix = pathPrefix ?? getPathPrefix();
   const id = itemId ?? getItemId();
-  if (!id) return [];
+  if (!id) {
+    opts?.onReadMeta?.({
+      customIndexerOrigin: loadCustomIndexerOrigin(),
+      readError: null,
+      usedFallbackToCanonical: false,
+    });
+    return [];
+  }
 
   const cat = category ?? categoryKeyForPathPrefix(prefix);
   const threadOpts = {
     sort: opts?.sort ?? "reputation",
     filter: opts?.filter ?? "all",
   };
+  const customOrigin = loadCustomIndexerOrigin();
 
-  let activeTargetHash: string | undefined;
+  const fetchProtocolComments = async (): Promise<{
+    comments: LegacyComment[];
+    expectedHashById: Map<string, string>;
+    meta: ThreadReadMeta;
+  }> => {
+    const target = itemThreadTargetUrl(prefix, id);
+    const primaryHash = await computeTargetHashAsync(target.type, target.id);
+    // H8: Always merge historical toptop.network threads alongside topnews.network threads
+    // using sdkItemThreadTargetUrl for consistent URL encoding.
+    let legacyHash: string | null = null;
+    if (target.id.includes("://topnews.network")) {
+      const legacyTarget = sdkItemThreadTargetUrl("https://toptop.network", prefix, id);
+      const computedLegacy = await computeTargetHashAsync(legacyTarget.type, legacyTarget.id);
+      if (computedLegacy !== primaryHash) {
+        legacyHash = computedLegacy;
+      }
+    }
 
-  const fetchProtocolComments = async (): Promise<LegacyComment[]> => {
     try {
       const readClient = createReadClient(threadOpts);
-      const target = itemThreadTargetUrl(prefix, id);
-      const targetHash = await computeTargetHashAsync(target.type, target.id);
-      activeTargetHash = targetHash;
-      let tree = (await readClient.fetchThread(targetHash, TOPNEWS_APP_ID)) as ProtocolCommentNode[];
+      const result = await fetchDualOriginProtocolThreads(
+        readClient,
+        primaryHash,
+        legacyHash,
+        cat,
+        id,
+      );
+      return {
+        ...result,
+        meta: {
+          customIndexerOrigin: customOrigin,
+          readError: null,
+          usedFallbackToCanonical: false,
+        },
+      };
+    } catch (primaryErr) {
+      const errMessage =
+        primaryErr instanceof Error && primaryErr.message
+          ? primaryErr.message
+          : "Network or CSP error while loading comments";
 
-      // Also check historical toptop.network target hash if no comments exist yet under topnews.network.
-      if (tree.length === 0 && target.id.includes("://topnews.network")) {
-        const legacyTargetUrl = normalizeUrlTarget(`https://toptop.network${prefix}/item/${id}`);
-        const legacyHash = await computeTargetHashAsync("url", legacyTargetUrl);
-        tree = (await readClient
-          .fetchThread(legacyHash, TOPNEWS_APP_ID)
-          .catch(() => [])) as ProtocolCommentNode[];
-        if (tree.length > 0) {
-          activeTargetHash = legacyHash;
+      if (customOrigin) {
+        try {
+          const canonicalClient = buildThreadReadClient(getCommentProtocolApiBase(), threadOpts);
+          const fallbackResult = await fetchDualOriginProtocolThreads(
+            canonicalClient,
+            primaryHash,
+            legacyHash,
+            cat,
+            id,
+          );
+          return {
+            ...fallbackResult,
+            meta: {
+              customIndexerOrigin: customOrigin,
+              readError: `Custom indexer (${customOrigin}) failed (${errMessage}). Showing default Comment Protocol indexer.`,
+              usedFallbackToCanonical: true,
+            },
+          };
+        } catch {
+          return {
+            comments: [],
+            expectedHashById: new Map(),
+            meta: {
+              customIndexerOrigin: customOrigin,
+              readError: `Custom indexer (${customOrigin}) failed (${errMessage}).`,
+              usedFallbackToCanonical: false,
+            },
+          };
         }
       }
 
-      return flattenProtocolRoots(tree, cat, id);
-    } catch {
-      return [];
+      return {
+        comments: [],
+        expectedHashById: new Map(),
+        meta: {
+          customIndexerOrigin: null,
+          readError: `Could not reach Comment Protocol indexer (${errMessage}).`,
+          usedFallbackToCanonical: false,
+        },
+      };
     }
   };
 
@@ -420,16 +606,18 @@ export async function fetchItemThreadComments(
     legacyCommentIds.length > 0 &&
     threadOpts.filter !== "verified_human";
 
-  const [protocolList, legacyList] = await Promise.all([
+  const [protocolResult, legacyList] = await Promise.all([
     fetchProtocolComments(),
     shouldFetchLegacy
       ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id, accessToken)
       : Promise.resolve([]),
   ]);
 
+  opts?.onReadMeta?.(protocolResult.meta);
+
   const merged: LegacyComment[] = [];
   const seen = new Set<string>();
-  for (const c of [...protocolList, ...legacyList]) {
+  for (const c of [...protocolResult.comments, ...legacyList]) {
     if (!c._id || seen.has(c._id)) continue;
     seen.add(c._id);
     merged.push(c);
@@ -438,7 +626,7 @@ export async function fetchItemThreadComments(
   if (merged.length === 0) return [];
 
   const enriched = await enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
-  return verifyLegacyCommentTreeLocally(enriched, activeTargetHash);
+  return verifyLegacyCommentTreeLocally(enriched, protocolResult.expectedHashById);
 }
 
 type PostedCommentResult = Awaited<ReturnType<CommentProtocolClient["postComment"]>> & {
@@ -457,6 +645,7 @@ export async function postItemComment(input: {
   parentAuthorWallet?: string | null;
   signMessage?: (message: string, address: string) => Promise<string>;
   walletAddress?: string | null;
+  ensureWallet?: () => Promise<string | null>;
   authorLabel?: string;
   accessToken?: string | null;
   ownerId?: string | null;
@@ -472,10 +661,29 @@ export async function postItemComment(input: {
     input.parentId && isValidCommentId(input.parentId) ? input.parentId.trim() : null;
 
   const tokenProvider = input.getAccessToken ?? (async () => input.accessToken ?? null);
+  let activeAccessToken: string | null = input.accessToken ?? null;
+  const resolveFreshAccessToken = async (): Promise<string | null> => {
+    const fresh = await tokenProvider().catch(() => null);
+    if (fresh) {
+      activeAccessToken = fresh;
+      return fresh;
+    }
+    return activeAccessToken;
+  };
+
+  const cleanAuthorLabel = input.authorLabel?.trim() || undefined;
+  let ownerWallet = input.walletAddress?.trim() || undefined;
+
+  const buildAppContext = (wallet?: string): Record<string, string> | undefined => {
+    const ctx: Record<string, string> = {};
+    if (cleanAuthorLabel) ctx.authorUsername = cleanAuthorLabel;
+    if (wallet) ctx.ownerWallet = wallet;
+    return Object.keys(ctx).length > 0 ? ctx : undefined;
+  };
 
   let signed: CanonicalCommentV1 | null = null;
   let posted: PostedCommentResult | null = null;
-  let authorWalletUsed = input.walletAddress?.trim() || "";
+  let authorWalletUsed = ownerWallet || "";
   let usedDelegatedSession = false;
 
   // Prefer silent ephemeral Ed25519 delegated session keys (zero wallet popups, even with Phantom linked).
@@ -485,12 +693,14 @@ export async function postItemComment(input: {
         baseUrl: getCommentProtocolApiBase(),
       });
       if (!session) return false;
+      const appContext = buildAppContext(ownerWallet);
       const candidateSigned = await signWebCommentPayload({
         session,
         target,
         body: input.body,
         parent: cleanParentId,
         client: "topnews-web",
+        ...(appContext ? { app_context: appContext } : {}),
       });
       const candidatePosted = (await client.postComment({
         comment: candidateSigned,
@@ -520,25 +730,46 @@ export async function postItemComment(input: {
 
   // Fallback to direct wallet signing if delegated session minting is unavailable.
   if (!signed || !posted) {
-    if (!input.walletAddress || !input.signMessage) {
+    const fallbackWallet =
+      ownerWallet ||
+      (input.ensureWallet ? (await input.ensureWallet().catch(() => null))?.trim() || undefined : undefined);
+    if (!fallbackWallet || !input.signMessage) {
       throw new Error("Could not initialize signing session. Please sign in again.");
     }
+    ownerWallet = fallbackWallet;
+    const appContext = buildAppContext(fallbackWallet);
     const unsigned = await buildUnsignedCommentAsync({
-      author: input.walletAddress,
+      author: fallbackWallet,
       target,
       body: input.body,
       parent: cleanParentId,
       client: "topnews-web",
+      ...(appContext ? { app_context: appContext } : {}),
     });
     const message = await buildSignatureMessageAsync(unsigned);
-    const signature = await input.signMessage(message, input.walletAddress);
+    const signature = await input.signMessage(message, fallbackWallet);
     signed = attachSignature(unsigned, signature);
-    posted = (await client.postComment({
-      comment: signed,
-      parentId: cleanParentId,
-      accessToken: input.accessToken,
-    })) as PostedCommentResult;
-    authorWalletUsed = input.walletAddress;
+    const freshToken = await resolveFreshAccessToken();
+    try {
+      posted = (await client.postComment({
+        comment: signed,
+        parentId: cleanParentId,
+        accessToken: freshToken,
+      })) as PostedCommentResult;
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401 && input.getAccessToken) {
+        const retriedToken = await resolveFreshAccessToken();
+        posted = (await client.postComment({
+          comment: signed,
+          parentId: cleanParentId,
+          accessToken: retriedToken,
+        })) as PostedCommentResult;
+      } else {
+        throw err;
+      }
+    }
+    authorWalletUsed = fallbackWallet;
   }
 
   // Cache the signed comment locally for the Watchdog + Solana Force-Include Escape Hatch.
@@ -554,15 +785,17 @@ export async function postItemComment(input: {
 
   invalidateAllCachedFeeds();
 
-  if (input.accessToken) {
+  const sideEffectToken = await resolveFreshAccessToken();
+  if (sideEffectToken) {
     // Wait briefly so Railway clears its comment-count & feed caches and returns updated
     // Humanity Protocol prize pool eligibility status.
     await Promise.race([
       apiFetch("/users/me/comment-gate/record", {
         method: "POST",
-        token: input.accessToken,
+        token: sideEffectToken,
         json: {
           itemId: id,
+          commentId: posted.id,
           category: resolvedCategory,
           pathPrefix: prefix,
         },
@@ -583,6 +816,7 @@ export async function postItemComment(input: {
     ]);
 
     const signedBody = signed.body;
+    const postedCommentId = posted.id;
     const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signedBody);
     if (input.parentId || input.parentAuthor || input.parentAuthorWallet || hasMention) {
       void (async () => {
@@ -590,18 +824,20 @@ export async function postItemComment(input: {
           let parentAuthor = input.parentAuthor ?? null;
           let parentAuthorWallet = input.parentAuthorWallet ?? null;
           if (input.parentId && !parentAuthor && !parentAuthorWallet) {
-            const parentNode = await createReadClient()
+            const parentNode = (await createReadClient()
               .fetchComment(input.parentId)
-              .catch(() => null);
+              .catch(() => null)) as ProtocolCommentNode | null;
             if (parentNode) {
               parentAuthor = parentNode.authorUsername ?? null;
-              parentAuthorWallet = parentNode.authorWallet ?? null;
+              parentAuthorWallet =
+                parentNode.authorOwnerWallet ?? parentNode.authorWallet ?? null;
             }
           }
           await apiFetch("/notifications/comment-activity", {
             method: "POST",
-            token: input.accessToken,
+            token: sideEffectToken,
             json: {
+              commentId: postedCommentId,
               body: signedBody,
               itemId: id,
               pathPrefix: prefix,
@@ -616,11 +852,11 @@ export async function postItemComment(input: {
     }
   }
 
-  if (!usedDelegatedSession && input.signTransaction && input.walletAddress) {
+  if (!usedDelegatedSession && input.signTransaction && authorWalletUsed) {
     void ensureOnChainProfile({
-      wallet: input.walletAddress,
+      wallet: authorWalletUsed,
       signTransaction: input.signTransaction,
-      accessToken: input.accessToken,
+      accessToken: sideEffectToken,
     }).catch(() => {
       /* profile creation is best-effort */
     });
@@ -646,6 +882,8 @@ export async function postItemComment(input: {
     { expectedTargetHash: posted.targetHash || signed.target_hash, appId: TOPNEWS_APP_ID },
   );
 
+  const resolvedOwnerWallet = ownerWallet || (!usedDelegatedSession ? authorWalletUsed : undefined);
+
   return {
     _id: posted.id,
     cid: posted.cid,
@@ -661,7 +899,8 @@ export async function postItemComment(input: {
     arweaveUrl: resolvedArweaveUrl,
     source: posted.source ?? "api",
     localVerification,
-    author: input.authorLabel || authorWalletUsed.slice(0, 8),
+    author: cleanAuthorLabel || (resolvedOwnerWallet || authorWalletUsed).slice(0, 8),
+    hasCanonicalAuthor: Boolean(cleanAuthorLabel),
     comment: signed.body,
     createdAt: signed.created_at,
     points: 0,
@@ -670,6 +909,8 @@ export async function postItemComment(input: {
     item: id,
     category: resolvedCategory,
     authorWallet: authorWalletUsed,
+    signerPubkey: authorWalletUsed,
+    authorOwnerWallet: resolvedOwnerWallet,
   };
 }
 
@@ -692,10 +933,11 @@ export async function voteComment(
   const ownerId = opts?.ownerId ?? null;
   const tokenProvider = opts?.getAccessToken ?? (async () => accessToken);
 
-  // Resolve CID for Option 3 `comment_cid_hash = sha256(cid)`.
+  // M6: Always resolve CID from the canonical Comment Protocol client before signing —
+  // never trust a custom indexer override for the CID hash in signed votes.
   let cid = opts?.cid?.trim() || "";
   if (!cid && ownerId) {
-    const node = await createReadClient().fetchComment(cleanId).catch(() => null);
+    const node = await client.fetchComment(cleanId).catch(() => null);
     cid = node?.cid?.trim() || "";
   }
 
@@ -733,24 +975,109 @@ export async function voteComment(
     }
   }
 
-  // Fallback to Privy Bearer token if delegated session minting is unavailable.
-  await client.voteComment(cleanId, voteType, accessToken);
+  // H6: Always refresh Privy Bearer token before fallback voting instead of reusing a stale token.
+  const freshToken = (await tokenProvider().catch(() => null)) || accessToken;
+  try {
+    await client.voteComment(cleanId, voteType, freshToken);
+  } catch (err) {
+    const status = (err as { status?: number } | null)?.status;
+    if (status === 401 && opts?.getAccessToken) {
+      const retriedToken = await tokenProvider().catch(() => null);
+      if (retriedToken && retriedToken !== freshToken) {
+        await client.voteComment(cleanId, voteType, retriedToken);
+        return;
+      }
+    }
+    throw err;
+  }
 }
+
+function normalizeRecentProtocolRow(
+  raw: unknown,
+  fallbackCategory: string,
+): LegacyComment | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  if ("body" in rec || ("id" in rec && !("_id" in rec))) {
+    const node = raw as ProtocolCommentNode;
+    if (!node.id) return null;
+    return protocolNodeToLegacyComment(node, node.categoryTag ?? fallbackCategory);
+  }
+  const legacy = raw as Partial<LegacyComment> & {
+    authorOwnerWallet?: string;
+    signerPubkey?: string;
+  };
+  const id = typeof legacy._id === "string" ? legacy._id.trim() : "";
+  if (!id) return null;
+  const signerPubkey = (legacy.signerPubkey ?? legacy.authorWallet ?? "").trim() || undefined;
+  const ownerWallet = legacy.authorOwnerWallet?.trim() || undefined;
+  const author =
+    (typeof legacy.author === "string" && legacy.author.trim()) ||
+    (ownerWallet || signerPubkey || "").slice(0, 8);
+  return {
+    ...legacy,
+    _id: id,
+    author,
+    comment: String(legacy.comment ?? ""),
+    createdAt: String(legacy.createdAt ?? ""),
+    points: Number(legacy.points ?? 0),
+    replies: Array.isArray(legacy.replies) ? legacy.replies : [],
+    item: String(legacy.item ?? ""),
+    category: String(legacy.category ?? fallbackCategory),
+    contentAddressed: legacy.contentAddressed ?? isContentAddressedCommentId(id),
+    arweaveUrl: safeArweaveUrl(legacy.arweaveTxId, legacy.arweaveUrl),
+    authorWallet: signerPubkey,
+    signerPubkey,
+    authorOwnerWallet: ownerWallet,
+    hasCanonicalAuthor:
+      legacy.hasCanonicalAuthor ??
+      Boolean(author && (!signerPubkey || author !== signerPubkey.slice(0, 8))),
+  };
+}
+
+export type RecentCommentsPageMeta = {
+  protocolCount: number;
+  legacyCount: number;
+  hasMore: boolean;
+};
 
 export async function fetchRecentComments(
   categoryKey: string,
   page: number,
   accessToken?: string | null,
+  opts?: {
+    legacyPage?: number;
+    onMeta?: (meta: RecentCommentsPageMeta) => void;
+  },
 ): Promise<LegacyComment[]> {
-  const [protocolComments, legacyComments] = await Promise.all([
-    client
-      .fetchRecentComments({ appId: TOPNEWS_APP_ID, category: categoryKey, page })
-      .then((rows) => rows as LegacyComment[])
-      .catch(() => [] as LegacyComment[]),
-    apiFetch("/comments/comments/newest/pages/cat", {
+  const safePage = Math.max(0, Math.floor(page || 0));
+  const readClient = createReadClient();
+
+  const protocolComments = await readClient
+    .fetchRecentComments({
+      appId: TOPNEWS_APP_ID,
+      category: categoryKey,
+      page: safePage,
+      limit: RECENT_COMMENTS_PAGE_SIZE,
+    })
+    .then((rows) =>
+      Array.isArray(rows)
+        ? rows
+            .map((row) => normalizeRecentProtocolRow(row, categoryKey))
+            .filter((c): c is LegacyComment => Boolean(c))
+        : [],
+    )
+    .catch(() => [] as LegacyComment[]);
+
+  // Only merge legacy Postgres comments once the protocol feed has fewer than a full page
+  // so newer protocol comments and older legacy comments do not drift across pages.
+  let legacyComments: LegacyComment[] = [];
+  if (protocolComments.length < RECENT_COMMENTS_PAGE_SIZE) {
+    const legacyPage = Math.max(0, Math.floor(opts?.legacyPage ?? safePage));
+    legacyComments = await apiFetch("/comments/comments/newest/pages/cat", {
       method: "PUT",
       token: accessToken,
-      json: { pageNumber: page || 0, cat: categoryKey },
+      json: { pageNumber: legacyPage, cat: categoryKey },
     })
       .then((res) => (res.ok ? (res.json() as Promise<LegacyApiCommentRow[]>) : []))
       .then((rows) =>
@@ -760,8 +1087,16 @@ export async function fetchRecentComments(
               .map((r) => mapLegacyRow(r, categoryKey, String(r.item ?? "")))
           : [],
       )
-      .catch(() => []),
-  ]);
+      .catch(() => []);
+  }
+
+  opts?.onMeta?.({
+    protocolCount: protocolComments.length,
+    legacyCount: legacyComments.length,
+    hasMore:
+      protocolComments.length >= RECENT_COMMENTS_PAGE_SIZE ||
+      legacyComments.length >= RECENT_COMMENTS_PAGE_SIZE,
+  });
 
   const seen = new Set<string>();
   const merged: LegacyComment[] = [];

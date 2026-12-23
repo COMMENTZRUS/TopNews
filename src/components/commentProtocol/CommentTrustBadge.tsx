@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  buildSafeSolscanTxUrl,
+  isValidSolanaTxSig,
+  loadCustomIndexerOrigin,
   safeArweaveUrl,
   type CommentSource,
   type LocalVerificationResult,
@@ -16,8 +19,10 @@ export type CommentTrustProps = {
   source?: CommentSource;
   forceIncludeTxSig?: string | null;
   contentAddressed?: boolean;
+  cid?: string;
   localVerification?: LocalVerificationResult;
   authorWallet?: string;
+  authorOwnerWallet?: string;
   commentId?: string;
   authorReputation?: number;
   categoryTag?: string | null;
@@ -41,8 +46,10 @@ export function CommentTrustBadge({
   source,
   forceIncludeTxSig,
   contentAddressed,
+  cid,
   localVerification,
   authorWallet,
+  authorOwnerWallet,
   commentId,
   authorReputation = 0,
   categoryTag,
@@ -51,36 +58,98 @@ export function CommentTrustBadge({
   compact = true,
 }: CommentTrustProps) {
   const [open, setOpen] = useState(false);
+  const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number } | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLSpanElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const onChain = verifiedOnChain ?? commitmentStatus === "committed";
   const human = humanityTier >= 1;
   const isAgent = commentKind === "agent";
   const cleanCommitTx = commitTxSignature?.trim() || null;
   const cleanForceTx = forceIncludeTxSig?.trim() || null;
+  const safeCommitSolscanUrl =
+    cleanCommitTx && isValidSolanaTxSig(cleanCommitTx)
+      ? buildSafeSolscanTxUrl(cleanCommitTx)
+      : null;
+  const safeForceSolscanUrl =
+    cleanForceTx && isValidSolanaTxSig(cleanForceTx)
+      ? buildSafeSolscanTxUrl(cleanForceTx)
+      : null;
   const isForceIncluded = source === "solana_force_include" || Boolean(cleanForceTx);
   const resolvedArweaveUrl = safeArweaveUrl(arweaveTxId, arweaveUrl);
   const localStatus = localVerification?.status ?? null;
+  const isVerifiedLocally = localStatus === "verified";
   const isTampered = localStatus === "tampered";
+  const merkleVerified = localVerification?.merkleValid === true;
+  const hasIpfsCid = Boolean(cid?.trim()) && !isTampered;
+  const verificationSummary = localVerification?.summary?.trim() || null;
+
+  const updatePopoverPosition = useCallback(() => {
+    const btn = buttonRef.current;
+    if (!btn || typeof window === "undefined") return;
+    const rect = btn.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const popEl = popoverRef.current;
+    const popW = popEl?.offsetWidth || 220;
+    const popH = popEl?.offsetHeight || 160;
+    const margin = 8;
+
+    let left = rect.left;
+    if (left + popW > viewportW - margin) {
+      left = Math.max(margin, rect.right - popW);
+    }
+    if (left + popW > viewportW - margin) {
+      left = Math.max(margin, viewportW - popW - margin);
+    }
+
+    let top = rect.bottom;
+    if (top + popH + 6 > viewportH - margin && rect.top > popH + margin) {
+      top = Math.max(margin, rect.top - popH - 4);
+    }
+    setPopoverCoords({ top, left });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPopoverCoords(null);
+      return;
+    }
+    updatePopoverPosition();
+    const raf = window.requestAnimationFrame(updatePopoverPosition);
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, updatePopoverPosition]);
 
   useEffect(() => {
     if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+    const handleOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        rootRef.current &&
+        !rootRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", handleOutside);
+    const handleReposition = () => updatePopoverPosition();
+    document.addEventListener("pointerdown", handleOutside);
     document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, { passive: true });
     return () => {
-      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition);
     };
-  }, [open]);
+  }, [open, updatePopoverPosition]);
 
   useEffect(() => {
     return () => {
@@ -90,17 +159,21 @@ export function CommentTrustBadge({
     };
   }, []);
 
+  const resolvedPassportWallet = authorOwnerWallet?.trim() || authorWallet?.trim() || "";
+
   if (
     !onChain &&
     !human &&
-    !authorWallet &&
+    !resolvedPassportWallet &&
     authorReputation <= 0 &&
     !hasActiveStake &&
     !isAgent &&
     !resolvedArweaveUrl &&
     !isForceIncluded &&
+    !hasIpfsCid &&
     localStatus !== "verified" &&
-    localStatus !== "tampered"
+    localStatus !== "tampered" &&
+    localStatus !== "legacy"
   ) {
     return null;
   }
@@ -119,11 +192,13 @@ export function CommentTrustBadge({
     }, 140);
   };
 
+  const customIndexerOrigin = loadCustomIndexerOrigin();
+  const proofBase = customIndexerOrigin ?? PASSPORT_BASE;
   const proofUrl = commentId
-    ? `${PASSPORT_BASE}/api/v1/comment/${encodeURIComponent(commentId)}/proof`
+    ? `${proofBase}/api/v1/comment/${encodeURIComponent(commentId)}/proof`
     : null;
-  const passportUrl = authorWallet
-    ? `${PASSPORT_BASE}/passport/${encodeURIComponent(authorWallet)}`
+  const passportUrl = resolvedPassportWallet
+    ? `${PASSPORT_BASE}/passport/${encodeURIComponent(resolvedPassportWallet)}`
     : null;
 
   const rowStyle: React.CSSProperties = {
@@ -153,12 +228,14 @@ export function CommentTrustBadge({
         boxShadow: "0 6px 18px rgba(0, 0, 0, 0.14)",
         padding: "8px 10px",
         minWidth: "180px",
+        maxWidth: "min(280px, calc(100vw - 16px))",
+        boxSizing: "border-box",
         fontFamily: "Verdana, Geneva, sans-serif",
         textAlign: "left",
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      {localStatus === "verified" ? (
+      {isVerifiedLocally ? (
         <div style={{ ...rowStyle, color: "#14b87a", fontWeight: 700 }}>
           <span>✓</span>
           <span>Verified Locally</span>
@@ -168,14 +245,42 @@ export function CommentTrustBadge({
           <span>⚠</span>
           <span>Unverified</span>
         </div>
+      ) : (
+        <div style={{ ...rowStyle, color: "#666666", fontWeight: 700 }}>
+          <span>○</span>
+          <span>Legacy / Unverified</span>
+        </div>
+      )}
+
+      {verificationSummary ? (
+        <div
+          style={{
+            fontSize: "9.5px",
+            lineHeight: 1.35,
+            color: isTampered ? "#b91c1c" : "#555",
+            whiteSpace: "normal",
+            wordBreak: "break-word",
+          }}
+        >
+          {verificationSummary}
+        </div>
+      ) : null}
+
+      {merkleVerified ? (
+        <div style={rowStyle}>
+          <span style={{ color: "#14b87a" }}>✓</span>
+          <span>Merkle proof verified</span>
+        </div>
       ) : null}
 
       {onChain ? (
         <div style={rowStyle}>
-          <span style={{ color: "#14b87a" }}>✓</span>
-          {cleanCommitTx ? (
+          <span style={{ color: isTampered ? "#d92626" : merkleVerified ? "#14b87a" : "#666" }}>
+            {isTampered ? "⚠" : merkleVerified ? "✓" : "•"}
+          </span>
+          {safeCommitSolscanUrl ? (
             <a
-              href={`https://solscan.io/tx/${encodeURIComponent(cleanCommitTx)}`}
+              href={safeCommitSolscanUrl}
               target="_blank"
               rel="noopener noreferrer"
               title="View Solana Merkle commitment transaction on Solscan"
@@ -189,10 +294,12 @@ export function CommentTrustBadge({
         </div>
       ) : null}
 
-      <div style={rowStyle}>
-        <span style={{ color: "#14b87a" }}>✓</span>
-        <span>Stored on IPFS</span>
-      </div>
+      {hasIpfsCid ? (
+        <div style={rowStyle}>
+          <span style={{ color: "#14b87a" }}>✓</span>
+          <span>Stored on IPFS</span>
+        </div>
+      ) : null}
 
       {resolvedArweaveUrl ? (
         <div style={rowStyle}>
@@ -212,9 +319,9 @@ export function CommentTrustBadge({
       {isForceIncluded ? (
         <div style={rowStyle}>
           <span style={{ color: "#9a3412" }}>⚡</span>
-          {cleanForceTx ? (
+          {safeForceSolscanUrl ? (
             <a
-              href={`https://solscan.io/tx/${encodeURIComponent(cleanForceTx)}`}
+              href={safeForceSolscanUrl}
               target="_blank"
               rel="noopener noreferrer"
               title="Comment was force-included directly via Solana L1 SPL Memo"
@@ -311,15 +418,27 @@ export function CommentTrustBadge({
     return <div className="cp-trust-badge-block">{menuContent}</div>;
   }
 
+  const triggerGlyph = isVerifiedLocally ? "✓" : isTampered ? "⚠" : "○";
+  const triggerColor = isVerifiedLocally ? "#14b87a" : isTampered ? "#d92626" : "#828282";
+  const triggerAriaLabel = isVerifiedLocally
+    ? "Verified comment details"
+    : isTampered
+      ? "Tampered or unverified comment details"
+      : "Unverified legacy comment details";
+
   return (
     <span
       ref={rootRef}
       className="cp-trust-badge"
-      onMouseEnter={() => {
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "mouse") return;
         cancelClose();
         setOpen(true);
       }}
-      onMouseLeave={scheduleClose}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== "mouse") return;
+        scheduleClose();
+      }}
       style={{
         position: "relative",
         display: "inline-flex",
@@ -329,8 +448,9 @@ export function CommentTrustBadge({
       }}
     >
       <button
+        ref={buttonRef}
         type="button"
-        aria-label={isTampered ? "Unverified comment details" : "Verified comment details"}
+        aria-label={triggerAriaLabel}
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
@@ -346,24 +466,42 @@ export function CommentTrustBadge({
           fontSize: "11px",
           fontWeight: 700,
           lineHeight: 1,
-          color: isTampered ? "#d92626" : "#14b87a",
+          color: triggerColor,
           fontFamily: "inherit",
         }}
       >
-        {isTampered ? "⚠" : "✓"}
+        {triggerGlyph}
       </button>
 
       {open ? (
         <div
-          onMouseEnter={cancelClose}
-          onMouseLeave={scheduleClose}
-          style={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            paddingTop: "4px",
-            zIndex: 400,
+          ref={popoverRef}
+          onPointerEnter={(e) => {
+            if (e.pointerType !== "mouse") return;
+            cancelClose();
           }}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== "mouse") return;
+            scheduleClose();
+          }}
+          style={
+            popoverCoords
+              ? {
+                  position: "fixed",
+                  top: `${popoverCoords.top}px`,
+                  left: `${popoverCoords.left}px`,
+                  paddingTop: "4px",
+                  zIndex: 400,
+                }
+              : {
+                  position: "absolute",
+                  top: "100%",
+                  left: 0,
+                  paddingTop: "4px",
+                  zIndex: 400,
+                  visibility: "hidden",
+                }
+          }
         >
           {menuContent}
         </div>

@@ -1,13 +1,15 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   usePrivy,
   useSignMessage,
   useViewerSession,
   useWallets,
+  type WalletLike,
 } from "../assets/providers/authBridge";
 import { postItemComment, type LegacyComment } from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 import { selectSolanaWallet } from "../lib/usdcTransfers";
+import { detectWalletChain } from "../lib/walletNormalize";
 
 export interface SubmitProtocolCommentInput {
   body: string;
@@ -19,10 +21,38 @@ export interface SubmitProtocolCommentInput {
   missingWalletMessage?: string;
 }
 
+function getSolanaWallets(wallets: WalletLike[]): WalletLike[] {
+  return wallets.filter((w) => {
+    const addr = (w.address || w.walletAddress || "").trim();
+    return Boolean(addr) && detectWalletChain(addr, w.chainType) === "solana";
+  });
+}
+
+/**
+ * Selects the best Solana wallet for direct `signMessage` fallback:
+ * prefers a connected `solanaWallets` entry (especially a connected embedded wallet, which
+ * always lives in `solanaWallets` and has `signTransaction` attached by `privyMount`) over a
+ * disconnected external wallet synthesized from `user.linkedAccounts`.
+ */
+function selectConnectedSolanaFallbackWallet(wallets: WalletLike[]): WalletLike | null {
+  const solWallets = getSolanaWallets(wallets);
+  if (solWallets.length === 0) return null;
+  const connectedEmbedded = solWallets.find(
+    (w) => w.isEmbedded && typeof w.signTransaction === "function",
+  );
+  // In privyMount, live `solanaWallets` entries are pushed before `linkedAccounts` entries.
+  // If an external wallet appears before any embedded wallet, it came from live `solanaWallets`.
+  const firstWallet = solWallets[0];
+  if (firstWallet && !firstWallet.isEmbedded && typeof firstWallet.signTransaction === "function") {
+    return firstWallet;
+  }
+  return connectedEmbedded ?? selectSolanaWallet(wallets);
+}
+
 /**
  * Shared submit hook for Comment Protocol comments & replies.
- * Handles auth/readiness checks, strict Solana wallet selection (with `ensureSolanaWallet` fallback),
- * in-flight posting lock, signing, and error state.
+ * Handles auth/readiness checks, strict Solana wallet selection (with lazy `ensureSolanaWallet`
+ * fallback), synchronous in-flight posting lock, signing, and error state.
  */
 export function useProtocolCommentSubmit() {
   const { ready, authenticated, user, login, getAccessToken } = usePrivy();
@@ -30,13 +60,15 @@ export function useProtocolCommentSubmit() {
   const { signMessage } = useSignMessage();
   const { wallets, ensureSolanaWallet } = useWallets();
 
+  const submittingRef = useRef(false);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
 
   const submitComment = useCallback(
     async (input: SubmitProtocolCommentInput): Promise<LegacyComment | null> => {
       const trimmed = input.body.trim();
-      if (posting || !trimmed) return null;
+      // M2: Acquire synchronous ref lock before any await to prevent double-submits.
+      if (submittingRef.current || !trimmed) return null;
       setPostError(null);
 
       if (!authenticated) {
@@ -47,27 +79,42 @@ export function useProtocolCommentSubmit() {
         setPostError("Connecting wallet, try again in a second...");
         return null;
       }
-      const username = await resolveUsername();
-      if (!username) {
-        login();
-        return null;
-      }
 
-      const solanaWallet = selectSolanaWallet(wallets);
-      const ownerId = user?.id ?? null;
-      const existingWalletAddress =
-        solanaWallet?.address || solanaWallet?.walletAddress || null;
-      const walletAddress =
-        existingWalletAddress || (!ownerId ? await ensureSolanaWallet() : null);
-      if (!ownerId && !walletAddress) {
-        setPostError(
-          input.missingWalletMessage ?? "Connect a Solana wallet to post comments.",
-        );
-        return null;
-      }
-
+      submittingRef.current = true;
       setPosting(true);
       try {
+        const username = await resolveUsername();
+        if (!username) {
+          login();
+          return null;
+        }
+
+        const primarySolanaWallet = selectSolanaWallet(wallets);
+        const fallbackSolanaWallet = selectConnectedSolanaFallbackWallet(wallets);
+        const ownerId = user?.id ?? null;
+
+        const existingWalletAddress =
+          fallbackSolanaWallet?.address ||
+          fallbackSolanaWallet?.walletAddress ||
+          primarySolanaWallet?.address ||
+          primarySolanaWallet?.walletAddress ||
+          null;
+
+        const walletAddress =
+          existingWalletAddress || (!ownerId ? await ensureSolanaWallet() : null);
+
+        if (!ownerId && !walletAddress) {
+          setPostError(
+            input.missingWalletMessage ?? "Connect a Solana wallet to post comments.",
+          );
+          return null;
+        }
+
+        const connectedEmbeddedAddress =
+          getSolanaWallets(wallets).find(
+            (w) => w.isEmbedded && typeof w.signTransaction === "function",
+          )?.address ?? null;
+
         const token = await getAccessToken();
         const created = await postItemComment({
           body: trimmed,
@@ -77,6 +124,18 @@ export function useProtocolCommentSubmit() {
           parentAuthor: input.parentAuthor ?? null,
           parentAuthorWallet: input.parentAuthorWallet ?? null,
           walletAddress,
+          // H6: Lazily ensure an embedded Solana wallet inside the direct-signing fallback
+          // path even when `ownerId` is truthy (e.g. email users if delegated session fails).
+          ensureWallet: async () => {
+            if (connectedEmbeddedAddress) return connectedEmbeddedAddress;
+            const ensured = await ensureSolanaWallet();
+            if (!ensured) {
+              throw new Error(
+                input.missingWalletMessage ?? "Connect a Solana wallet to post comments.",
+              );
+            }
+            return ensured;
+          },
           authorLabel: username,
           accessToken: token,
           ownerId,
@@ -88,13 +147,16 @@ export function useProtocolCommentSubmit() {
             );
             return signature;
           },
-          signTransaction: solanaSignTransactionFromWallet(solanaWallet),
+          signTransaction: solanaSignTransactionFromWallet(
+            fallbackSolanaWallet ?? primarySolanaWallet,
+          ),
         });
         return created;
       } catch (err) {
         setPostError(err instanceof Error ? err.message : "Failed to post comment.");
         return null;
       } finally {
+        submittingRef.current = false;
         setPosting(false);
       }
     },
@@ -103,7 +165,6 @@ export function useProtocolCommentSubmit() {
       ensureSolanaWallet,
       getAccessToken,
       login,
-      posting,
       ready,
       resolveUsername,
       signMessage,

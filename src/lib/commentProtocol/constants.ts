@@ -7,7 +7,10 @@ import {
   SIGNATURE_DOMAIN,
   TOPNEWS_APP_ID,
   buildSafeArweaveUrl,
+  buildSafeSolscanTxUrl,
   isContentAddressedCommentId,
+  isValidArweaveTxId,
+  isValidSolanaTxSig,
   itemIdFromTargetUrl,
   itemThreadTargetUrl as sdkItemThreadTargetUrl,
   validateCustomIndexerOrigin,
@@ -30,7 +33,11 @@ export {
   PROTOCOL_NAME,
   SIGNATURE_DOMAIN,
   TOPNEWS_APP_ID,
+  buildSafeSolscanTxUrl,
   isContentAddressedCommentId,
+  isValidArweaveTxId,
+  isValidSolanaTxSig,
+  sdkItemThreadTargetUrl,
   validateCustomIndexerOrigin,
 };
 
@@ -57,16 +64,30 @@ export function safeArweaveUrl(
   arweaveTxId?: string | null,
   arweaveUrl?: string | null,
 ): string | null {
-  const fromTxId = buildSafeArweaveUrl(
-    typeof arweaveTxId === "string" ? arweaveTxId.trim() : arweaveTxId,
-  );
-  if (fromTxId) return fromTxId;
+  if (typeof arweaveTxId === "string" && arweaveTxId.trim().length > 0) {
+    // Fail closed when an explicit arweaveTxId is invalid — never fall back to arweaveUrl.
+    return buildSafeArweaveUrl(arweaveTxId.trim());
+  }
   const cleanUrl = typeof arweaveUrl === "string" ? arweaveUrl.trim() : "";
   if (cleanUrl) {
+    if (cleanUrl.includes("?") || cleanUrl.includes("#")) {
+      return null;
+    }
     try {
       const parsed = new URL(cleanUrl);
-      if (parsed.protocol === "https:" && parsed.hostname === "arweave.net") {
-        return parsed.toString();
+      if (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "arweave.net" &&
+        !parsed.port &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.search &&
+        !parsed.hash
+      ) {
+        const match = /^\/([A-Za-z0-9_-]{43})$/.exec(parsed.pathname);
+        if (match && ARWEAVE_TX_ID_RE.test(match[1])) {
+          return `https://arweave.net/${match[1]}`;
+        }
       }
     } catch {
       /* ignore invalid URL */
@@ -83,6 +104,13 @@ export type ProtocolCommentNode = SdkProtocolCommentNode & {
   contentAddressed?: boolean;
   authorHumanityTier?: number;
   authorReputation?: number;
+  authorOwnerWallet?: string | null;
+  ownerWallet?: string | null;
+  signerPubkey?: string | null;
+  authorUser?: {
+    username?: string | null;
+    walletAddress?: string | null;
+  } | null;
   onChainBatchId?: string | null;
   arweaveUrl?: string | null;
   forceIncludeTxSig?: string | null;
@@ -161,7 +189,14 @@ export type LegacyComment = {
   authorBadges?: EarnedEmojiBadge[];
   /** Consecutive-day TopNews posting/commenting streak. */
   streakDays?: number;
+  /** Cryptographic signer wallet/pubkey (may be an ephemeral delegated session key). */
   authorWallet?: string;
+  /** Explicit cryptographic signer pubkey used for local Ed25519 verification. */
+  signerPubkey?: string;
+  /** Canonical owner wallet associated with the author's TopNews account/passport. */
+  authorOwnerWallet?: string;
+  /** True when `author` resolved from a canonical username rather than a truncated wallet fallback. */
+  hasCanonicalAuthor?: boolean;
   categoryTag?: string | null;
   hasActiveStake?: boolean;
   commentKind?: string;
@@ -210,6 +245,14 @@ export function getCommentProtocolApiBase(): string {
   return trimmed || "https://www.commentprotocol.com";
 }
 
+/**
+ * Returns the active read-only Comment Protocol base URL, respecting any
+ * user-configured community indexer override in localStorage.
+ */
+export function getActiveReadProtocolBaseUrl(): string {
+  return loadCustomIndexerOrigin() ?? getCommentProtocolApiBase();
+}
+
 const CANONICAL_PUBLIC_ORIGIN = (
   import.meta.env.VITE_CANONICAL_PUBLIC_ORIGIN || "https://topnews.network"
 )
@@ -231,12 +274,23 @@ export function protocolNodeToLegacyComment(
     ? n.replies.map((r) => protocolNodeToLegacyComment(r, cat, resolvedItem))
     : [];
   const resolvedArweaveUrl = safeArweaveUrl(n.arweaveTxId, n.arweaveUrl);
+  const signerPubkey = (n.signerPubkey ?? n.authorWallet ?? "").trim();
+  const ownerWallet =
+    (n.authorOwnerWallet ?? n.ownerWallet ?? n.authorUser?.walletAddress ?? "").trim() ||
+    undefined;
+  const rawUsername =
+    (typeof n.authorUsername === "string" && n.authorUsername.trim()) ||
+    (typeof n.authorUser?.username === "string" && n.authorUser.username.trim()) ||
+    "";
+  const fallbackWallet = ownerWallet || signerPubkey;
+  const resolvedAuthor = rawUsername || (fallbackWallet ? fallbackWallet.slice(0, 8) : "");
+
   return {
     _id: n.id,
-    author: n.authorUsername ?? n.authorWallet.slice(0, 8),
+    author: resolvedAuthor,
     comment: n.body,
     createdAt: n.createdAt,
-    points: n.score,
+    points: Number(n.score ?? 0),
     replies: childNodes.map((r) => r._id),
     replyNodes: childNodes,
     item: resolvedItem,
@@ -264,7 +318,10 @@ export function protocolNodeToLegacyComment(
     source: n.source ?? undefined,
     forceIncludeTxSig: n.forceIncludeTxSig ?? null,
     authorReputation: n.authorReputation,
-    authorWallet: n.authorWallet,
+    authorWallet: signerPubkey || undefined,
+    signerPubkey: signerPubkey || undefined,
+    authorOwnerWallet: ownerWallet,
+    hasCanonicalAuthor: Boolean(rawUsername),
     categoryTag: n.categoryTag,
     hasActiveStake: n.hasActiveStake,
     commentKind: n.commentKind,

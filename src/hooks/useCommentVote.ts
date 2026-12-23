@@ -20,34 +20,42 @@ export function useCommentVote({ onAdjustPoints }: UseCommentVoteOptions) {
 
   const handleVoteComment = useCallback(
     async (commentId: string, isUpvote: boolean, isLegacy = false, cid?: string) => {
-      if (!isValidCommentId(commentId) || isLegacy || pendingIdsRef.current.has(commentId)) return;
+      const cleanId = typeof commentId === "string" ? commentId.trim() : "";
+      // M2: Acquire synchronous ref lock before any await to prevent double-vote races.
+      if (!isValidCommentId(cleanId) || isLegacy || pendingIdsRef.current.has(cleanId)) return;
       if (!authenticated) {
         login();
         return;
       }
-      const token = await getAccessToken();
-      if (!token) {
-        login();
-        return;
-      }
 
-      pendingIdsRef.current.add(commentId);
+      pendingIdsRef.current.add(cleanId);
       const delta = isUpvote ? 1 : -1;
-      markCommentUpvotedLocal(commentId, isUpvote);
-      onAdjustPoints(commentId, delta);
+      let appliedOptimistic = false;
 
       try {
-        await voteProtocolComment(commentId, isUpvote, token, {
+        const token = await getAccessToken();
+        if (!token) {
+          login();
+          return;
+        }
+
+        markCommentUpvotedLocal(cleanId, isUpvote);
+        onAdjustPoints(cleanId, delta);
+        appliedOptimistic = true;
+
+        await voteProtocolComment(cleanId, isUpvote, token, {
           cid,
           ownerId: user?.id ?? null,
           getAccessToken,
         });
       } catch (error) {
         console.error("Error voting on comment:", error);
-        markCommentUpvotedLocal(commentId, !isUpvote);
-        onAdjustPoints(commentId, -delta);
+        if (appliedOptimistic) {
+          markCommentUpvotedLocal(cleanId, !isUpvote);
+          onAdjustPoints(cleanId, -delta);
+        }
       } finally {
-        pendingIdsRef.current.delete(commentId);
+        pendingIdsRef.current.delete(cleanId);
       }
     },
     [authenticated, getAccessToken, login, markCommentUpvotedLocal, onAdjustPoints, user?.id],

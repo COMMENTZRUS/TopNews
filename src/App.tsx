@@ -1,31 +1,35 @@
-import { Component, lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
 import { RichMansNftGate } from "./components/RichMansNftGate";
 import { CATEGORY_INSTANCES, LEGACY_CATEGORY_REDIRECTS } from "./lib/categoryInstances";
 import TopNewsNetwork from "./pages/TopNewsNetwork";
 import CategoryInstancePage from "./pages/CategoryInstancePage";
 
-function maybeGateCategory(categoryKey: string, element: ReactNode): ReactNode {
-  if (categoryKey === "a-rich-mans-news") {
-    return <RichMansNftGate>{element}</RichMansNftGate>;
-  }
-  return element;
+const PUBLIC_CATEGORY_INSTANCES = CATEGORY_INSTANCES.filter(
+  (inst) => inst.categoryKey !== "a-rich-mans-news",
+);
+
+function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /dynamically imported module|Importing a module script failed|Failed to fetch|Loading chunk|ChunkLoadError/i.test(
+    msg,
+  );
 }
 
 class RouteErrorBoundary extends Component<
-  { children: ReactNode },
-  { hasError: boolean }
+  { children: ReactNode; resetKey: string },
+  { hasError: boolean; isChunkError: boolean }
 > {
-  state = { hasError: false };
+  state = { hasError: false, isChunkError: false };
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(err: unknown) {
+    return { hasError: true, isChunkError: isChunkLoadError(err) };
   }
 
-  componentDidCatch(err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err ?? "");
-    if (/dynamically imported module|Failed to fetch|Loading chunk/i.test(msg)) {
+  componentDidCatch(err: unknown, info: ErrorInfo) {
+    console.error("[RouteErrorBoundary] Route render error:", err, info);
+    if (isChunkLoadError(err)) {
       const key = "tn_chunk_reload_at";
       const last = Number(sessionStorage.getItem(key) || "0");
       if (Date.now() - last > 15_000) {
@@ -35,14 +39,34 @@ class RouteErrorBoundary extends Component<
     }
   }
 
+  componentDidUpdate(prevProps: { children: ReactNode; resetKey: string }) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, isChunkError: false });
+    }
+  }
+
   render() {
     if (this.state.hasError) {
       return (
         <div style={{ padding: 24, fontFamily: "Verdana, Geneva, sans-serif", fontSize: 13 }}>
-          <p>This page updated in the background.</p>
-          <button type="button" onClick={() => window.location.reload()}>
-            Reload page
-          </button>
+          <p>
+            {this.state.isChunkError
+              ? "This page updated in the background."
+              : "Something went wrong loading this page."}
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
+            {!this.state.isChunkError && (
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, isChunkError: false })}
+              >
+                Try again
+              </button>
+            )}
+            <button type="button" onClick={() => window.location.reload()}>
+              Reload page
+            </button>
+          </div>
         </div>
       );
     }
@@ -72,8 +96,9 @@ const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 
 function App() {
+  const location = useLocation();
   return (
-    <RouteErrorBoundary>
+    <RouteErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<div style={{ padding: 16 }}>Loading...</div>}>
         <Routes>
         <Route path="/" element={<TopNewsNetwork />} />
@@ -152,36 +177,51 @@ function App() {
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/admin" element={<AdminPage />} />
 
-        {CATEGORY_INSTANCES.map((inst) => (
+        {/* Single layout route for A Rich Man's News so navigating board -> item -> reply
+            never remounts RichMansNftGate or flickers the splash screen. */}
+        <Route
+          path="/a-rich-mans-news"
+          element={
+            <RichMansNftGate>
+              <Outlet />
+            </RichMansNftGate>
+          }
+        >
+          <Route path="comments/selected/:id" element={<CommentReplyPage />} />
+          <Route path="comments/reply/:id" element={<CommentReplyPage isReply />} />
+          <Route path="item/:id" element={<CategoryItemPage categoryKey="a-rich-mans-news" />} />
+          <Route path="jobs-selected" element={<CategoryJobSelectedPage />} />
+          <Route index element={<CategoryInstancePage />} />
+          <Route path="*" element={<CategoryInstancePage />} />
+        </Route>
+
+        {PUBLIC_CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-csel`}
             path={`${inst.pathPrefix}/comments/selected/:id`}
-            element={maybeGateCategory(inst.categoryKey, <CommentReplyPage />)}
+            element={<CommentReplyPage />}
           />
         ))}
-        {CATEGORY_INSTANCES.map((inst) => (
+        {PUBLIC_CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-crep`}
             path={`${inst.pathPrefix}/comments/reply/:id`}
-            element={maybeGateCategory(inst.categoryKey, <CommentReplyPage isReply />)}
+            element={<CommentReplyPage isReply />}
           />
         ))}
 
-        {CATEGORY_INSTANCES.map((inst) => (
+        {PUBLIC_CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-item`}
             path={`${inst.pathPrefix}/item/:id`}
-            element={maybeGateCategory(
-              inst.categoryKey,
-              <CategoryItemPage categoryKey={inst.categoryKey} />,
-            )}
+            element={<CategoryItemPage categoryKey={inst.categoryKey} />}
           />
         ))}
-        {CATEGORY_INSTANCES.map((inst) => (
+        {PUBLIC_CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={`${inst.pathPrefix}-jobs-selected`}
             path={`${inst.pathPrefix}/jobs-selected`}
-            element={maybeGateCategory(inst.categoryKey, <CategoryJobSelectedPage />)}
+            element={<CategoryJobSelectedPage />}
           />
         ))}
 
@@ -190,11 +230,11 @@ function App() {
         <Route path="/user-submissions" element={<CryptoUserSubmissions />} />
         <Route path="/user-votes" element={<CryptoUserVotes />} />
 
-        {CATEGORY_INSTANCES.map((inst) => (
+        {PUBLIC_CATEGORY_INSTANCES.map((inst) => (
           <Route
             key={inst.pathPrefix}
             path={`${inst.pathPrefix}/*`}
-            element={maybeGateCategory(inst.categoryKey, <CategoryInstancePage />)}
+            element={<CategoryInstancePage />}
           />
         ))}
 

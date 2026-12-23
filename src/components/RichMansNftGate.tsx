@@ -51,6 +51,24 @@ function OpenSeaLogoIcon() {
 
 type AccessStatus = "signed-out" | "checking" | "denied" | "granted";
 
+const SESSION_GRANT_TTL_MS = 10 * 60 * 1000;
+const sessionGrantCache = new Map<string, number>();
+
+function makeGrantCacheKey(userId: string, walletKey: string): string {
+  return `${userId}::${walletKey}`;
+}
+
+function hasFreshSessionGrant(userId: string | undefined | null, walletKey: string): boolean {
+  if (!userId) return false;
+  const ts = sessionGrantCache.get(makeGrantCacheKey(userId, walletKey));
+  if (!ts) return false;
+  if (Date.now() - ts >= SESSION_GRANT_TTL_MS) {
+    sessionGrantCache.delete(makeGrantCacheKey(userId, walletKey));
+    return false;
+  }
+  return true;
+}
+
 interface RichMansAccessResponse {
   hasAccess?: boolean;
   configured?: boolean;
@@ -118,7 +136,20 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
 
-  const [status, setStatus] = useState<AccessStatus>("signed-out");
+  const walletAddresses = useMemo(
+    () => collectLinkedWallets(user, wallets).map((w) => w.address),
+    [wallets, user],
+  );
+
+  const walletKey = walletAddresses.join(",");
+
+  const [status, setStatus] = useState<AccessStatus>(() => {
+    if (authenticated && hasFreshSessionGrant(user?.id, walletKey)) {
+      return "granted";
+    }
+    if (!ready) return "checking";
+    return authenticated ? "checking" : "signed-out";
+  });
   const [openSeaUrl, setOpenSeaUrl] = useState<string>(() => safeOpenSeaUrl(DEFAULT_OPENSEA_URL));
   const [reason, setReason] = useState<string | null>(null);
   const [choseRich, setChoseRich] = useState(false);
@@ -151,13 +182,6 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     return () => controller.abort();
   }, []);
 
-  const walletAddresses = useMemo(
-    () => collectLinkedWallets(user, wallets).map((w) => w.address),
-    [wallets, user],
-  );
-
-  const walletKey = walletAddresses.join(",");
-
   const verifyAccess = useCallback(
     async (signal?: AbortSignal) => {
       if (!authenticated) {
@@ -166,14 +190,16 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         return;
       }
 
-      setStatus("checking");
+      // Never unmount already-granted children while re-verifying in the background
+      // (e.g. if the user links an additional wallet while writing a draft).
+      setStatus((prev) => (prev === "granted" ? "granted" : "checking"));
       setReason(null);
 
       try {
         const token = await getAccessToken();
         if (!token || signal?.aborted) {
           if (!signal?.aborted) {
-            setStatus("denied");
+            setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
             setReason("verification_failed");
           }
           return;
@@ -187,42 +213,56 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         });
         if (signal?.aborted) return;
         if (!res.ok) {
-          setStatus("denied");
+          setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
           setReason("verification_failed");
           return;
         }
         const data = (await res.json()) as RichMansAccessResponse;
         if (data.openSeaUrl) setOpenSeaUrl(safeOpenSeaUrl(data.openSeaUrl));
         if (data.hasAccess) {
+          if (user?.id) {
+            sessionGrantCache.set(makeGrantCacheKey(user.id, walletKey), Date.now());
+          }
           setStatus("granted");
           setReason(null);
         } else {
+          if (user?.id) {
+            sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+          }
           setStatus("denied");
           setReason(data.reason || "nft_not_found");
         }
       } catch (err) {
         if (isAbortError(err)) return;
-        setStatus("denied");
+        setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
         setReason("verification_failed");
       }
     },
-    [authenticated, getAccessToken, walletKey],
+    [authenticated, getAccessToken, user?.id, walletKey],
   );
 
   useEffect(() => {
+    // Check `!ready` BEFORE `!authenticated` so hydrating sessions show "Checking..."
+    // instead of flashing "Sign In to Verify NFT".
+    if (!ready) {
+      setStatus((prev) => (prev === "granted" ? "granted" : "checking"));
+      return;
+    }
     if (!authenticated) {
+      sessionGrantCache.clear();
       setStatus("signed-out");
       setReason(null);
       return;
     }
-    if (!ready) {
-      setStatus("checking");
+    if (hasFreshSessionGrant(user?.id, walletKey)) {
+      setStatus("granted");
+      setReason(null);
       return;
     }
     const controller = new AbortController();
     void verifyAccess(controller.signal);
     return () => controller.abort();
-  }, [authenticated, ready, walletKey, verifyAccess]);
+  }, [authenticated, ready, user?.id, walletKey, verifyAccess]);
 
   if (status === "granted") {
     return <>{children}</>;
@@ -606,6 +646,28 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                             ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
                             : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
                     </p>
+                    {(reason === "verification_failed" ||
+                      reason === "server_privy_secret_required") && (
+                      <div style={{ marginBottom: "10px" }}>
+                        <button
+                          type="button"
+                          onClick={() => void verifyAccess()}
+                          style={{
+                            backgroundColor: "#f0f4f4",
+                            color: "#222",
+                            border: "1px solid #cfd8d8",
+                            borderRadius: "6px",
+                            padding: "7px 14px",
+                            fontSize: "11.5px",
+                            fontWeight: 700,
+                            fontFamily: "Verdana, Geneva, sans-serif",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Retry Verification
+                        </button>
+                      </div>
+                    )}
                     {handleLabel && (
                       <div
                         style={{

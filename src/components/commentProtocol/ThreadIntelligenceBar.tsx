@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { computeTargetHashAsync } from "@commentzrus/protocol-sdk/browser";
 import {
-  getCommentProtocolApiBase,
+  TOPNEWS_APP_ID,
+  getActiveReadProtocolBaseUrl,
   itemThreadTargetUrl,
+  sdkItemThreadTargetUrl,
 } from "../../lib/commentProtocol/constants";
 
 type Intel = {
@@ -20,6 +22,19 @@ type Props = {
   inline?: boolean;
 };
 
+async function fetchIntelligenceForHash(
+  base: string,
+  hash: string,
+  signal: AbortSignal,
+): Promise<Intel | null> {
+  const res = await fetch(
+    `${base}/api/v1/target/${encodeURIComponent(hash)}/intelligence?appId=${encodeURIComponent(TOPNEWS_APP_ID)}`,
+    { signal, cache: "no-store" },
+  );
+  if (!res.ok || signal.aborted) return null;
+  return (await res.json()) as Intel;
+}
+
 export function ThreadIntelligenceBar({ pathPrefix, itemId, inline = false }: Props) {
   const [intel, setIntel] = useState<Intel | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -32,16 +47,33 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId, inline = false }: Pr
     const target = itemThreadTargetUrl(pathPrefix, itemId);
     void (async () => {
       try {
-        const hash = await computeTargetHashAsync(target.type, target.id);
+        const base = getActiveReadProtocolBaseUrl();
+        const primaryHash = await computeTargetHashAsync(target.type, target.id);
         if (controller.signal.aborted) return;
-        const base = getCommentProtocolApiBase();
-        const res = await fetch(
-          `${base}/api/v1/target/${hash}/intelligence?appId=topnews`,
-          { signal: controller.signal },
-        );
-        if (!res.ok || controller.signal.aborted) return;
-        const next = (await res.json()) as Intel;
-        if (!controller.signal.aborted) setIntel(next);
+
+        let next = await fetchIntelligenceForHash(base, primaryHash, controller.signal);
+
+        // H8: If primary topnews.network thread has 0 comments, check legacy toptop.network hash.
+        if (
+          (!next || (next.commentCount ?? 0) === 0) &&
+          target.id.includes("://topnews.network") &&
+          !controller.signal.aborted
+        ) {
+          const legacyTarget = sdkItemThreadTargetUrl("https://toptop.network", pathPrefix, itemId);
+          const legacyHash = await computeTargetHashAsync(legacyTarget.type, legacyTarget.id);
+          if (!controller.signal.aborted && legacyHash !== primaryHash) {
+            const legacyIntel = await fetchIntelligenceForHash(
+              base,
+              legacyHash,
+              controller.signal,
+            ).catch(() => null);
+            if (legacyIntel && (legacyIntel.commentCount ?? 0) > 0) {
+              next = legacyIntel;
+            }
+          }
+        }
+
+        if (!controller.signal.aborted && next) setIntel(next);
       } catch {
         /* optional or aborted */
       }

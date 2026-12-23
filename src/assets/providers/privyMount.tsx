@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { encodeBase58 } from "@commentzrus/protocol-sdk/browser";
 import {
   PrivyProvider,
   useLogin as usePrivyLogin,
@@ -24,75 +25,63 @@ import {
 } from "../../lib/solanaRpc";
 import { isEmbeddedWallet, walletDedupeKey } from "../../lib/walletNormalize";
 
-const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function buildPrivyClientConfig(appId: string): PrivyClientConfig {
+  const defaultRpcsPlugin = defaultSolanaRpcsPlugin();
+  const customWs = (import.meta.env.VITE_SOLANA_WS_URL as string | undefined)?.trim();
+  const rpcSubscriptions = customWs
+    ? createSolanaRpcSubscriptions(customWs)
+    : defaultRpcsPlugin.getDefaultRpcs({ appId })["solana:mainnet"]?.rpcSubscriptions ??
+      createSolanaRpcSubscriptions(
+        `wss://solana-mainnet.rpc.privy.systems?privyAppId=${encodeURIComponent(appId)}`,
+      );
 
-function encodeBase58(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "";
-  const digits = [0];
-  for (let i = 0; i < bytes.length; i++) {
-    let carry = bytes[i];
-    for (let j = 0; j < digits.length; j++) {
-      carry += digits[j] << 8;
-      digits[j] = carry % 58;
-      carry = (carry / 58) | 0;
-    }
-    while (carry > 0) {
-      digits.push(carry % 58);
-      carry = (carry / 58) | 0;
-    }
-  }
-  let out = "";
-  for (let i = 0; i < bytes.length && bytes[i] === 0; i++) out += "1";
-  for (let i = digits.length - 1; i >= 0; i--) out += BASE58_ALPHABET[digits[i]];
-  return out;
-}
-
-const privyClientConfig: PrivyClientConfig = {
-  appearance: {
-    theme: "light",
-    accentColor: "#676FFF",
-    logo:
-      typeof window !== "undefined"
-        ? `${window.location.origin}/tpp.png`
-        : "https://topnews.network/tpp.png",
-    walletChainType: "ethereum-and-solana",
-    showWalletLoginFirst: false,
-    walletList: [
-      "metamask",
-      "coinbase_wallet",
-      "rainbow",
-      "phantom",
-      "solflare",
-      "backpack",
-      "detected_ethereum_wallets",
-      "detected_solana_wallets",
-    ],
-  },
-  loginMethods: ["email"],
-  plugins: [defaultSolanaRpcsPlugin()],
-  solana: {
-    rpcs: {
-      "solana:mainnet": {
-        rpc: createSolanaRpc(getSolanaRpcEndpoint()),
-        rpcSubscriptions: createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com"),
-        blockExplorerUrl: "https://solscan.io",
+  return {
+    appearance: {
+      theme: "light",
+      accentColor: "#676FFF",
+      logo:
+        typeof window !== "undefined"
+          ? `${window.location.origin}/tpp.png`
+          : "https://topnews.network/tpp.png",
+      walletChainType: "ethereum-and-solana",
+      showWalletLoginFirst: false,
+      walletList: [
+        "metamask",
+        "coinbase_wallet",
+        "rainbow",
+        "phantom",
+        "solflare",
+        "backpack",
+        "detected_ethereum_wallets",
+        "detected_solana_wallets",
+      ],
+    },
+    loginMethods: ["email"],
+    plugins: [defaultRpcsPlugin],
+    solana: {
+      rpcs: {
+        "solana:mainnet": {
+          rpc: createSolanaRpc(getSolanaRpcEndpoint()),
+          rpcSubscriptions,
+          blockExplorerUrl: "https://solscan.io",
+        },
       },
     },
-  },
-  externalWallets: {
-    solana: {
-      connectors: toSolanaWalletConnectors({ shouldAutoConnect: true }),
+    externalWallets: {
+      solana: {
+        connectors: toSolanaWalletConnectors({ shouldAutoConnect: true }),
+      },
     },
-  },
-  embeddedWallets: {
-    ethereum: {
-      createOnLogin: "users-without-wallets",
+    embeddedWallets: {
+      ethereum: {
+        createOnLogin: "users-without-wallets",
+      },
+      solana: {
+        createOnLogin: "users-without-wallets",
+      },
     },
-    solana: {
-      createOnLogin: "users-without-wallets",
-    },
-  },
-};
+  };
+}
 
 function PrivyStateSync({
   onSync,
@@ -190,9 +179,11 @@ function PrivyStateSync({
         walletClientType: clientType,
         connectorType,
         isEmbedded,
+        signerSource: "live",
+        signerRef: sw,
         signTransaction: async (tx) => {
           if (!isEmbedded) {
-            const found = getInjectedSolanaProvider();
+            const found = getInjectedSolanaProvider(sw.address, clientType);
             if (found?.provider?.signTransaction) {
               const addr =
                 found.provider.publicKey?.toBase58() ||
@@ -236,6 +227,8 @@ function PrivyStateSync({
         walletClientType: clientType,
         connectorType,
         isEmbedded,
+        signerSource: "live",
+        signerRef: ew,
       });
     }
 
@@ -256,6 +249,7 @@ function PrivyStateSync({
             connectorType: acc.connectorType,
           });
           const expectedAddress = acc.address;
+          const hasLinkedSolanaSigner = acc.chainType === "solana" && !isEmbedded;
           mergedWallets.push({
             address: expectedAddress,
             walletAddress: expectedAddress,
@@ -263,22 +257,24 @@ function PrivyStateSync({
             walletClientType: clientType,
             connectorType: acc.connectorType,
             isEmbedded,
-            ...(acc.chainType === "solana" && !isEmbedded
+            signerSource: hasLinkedSolanaSigner ? "linked" : "none",
+            signerRef: `linked:${expectedAddress}`,
+            ...(hasLinkedSolanaSigner
               ? {
                   signTransaction: async (tx) => {
-                    const found = getInjectedSolanaProvider();
+                    const found = getInjectedSolanaProvider(expectedAddress, clientType);
                     if (!found?.provider?.signTransaction) {
                       throw new Error(
-                        "Phantom / Solflare extension was not detected in this browser window. Unlock your extension and refresh.",
+                        "Phantom / Solflare / Backpack extension was not detected in this browser window. Unlock your extension and refresh.",
                       );
                     }
                     const connectedAddr =
-                      (await connectInjectedSolanaProvider(found.provider, false)) ||
                       found.provider.publicKey?.toBase58() ||
+                      (await connectInjectedSolanaProvider(found.provider, false)) ||
                       null;
                     if (!connectedAddr || connectedAddr !== expectedAddress) {
                       throw new Error(
-                        `Active Solana wallet (${connectedAddr || "none"}) does not match linked wallet ${expectedAddress}. Switch accounts in your wallet extension and retry.`,
+                        `Active ${found.label} wallet (${connectedAddr || "none"}) does not match linked wallet ${expectedAddress}. Switch accounts in your wallet extension and retry.`,
                       );
                     }
                     return found.provider.signTransaction(tx);
@@ -290,8 +286,8 @@ function PrivyStateSync({
       }
     }
 
-    const firstSolanaAddress =
-      mergedWallets.find((w) => w.chainType === "solana")?.address ?? null;
+    const firstSolanaWallet = mergedWallets.find((w) => w.chainType === "solana") ?? null;
+    const firstSolanaAddress = firstSolanaWallet?.address ?? null;
 
     onSync({
       ready,
@@ -328,28 +324,57 @@ function PrivyStateSync({
       },
       signMessage: async (input, options) => {
         const msgBytes = new TextEncoder().encode(input.message);
-        const requestedAddr = options?.address;
-        const isEvmRequest = Boolean(requestedAddr && requestedAddr.startsWith("0x"));
+        const requestedAddr = options?.address?.trim();
+        const hasAnySolanaWallet =
+          solanaWallets.length > 0 || mergedWallets.some((w) => w.chainType === "solana");
+        const hasAnyEvmWallet =
+          evmWallets.length > 0 || mergedWallets.some((w) => w.chainType === "ethereum");
+        const isEvmRequest = requestedAddr
+          ? requestedAddr.startsWith("0x")
+          : !hasAnySolanaWallet && hasAnyEvmWallet;
 
         if (!isEvmRequest) {
           const matchingSolana = requestedAddr
             ? solanaWallets.find((w) => w.address === requestedAddr)
             : solanaWallets[0];
 
-          if (!matchingSolana) {
-            throw new Error(
-              requestedAddr
-                ? `Requested Solana wallet (${requestedAddr}) is not connected.`
-                : "Solana wallet not connected",
-            );
+          if (matchingSolana) {
+            const { signature } = await signSolanaMessage({
+              message: msgBytes,
+              wallet: matchingSolana,
+              options: options?.uiOptions ? { uiOptions: options.uiOptions } : undefined,
+            });
+            return { signature: encodeBase58(signature) };
           }
 
-          const { signature } = await signSolanaMessage({
-            message: msgBytes,
-            wallet: matchingSolana,
-            options: options?.uiOptions ? { uiOptions: options.uiOptions } : undefined,
-          });
-          return { signature: encodeBase58(signature) };
+          // Linked external Solana provider fallback when Privy's Wallet Standard session
+          // hasn't hydrated the extension yet.
+          const targetLinkedWallet = requestedAddr
+            ? mergedWallets.find(
+                (w) => w.chainType === "solana" && w.address === requestedAddr,
+              )
+            : firstSolanaWallet;
+          const expectedSolAddr = requestedAddr || targetLinkedWallet?.address || null;
+          const found = getInjectedSolanaProvider(
+            expectedSolAddr,
+            targetLinkedWallet?.walletClientType,
+          );
+          if (found?.provider?.signMessage) {
+            const connectedAddr =
+              found.provider.publicKey?.toBase58() ||
+              (await connectInjectedSolanaProvider(found.provider, false).catch(() => null));
+            if (connectedAddr && (!expectedSolAddr || connectedAddr === expectedSolAddr)) {
+              const signed = await found.provider.signMessage(msgBytes, "utf8");
+              const sigBytes = signed instanceof Uint8Array ? signed : signed.signature;
+              return { signature: encodeBase58(sigBytes) };
+            }
+          }
+
+          throw new Error(
+            requestedAddr
+              ? `Requested Solana wallet (${requestedAddr}) is not connected.`
+              : "Solana wallet not connected",
+          );
         }
 
         const res = await signEvmMessage(input, options);
@@ -387,8 +412,9 @@ export default function PrivyAuthMount({
   onSync: (snapshot: PrivyBridgeSnapshot) => void;
   onLoginComplete: () => void;
 }) {
+  const config = useMemo(() => buildPrivyClientConfig(appId), [appId]);
   return (
-    <PrivyProvider appId={appId} config={privyClientConfig}>
+    <PrivyProvider appId={appId} config={config}>
       <PrivyStateSync onSync={onSync} onLoginComplete={onLoginComplete} />
     </PrivyProvider>
   );

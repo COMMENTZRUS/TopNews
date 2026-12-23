@@ -5,37 +5,37 @@ import {
   emitHumanityStatusUpdate,
   fetchHumanityStatus,
   HUMANITY_STATUS_UPDATED_EVENT,
-  startHumanityHandScan,
-  verifyGitcoinPassport,
   type HumanityVerificationStatus,
 } from "../../lib/humanity";
+import {
+  getCachedHumanityStatus,
+  GITCOIN_PASSPORT_APP_URL,
+  invalidateHumanityStatusCache,
+  runGitcoinPassportVerify,
+  runHumanityHandScanStart,
+  setCachedHumanityStatus,
+  useResetOnPageShow,
+} from "../../lib/pohClient";
 import { HumanityMobileQrPanel } from "./HumanityMobileQrPanel";
 
-let cachedStatus: { userId: string; fetchedAt: number; status: HumanityVerificationStatus } | null =
-  null;
-const CACHE_TTL_MS = 30_000;
+// eslint-disable-next-line react-refresh/only-export-components
+export { invalidateHumanityStatusCache };
 
 export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean }) {
   const { authenticated, user, getAccessToken, linkWallet } = usePrivy();
   const userId = user?.id || "";
 
-  const [status, setStatus] = useState<HumanityVerificationStatus | null>(() => {
-    if (
-      userId &&
-      cachedStatus &&
-      cachedStatus.userId === userId &&
-      Date.now() - cachedStatus.fetchedAt < CACHE_TTL_MS
-    ) {
-      return cachedStatus.status;
-    }
-    return null;
-  });
+  const [status, setStatus] = useState<HumanityVerificationStatus | null>(() =>
+    getCachedHumanityStatus(userId),
+  );
   const [starting, setStarting] = useState(false);
   const [verifyingGitcoin, setVerifyingGitcoin] = useState(false);
   const [checking, setChecking] = useState(false);
   const [showMobileQr, setShowMobileQr] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gitcoinErrorCode, setGitcoinErrorCode] = useState<string | null>(null);
+
+  useResetOnPageShow(useCallback(() => setStarting(false), []));
 
   const refreshStatus = useCallback(async () => {
     if (!authenticated || !userId) return;
@@ -45,7 +45,7 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
       if (!token) return;
       const data = await fetchHumanityStatus(token);
       if (data) {
-        cachedStatus = { userId, fetchedAt: Date.now(), status: data };
+        setCachedHumanityStatus(userId, data);
         setStatus(data);
         emitHumanityStatusUpdate(data);
         if (data.verified) setShowMobileQr(false);
@@ -66,17 +66,14 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     const onUpdate = (ev: Event) => {
       const next = (ev as CustomEvent<HumanityVerificationStatus>).detail;
       if (!next) return;
-      cachedStatus = { userId, fetchedAt: Date.now(), status: next };
+      setCachedHumanityStatus(userId, next);
       setStatus(next);
     };
     window.addEventListener(HUMANITY_STATUS_UPDATED_EVENT, onUpdate);
 
-    if (
-      cachedStatus &&
-      cachedStatus.userId === userId &&
-      Date.now() - cachedStatus.fetchedAt < CACHE_TTL_MS
-    ) {
-      setStatus(cachedStatus.status);
+    const cached = getCachedHumanityStatus(userId);
+    if (cached) {
+      setStatus(cached);
       return () => window.removeEventListener(HUMANITY_STATUS_UPDATED_EVENT, onUpdate);
     }
 
@@ -87,7 +84,7 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
         if (!token || controller.signal.aborted) return;
         const data = await fetchHumanityStatus(token, controller.signal);
         if (!controller.signal.aborted && data) {
-          cachedStatus = { userId, fetchedAt: Date.now(), status: data };
+          setCachedHumanityStatus(userId, data);
           setStatus(data);
         }
       } catch (err) {
@@ -134,16 +131,12 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     setError(null);
     setGitcoinErrorCode(null);
     setStarting(true);
-    try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Sign in again to verify with Humanity Protocol.");
-      await startHumanityHandScan(token);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to start Humanity Protocol hand scan.",
-      );
+    const res = await runHumanityHandScanStart({
+      getAccessToken,
+      authErrorMessage: "Sign in again to verify with Humanity Protocol.",
+    });
+    if (!res.ok) {
+      setError(res.message);
       setStarting(false);
     }
   };
@@ -154,30 +147,17 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
     setGitcoinErrorCode(null);
     setVerifyingGitcoin(true);
     try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Sign in again to verify your Gitcoin Passport.");
-      const res = await verifyGitcoinPassport(token);
-      if (res.humanVerification) {
-        cachedStatus = { userId, fetchedAt: Date.now(), status: res.humanVerification };
-        setStatus(res.humanVerification);
-        emitHumanityStatusUpdate(res.humanVerification);
-      } else {
-        await refreshStatus();
+      const res = await runGitcoinPassportVerify({
+        getAccessToken,
+        linkWallet,
+        userId,
+        onStatusUpdate: (next) => setStatus(next),
+        onRefreshFallback: refreshStatus,
+      });
+      if (!res.ok) {
+        setGitcoinErrorCode(res.code);
+        setError(res.message);
       }
-    } catch (err: unknown) {
-      const maybeCode =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code?: unknown }).code || "")
-          : "";
-      setGitcoinErrorCode(maybeCode || null);
-      if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
-        linkWallet("ethereum-only");
-      }
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to verify Gitcoin Passport right now.",
-      );
     } finally {
       setVerifyingGitcoin(false);
     }
@@ -294,7 +274,7 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
             <>
               {" "}
               <a
-                href="https://app.passport.xyz"
+                href={GITCOIN_PASSPORT_APP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}

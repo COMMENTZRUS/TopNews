@@ -1,18 +1,26 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { usePrivy } from "../../assets/providers/authBridge";
 import {
   emitHumanityStatusUpdate,
   fetchHumanityStatus,
   HUMANITY_STATUS_UPDATED_EVENT,
-  startHumanityHandScan,
-  verifyGitcoinPassport,
   type HumanityVerificationStatus,
 } from "../../lib/humanity";
 import { isAbortError } from "../../lib/apiClient";
+import {
+  GITCOIN_PASSPORT_APP_URL,
+  runGitcoinPassportVerify,
+  runHumanityHandScanStart,
+  setCachedHumanityStatus,
+  useResetOnPageShow,
+} from "../../lib/pohClient";
 import { HumanityMobileQrPanel } from "../commentProtocol/HumanityMobileQrPanel";
 
 export const HumanityVerificationCard: React.FC = () => {
-  const { authenticated, getAccessToken, linkWallet } = usePrivy();
+  const { authenticated, user, getAccessToken, linkWallet } = usePrivy();
+  const { search } = useLocation();
+  const userId = user?.id || "";
   const [status, setStatus] = useState<HumanityVerificationStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -20,9 +28,24 @@ export const HumanityVerificationCard: React.FC = () => {
   const [starting, setStarting] = useState(false);
   const [verifyingGitcoin, setVerifyingGitcoin] = useState(false);
   const [showMobileQr, setShowMobileQr] = useState(false);
+  const [awaitingVerifyReturn, setAwaitingVerifyReturn] = useState(false);
+  const [highlightCard, setHighlightCard] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [gitcoinErrorCode, setGitcoinErrorCode] = useState<string | null>(null);
+
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const verifyBtnRef = useRef<HTMLButtonElement | null>(null);
+  const handledVerifyParamRef = useRef(false);
+  const lastPollAtRef = useRef(0);
+
+  const wantsVerifyHuman = useMemo(
+    () => new URLSearchParams(search).get("verifyHuman") === "1",
+    [search],
+  );
+
+  // Reset stuck redirect button state if user navigates back via bfcache.
+  useResetOnPageShow(useCallback(() => setStarting(false), []));
 
   const loadStatus = useCallback(
     async (signal?: AbortSignal, silent = false) => {
@@ -45,8 +68,12 @@ export const HumanityVerificationCard: React.FC = () => {
           if (data) {
             setLoadError(null);
             setStatus(data);
+            if (userId) setCachedHumanityStatus(userId, data);
             emitHumanityStatusUpdate(data);
-            if (data.humanityVerified) setShowMobileQr(false);
+            if (data.humanityVerified) {
+              setShowMobileQr(false);
+              setAwaitingVerifyReturn(false);
+            }
           } else if (!silent) {
             setLoadError("Unable to load Proof of Humanity verification status.");
           }
@@ -67,7 +94,7 @@ export const HumanityVerificationCard: React.FC = () => {
         }
       }
     },
-    [authenticated, getAccessToken],
+    [authenticated, userId, getAccessToken],
   );
 
   useEffect(() => {
@@ -83,19 +110,58 @@ export const HumanityVerificationCard: React.FC = () => {
       if (!next) return;
       setLoadError(null);
       setStatus(next);
-      if (next.humanityVerified) setShowMobileQr(false);
+      if (next.humanityVerified) {
+        setShowMobileQr(false);
+        setAwaitingVerifyReturn(false);
+      }
     };
     window.addEventListener(HUMANITY_STATUS_UPDATED_EVENT, onStatusUpdate);
     return () => window.removeEventListener(HUMANITY_STATUS_UPDATED_EVENT, onStatusUpdate);
   }, [authenticated]);
 
-  // Automatically refresh verification status when user returns to desktop tab after scanning on phone
+  // Handle `/profile?verifyHuman=1#humanity-verification` deep-link from Mobile QR panel.
   useEffect(() => {
-    if (!authenticated || status?.humanityVerified) return;
-    const onFocus = () => void loadStatus(undefined, true);
+    if (!authenticated || !wantsVerifyHuman || loading || !status) return;
+    if (handledVerifyParamRef.current) return;
+    handledVerifyParamRef.current = true;
+
+    cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightCard(true);
+    if (!status.humanityVerified) {
+      setNotice(
+        "Tap 🖐️ Verify Hand Scan below to finish Humanity Protocol verification on this device.",
+      );
+      verifyBtnRef.current?.focus();
+    }
+    const timer = window.setTimeout(() => setHighlightCard(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [authenticated, wantsVerifyHuman, loading, status]);
+
+  // Poll on focus / visibilitychange ONLY while actively awaiting an external hand scan
+  // (QR panel open or hand scan started) — never unconditionally on every window focus.
+  useEffect(() => {
+    const hasPendingVerification = showMobileQr || awaitingVerifyReturn;
+    if (!authenticated || !hasPendingVerification || status?.humanityVerified) return;
+
+    const triggerPoll = () => {
+      const now = Date.now();
+      if (now - lastPollAtRef.current < 2_000) return;
+      lastPollAtRef.current = now;
+      void loadStatus(undefined, true);
+    };
+    const onFocus = () => triggerPoll();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        triggerPoll();
+      }
+    };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [authenticated, status?.humanityVerified, loadStatus]);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [authenticated, showMobileQr, awaitingVerifyReturn, status?.humanityVerified, loadStatus]);
 
   const handleStartVerification = async () => {
     if (starting) return;
@@ -103,17 +169,16 @@ export const HumanityVerificationCard: React.FC = () => {
     setNotice(null);
     setGitcoinErrorCode(null);
     setStarting(true);
-    try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Sign in again to start Humanity Protocol verification.");
-      await startHumanityHandScan(token, "/profile#humanity-verification");
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to start Humanity Protocol hand scan verification.",
-      );
+    setAwaitingVerifyReturn(true);
+    const res = await runHumanityHandScanStart({
+      getAccessToken,
+      returnTo: "/profile#humanity-verification",
+      authErrorMessage: "Sign in again to start Humanity Protocol verification.",
+    });
+    if (!res.ok) {
+      setError(res.message);
       setStarting(false);
+      setAwaitingVerifyReturn(false);
     }
   };
 
@@ -124,42 +189,54 @@ export const HumanityVerificationCard: React.FC = () => {
     setGitcoinErrorCode(null);
     setVerifyingGitcoin(true);
     try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Sign in again to verify your Gitcoin Passport.");
-      const res = await verifyGitcoinPassport(token);
-      if (res.humanVerification) {
-        setStatus(res.humanVerification);
-        emitHumanityStatusUpdate(res.humanVerification);
+      const res = await runGitcoinPassportVerify({
+        getAccessToken,
+        linkWallet,
+        userId,
+        onStatusUpdate: (next) => setStatus(next),
+        onRefreshFallback: () => loadStatus(undefined, true),
+      });
+      if (res.ok) {
+        setNotice(res.notice);
       } else {
-        await loadStatus(undefined, true);
+        setGitcoinErrorCode(res.code);
+        setError(res.message);
       }
-      setNotice(
-        `✓ Gitcoin Passport verified (score ${res.score.toFixed(1)} / ${res.threshold})! Unlocked the 🪪 Gitcoin Passport badge & Prize Pool payout eligibility.`,
-      );
-    } catch (err: unknown) {
-      const maybeCode =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code?: unknown }).code || "")
-          : "";
-      setGitcoinErrorCode(maybeCode || null);
-      if (maybeCode === "GITCOIN_NO_ETH_WALLET") {
-        linkWallet("ethereum-only");
-      }
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to verify Gitcoin Passport right now.",
-      );
     } finally {
       setVerifyingGitcoin(false);
     }
   };
 
-  if (!authenticated || (loading && !status)) return null;
-  if (!status) {
-    if (!loadError) return null;
+  if (!authenticated) return null;
+
+  // Always render an outer container with `id="humanity-verification"` even while loading
+  // so `#humanity-verification` anchor scrolling never races against initial data fetch.
+  if (loading && !status) {
     return (
       <div
+        ref={cardRef}
+        id="humanity-verification"
+        style={{
+          margin: "14px 0",
+          padding: "13px 14px",
+          backgroundColor: "#ffffff",
+          border: "1px solid #d5dede",
+          borderRadius: "6px",
+          fontFamily: "Verdana, Geneva, sans-serif",
+          fontSize: "12px",
+          color: "#828282",
+          boxSizing: "border-box",
+        }}
+      >
+        Loading Proof of Humanity verification status...
+      </div>
+    );
+  }
+
+  if (!status) {
+    return (
+      <div
+        ref={cardRef}
         id="humanity-verification"
         style={{
           margin: "14px 0",
@@ -172,7 +249,9 @@ export const HumanityVerificationCard: React.FC = () => {
           boxSizing: "border-box",
         }}
       >
-        <div style={{ color: "#c00", marginBottom: "8px" }}>{loadError}</div>
+        <div style={{ color: "#c00", marginBottom: "8px" }}>
+          {loadError || "Unable to load Proof of Humanity verification status."}
+        </div>
         <button
           type="button"
           onClick={() => void loadStatus(undefined, false)}
@@ -193,12 +272,16 @@ export const HumanityVerificationCard: React.FC = () => {
 
   return (
     <div
+      ref={cardRef}
       id="humanity-verification"
       style={{
         margin: "14px 0",
         padding: "13px 14px",
         backgroundColor: status.verified ? "#f4fbf7" : atLimit ? "#fff7f5" : "#ffffff",
-        border: `1px solid ${status.verified ? "#a7dfc4" : atLimit ? "#f1b5a9" : "#d5dede"}`,
+        border: highlightCard
+          ? "2px solid #0d7a4f"
+          : `1px solid ${status.verified ? "#a7dfc4" : atLimit ? "#f1b5a9" : "#d5dede"}`,
+        boxShadow: highlightCard ? "0 0 0 3px rgba(13, 122, 79, 0.16)" : undefined,
         borderRadius: "6px",
         fontFamily: "Verdana, Geneva, sans-serif",
         fontSize: "12px",
@@ -304,6 +387,7 @@ export const HumanityVerificationCard: React.FC = () => {
           ) : (
             <>
               <button
+                ref={verifyBtnRef}
                 type="button"
                 disabled={starting || !status.humanityConfigured}
                 onClick={() => void handleStartVerification()}
@@ -430,7 +514,7 @@ export const HumanityVerificationCard: React.FC = () => {
             <>
               {" "}
               <a
-                href="https://app.passport.xyz"
+                href={GITCOIN_PASSPORT_APP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ color: "#053eff", fontWeight: 700, textDecoration: "underline" }}

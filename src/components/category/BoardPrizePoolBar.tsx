@@ -12,6 +12,7 @@ import {
   type L1RawPoolDetailResponse,
 } from "../../lib/commentProtocol/l1Money";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
+import { safeBigInt } from "../../lib/pohClient";
 import {
   confirmSolanaSignatureHttp,
   connectInjectedSolanaProvider,
@@ -119,6 +120,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const { search } = useLocation();
 
   const [data, setData] = useState<PoolDetailResponse | null>(null);
+  const [dataSource, setDataSource] = useState<"l1" | "legacy">(() =>
+    isUnifiedL1MoneyEnabled() ? "l1" : "legacy",
+  );
   const [forbidden, setForbidden] = useState(false);
   const [modalOpen, setModalOpen] = useState<boolean>(
     () => new URLSearchParams(search).get("donate") === "1",
@@ -127,6 +131,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const [showManualVerify, setShowManualVerify] = useState(false);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const lastLoadAtRef = useRef(0);
+  const copiedAddrTimerRef = useRef<number | null>(null);
 
   const [donateChain, setDonateChain] = useState<PayoutChain>("solana");
   const [donateAmount, setDonateAmount] = useState("1,000");
@@ -139,6 +144,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const [donateErr, setDonateErr] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
+  useEffect(() => {
+    return () => {
+      if (copiedAddrTimerRef.current !== null) {
+        window.clearTimeout(copiedAddrTimerRef.current);
+        copiedAddrTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Sync `?donate=1` when navigating between boards or links
   useEffect(() => {
     if (new URLSearchParams(search).get("donate") === "1") {
@@ -150,6 +164,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   // Reset board-scoped state when switching category boards
   useEffect(() => {
     setData(null);
+    setDataSource(isUnifiedL1MoneyEnabled() ? "l1" : "legacy");
     setForbidden(false);
     setDonateMsg(null);
     setDonateErr(null);
@@ -172,7 +187,10 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     setConnectBusy(true);
     try {
       if (donateChain === "solana") {
-        const found = getInjectedSolanaProvider();
+        const found = getInjectedSolanaProvider(
+          activeSolAddress,
+          privySolWallet?.walletClientType,
+        );
         if (found) {
           const addr = await connectInjectedSolanaProvider(found.provider, false);
           if (addr) {
@@ -232,6 +250,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             const earlyJson = await early.promise.catch(() => null);
             if (!signal?.aborted && earlyJson && earlyJson.pool) {
               setForbidden(false);
+              setDataSource("legacy");
               setData(earlyJson);
               if (!authenticated) return;
             }
@@ -248,6 +267,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             const edgeJson = (await edgeRes.json()) as PoolDetailResponse;
             if (!signal?.aborted && edgeJson && edgeJson.pool) {
               setForbidden(false);
+              setDataSource("legacy");
               setData(edgeJson);
               return;
             }
@@ -290,14 +310,14 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             const p = l1Json.pool;
             const legP = legacyJson?.pool;
             const solBal =
-              BigInt(p.solanaBalanceMicroUsdc || "0") +
-              BigInt(legP?.solanaBalanceMicroUsdc || "0");
+              safeBigInt(p.solanaBalanceMicroUsdc, 0n) +
+              safeBigInt(legP?.solanaBalanceMicroUsdc, 0n);
             const ethBal =
-              BigInt(p.ethBalanceMicroUsdc || "0") +
-              BigInt(legP?.ethBalanceMicroUsdc || "0");
+              safeBigInt(p.ethBalanceMicroUsdc, 0n) +
+              safeBigInt(legP?.ethBalanceMicroUsdc, 0n);
             const totalBal = solBal + ethBal;
             const bps = p.dailyDistributionBps || 100;
-            const dailyPayout = (totalBal * BigInt(bps)) / 10_000n;
+            const dailyPayout = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
             const l1Leaderboard: LeaderboardRow[] =
               l1Json.leaderboard.length > 0
                 ? l1Json.leaderboard.map((r) => ({
@@ -341,13 +361,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                 totalBalanceMicroUsdc: totalBal.toString(),
                 dailyPayoutMicroUsdc: dailyPayout.toString(),
                 totalDonatedMicroUsdc: (
-                  BigInt(p.totalDonatedMicroUsdc || "0") +
-                  BigInt(legP?.totalDonatedMicroUsdc || "0")
+                  safeBigInt(p.totalDonatedMicroUsdc, 0n) +
+                  safeBigInt(legP?.totalDonatedMicroUsdc, 0n)
                 ).toString(),
                 totalProtocolFeeMicroUsdc: legP?.totalProtocolFeeMicroUsdc ?? "0",
                 totalDistributedMicroUsdc: (
-                  BigInt(p.totalDistributedMicroUsdc || "0") +
-                  BigInt(legP?.totalDistributedMicroUsdc || "0")
+                  safeBigInt(p.totalDistributedMicroUsdc, 0n) +
+                  safeBigInt(legP?.totalDistributedMicroUsdc, 0n)
                 ).toString(),
                 minActivationMicroUsdc: p.minActivationMicroUsdc ?? "1000000",
                 solanaSplitterProgramId: p.solanaSplitterProgramId ?? null,
@@ -379,6 +399,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
             if (!signal?.aborted) {
               setForbidden(false);
+              setDataSource("l1");
               setData(normalized);
             }
             return;
@@ -386,6 +407,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
           if (legacyJson && !signal?.aborted) {
             setForbidden(false);
+            setDataSource("legacy");
             setData(legacyJson);
           }
           return;
@@ -405,6 +427,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const json = (await res.json()) as PoolDetailResponse;
         if (!signal?.aborted) {
           setForbidden(false);
+          setDataSource("legacy");
           setData(json);
         }
       } catch (err) {
@@ -439,34 +462,46 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       if (e.key === "Escape") setModalOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
+    let focusTimer: number | null = null;
     if (modalTab === "donate") {
-      window.setTimeout(() => {
+      focusTimer = window.setTimeout(() => {
         amountInputRef.current?.focus();
         amountInputRef.current?.select();
       }, 20);
     }
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (focusTimer !== null) window.clearTimeout(focusTimer);
+    };
   }, [modalOpen, modalTab]);
 
+  const isL1FallbackToLegacy = isUnifiedL1MoneyEnabled() && dataSource === "legacy";
+
   const verifyDonation = async (chain: PayoutChain, txHash: string) => {
+    if (isL1FallbackToLegacy) {
+      throw new Error(
+        "Unified L1 prize pool service is temporarily offline. Retry to reconnect before verifying donations.",
+      );
+    }
     const token = authenticated ? await getAccessToken().catch(() => null) : null;
-    const res = isUnifiedL1MoneyEnabled()
-      ? await cpMoneyFetch("/api/pools/donate", {
-          method: "POST",
-          token,
-          json: {
-            topicType: "board",
-            topicKey: topNewsBoardTopicKey(categoryKey),
-            label: boardTitle,
-            chain,
-            txHash: txHash.trim(),
-          },
-        })
-      : await apiFetch("/pools/donate", {
-          method: "POST",
-          token,
-          json: { categoryKey, chain, txHash: txHash.trim() },
-        });
+    const res =
+      dataSource === "l1"
+        ? await cpMoneyFetch("/api/pools/donate", {
+            method: "POST",
+            token,
+            json: {
+              topicType: "board",
+              topicKey: topNewsBoardTopicKey(categoryKey),
+              label: boardTitle,
+              chain,
+              txHash: txHash.trim(),
+            },
+          })
+        : await apiFetch("/pools/donate", {
+            method: "POST",
+            token,
+            json: { categoryKey, chain, txHash: txHash.trim() },
+          });
     if (!res.ok) {
       throw new Error(await extractApiError(res, `Donation verification failed (${res.status})`));
     }
@@ -488,6 +523,12 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
   const handleWalletDonate = async () => {
     if (!data || donateBusy) return;
+    if (isL1FallbackToLegacy) {
+      setDonateErr(
+        "Unified L1 prize pool service is temporarily offline — donations are paused so funds are never sent to a legacy treasury. Click Retry above once L1 is back.",
+      );
+      return;
+    }
     setDonateErr(null);
     setDonateMsg(null);
     const totalMicro = parseUsdcMicro(donateAmount);
@@ -513,7 +554,10 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
 
-        const foundInjected = getInjectedSolanaProvider();
+        const foundInjected = getInjectedSolanaProvider(
+          activeSolAddress,
+          privySolWallet?.walletClientType,
+        );
         const injected = foundInjected?.provider ?? null;
 
         let payerAddress: string | undefined;
@@ -556,7 +600,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         try {
           const balRes = await connection.getTokenAccountBalance(fromAta, "confirmed");
-          const availMicro = BigInt(balRes?.value?.amount || "0");
+          const availMicro = safeBigInt(balRes?.value?.amount, 0n);
           if (availMicro < totalMicro) {
             throw new Error(
               `Insufficient USDC balance in ${shortAddr(payerAddress)} (available: ${fmtMicroUsdc(availMicro)} USDC, requested: ${fmtMicroUsdc(totalMicro)} USDC).`,
@@ -568,7 +612,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           }
         }
 
-        const poolShareBps = BigInt(pool.poolShareBps || 9650);
+        const poolShareBps = safeBigInt(pool.poolShareBps || 9650, 9650n);
         const poolMicro = (totalMicro * poolShareBps) / 10_000n;
         const feeMicro = totalMicro - poolMicro;
 
@@ -656,17 +700,17 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const recentDonations = data?.recentDonations ?? [];
   const me = data?.me ?? null;
 
-  const totalMicro = BigInt(pool?.totalBalanceMicroUsdc || "0");
-  const dailyMicro = BigInt(pool?.dailyPayoutMicroUsdc || "0");
+  const totalMicro = safeBigInt(pool?.totalBalanceMicroUsdc, 0n);
+  const dailyMicro = safeBigInt(pool?.dailyPayoutMicroUsdc, 0n);
   const topN = pool?.topN ?? 30;
-  const perSlotMicro = dailyMicro / BigInt(Math.max(1, topN));
+  const perSlotMicro = dailyMicro / safeBigInt(Math.max(1, topN), 30n);
   const dailyBps = pool?.dailyDistributionBps ?? 100;
   const dailyPct = (dailyBps / 100).toFixed(dailyBps % 100 === 0 ? 0 : 2);
   const reserveAddr =
     donateChain === "solana" ? pool?.solanaReserveAddress ?? null : pool?.ethReserveAddress ?? null;
 
   const parsedInputMicro = parseUsdcMicro(donateAmount);
-  const poolShareBps = BigInt(pool?.poolShareBps ?? 9650);
+  const poolShareBps = safeBigInt(pool?.poolShareBps ?? 9650, 9650n);
   const feePctLabel = `${((10_000 - Number(poolShareBps)) / 100).toFixed(1).replace(/\.0$/, "")}%`;
   const poolPctLabel = `${(Number(poolShareBps) / 100).toFixed(1).replace(/\.0$/, "")}%`;
   const previewPoolMicro = parsedInputMicro ? (parsedInputMicro * poolShareBps) / 10_000n : null;
@@ -876,6 +920,45 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               {/* Donate view */}
               {modalTab === "donate" && (
                 <div>
+                  {isL1FallbackToLegacy && (
+                    <div
+                      style={{
+                        marginBottom: "10px",
+                        padding: "7px 9px",
+                        backgroundColor: "#fff4e5",
+                        border: "1px solid #f0b949",
+                        borderRadius: "3px",
+                        fontSize: "10.5px",
+                        color: "#5c3b00",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                      }}
+                    >
+                      <span>
+                        <strong>Unified L1 prize pool service is offline</strong> — showing legacy
+                        snapshot. Donations are paused until L1 reconnects.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void loadPool({ forceFresh: true })}
+                        style={{
+                          fontSize: "10px",
+                          padding: "3px 7px",
+                          backgroundColor: "#8a5a00",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: "3px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Retry L1
+                      </button>
+                    </div>
+                  )}
                   <div style={{ display: "flex", gap: "6px", marginBottom: "10px" }}>
                     {(["solana", "ethereum"] as const).map((chain) => (
                       <button
@@ -1004,7 +1087,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                     >
                       Donation amount (USDC)
                     </label>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                       <input
                         ref={amountInputRef}
                         id="tn-pool-donate-amount"
@@ -1013,15 +1096,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                         value={donateAmount}
                         onChange={(e) => setDonateAmount(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" && !donateBusy && data) {
+                          if (e.key === "Enter" && !donateBusy && data && !isL1FallbackToLegacy) {
                             e.preventDefault();
                             void handleWalletDonate();
                           }
                         }}
                         placeholder="1,000"
                         style={{
-                          flex: 1,
-                          minWidth: 0,
+                          flex: "1 1 120px",
+                          minWidth: "100px",
                           padding: "6px 8px",
                           fontSize: "13px",
                           fontWeight: 700,
@@ -1077,7 +1160,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
                   <button
                     type="button"
-                    disabled={donateBusy || !data}
+                    disabled={donateBusy || !data || isL1FallbackToLegacy}
                     onClick={() => void handleWalletDonate()}
                     style={{
                       width: "100%",
@@ -1088,15 +1171,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                       padding: "8px 12px",
                       fontSize: "12px",
                       fontWeight: 700,
-                      cursor: donateBusy || !data ? "wait" : "pointer",
+                      cursor: isL1FallbackToLegacy
+                        ? "not-allowed"
+                        : donateBusy || !data
+                          ? "wait"
+                          : "pointer",
+                      opacity: isL1FallbackToLegacy ? 0.6 : 1,
                       fontFamily: "Verdana, Geneva, sans-serif",
                     }}
                   >
                     {!data
                       ? "Loading pool..."
-                      : donateBusy
-                        ? "Processing..."
-                        : `Donate $${donateAmount || "0"} ${donateChain === "solana" ? "USDC (Solana)" : "USDC (Ethereum)"}`}
+                      : isL1FallbackToLegacy
+                        ? "Donations Paused (L1 Offline)"
+                        : donateBusy
+                          ? "Processing..."
+                          : `Donate $${donateAmount || "0"} ${donateChain === "solana" ? "USDC (Solana)" : "USDC (Ethereum)"}`}
                   </button>
 
                   {donateMsg && (
@@ -1163,7 +1253,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                               onClick={() => {
                                 void navigator.clipboard?.writeText(reserveAddr);
                                 setCopiedAddr(true);
-                                setTimeout(() => setCopiedAddr(false), 1800);
+                                if (copiedAddrTimerRef.current !== null) {
+                                  window.clearTimeout(copiedAddrTimerRef.current);
+                                }
+                                copiedAddrTimerRef.current = window.setTimeout(() => {
+                                  copiedAddrTimerRef.current = null;
+                                  setCopiedAddr(false);
+                                }, 1800);
                               }}
                               style={{ fontSize: "10px", padding: "1px 5px", cursor: "pointer" }}
                             >
@@ -1184,7 +1280,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                             />
                             <button
                               type="button"
-                              disabled={donateBusy || !manualTxHash.trim()}
+                              disabled={donateBusy || !manualTxHash.trim() || isL1FallbackToLegacy}
                               onClick={() => {
                                 setDonateErr(null);
                                 setDonateMsg(null);
@@ -1232,7 +1328,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                 <div>
                   <div style={{ fontSize: "10px", color: "#555", marginBottom: "8px" }}>
                     <strong>{fmtMicroUsdc(perSlotMicro)}/day</strong> per slot · paid 3:00 AM EST / Midnight PST ·{" "}
-                    {pool && totalMicro < BigInt(pool.minActivationMicroUsdc || "1000000")
+                    {pool && totalMicro < safeBigInt(pool.minActivationMicroUsdc, 1_000_000n)
                       ? `activates at $1.00 USDC (${fmtMicroUsdc(totalMicro)} / $1.00)`
                       : `${leaderboard.length}/${topN} slots filled`}
                   </div>
@@ -1281,7 +1377,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                   )}
 
                   <div style={{ marginTop: "8px", fontSize: "10px", color: "#666" }}>
-                    {me && BigInt(me.globalAccruedMicroUsdc) > 0n ? (
+                    {me && safeBigInt(me.globalAccruedMicroUsdc, 0n) > 0n ? (
                       <span>
                         You have <strong style={{ color: "#0d7a4f" }}>{fmtMicroUsdc(me.globalAccruedMicroUsdc)} USDC</strong>{" "}
                         accrued —{" "}

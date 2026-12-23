@@ -7,9 +7,18 @@ import { cpMoneyFetch, isUnifiedL1MoneyEnabled } from "../../lib/commentProtocol
 type Props = {
   commentId: string;
   authorLabel: string;
+  authorWallet?: string;
+  authorOwnerWallet?: string;
+  hasCanonicalAuthor?: boolean;
 };
 
-export function CommentTipButton({ commentId, authorLabel }: Props) {
+export function CommentTipButton({
+  commentId,
+  authorLabel,
+  authorWallet,
+  authorOwnerWallet,
+  hasCanonicalAuthor,
+}: Props) {
   const { authenticated, login, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
   const [open, setOpen] = useState(false);
@@ -20,7 +29,18 @@ export function CommentTipButton({ commentId, authorLabel }: Props) {
   const [success, setSuccess] = useState<string | null>(null);
 
   const cleanAuthor = (authorLabel || "").trim();
-  if (!cleanAuthor || (username && username === cleanAuthor)) {
+  const fallbackWallet = (authorOwnerWallet || authorWallet || "").trim();
+  const looksLikeUnresolvedWalletPrefix =
+    hasCanonicalAuthor === false ||
+    (hasCanonicalAuthor === undefined &&
+      Boolean(fallbackWallet) &&
+      cleanAuthor === fallbackWallet.slice(0, 8));
+
+  if (
+    !cleanAuthor ||
+    looksLikeUnresolvedWalletPrefix ||
+    (username && username.toLowerCase() === cleanAuthor.toLowerCase())
+  ) {
     return null;
   }
 

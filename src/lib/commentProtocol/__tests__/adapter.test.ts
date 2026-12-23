@@ -1,0 +1,661 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import nacl from "tweetnacl";
+import {
+  TOPNEWS_APP_ID,
+  bytesToHex,
+  clearWebDelegatedSession,
+  computeCommentLeafHash,
+  computeTargetHashAsync,
+  encodeBase58,
+  getOrCreateWebDelegatedSession,
+  hexToBytes32,
+  itemThreadTargetUrl as sdkItemThreadTargetUrl,
+  sha256BytesAsync,
+  sha256HexAsync,
+  signWebCommentPayload,
+} from "@commentzrus/protocol-sdk/browser";
+import {
+  itemThreadTargetUrl,
+  protocolNodeToLegacyComment,
+  safeArweaveUrl,
+  saveCustomIndexerOrigin,
+  type LegacyComment,
+  type ProtocolCommentNode,
+} from "../constants";
+import {
+  fetchAuthorBadges,
+  fetchItemThreadComments,
+  fetchRecentComments,
+  postItemComment,
+  verifyLegacyCommentTreeLocally,
+  voteComment,
+  type ThreadReadMeta,
+} from "../adapter";
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? (store.get(key) ?? null) : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+function ensureWebStorage(): void {
+  const local = createMemoryStorage();
+  const session = createMemoryStorage();
+  const win = { localStorage: local, sessionStorage: session };
+  Object.defineProperty(globalThis, "window", { value: win, configurable: true });
+  Object.defineProperty(globalThis, "localStorage", { value: local, configurable: true });
+  Object.defineProperty(globalThis, "sessionStorage", { value: session, configurable: true });
+}
+
+async function createMockDelegatedSession(ownerId = "did:privy:adapter-test-user") {
+  clearWebDelegatedSession();
+  const futureIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const mockFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        sessionToken: "delegated-session-token-adapter-test",
+        expiresAt: futureIso,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+
+  const session = await getOrCreateWebDelegatedSession(
+    async () => "privy-access-token-adapter-test",
+    ownerId,
+    {
+      baseUrl: "https://www.commentprotocol.com",
+      fetchImpl: mockFetch,
+    },
+  );
+  if (!session) throw new Error("Failed to mint mock delegated session");
+  return session;
+}
+
+async function computeRfc6962Parent(leftHex: string, rightHex: string): Promise<string> {
+  const left = hexToBytes32(leftHex);
+  const right = hexToBytes32(rightHex);
+  if (!left || !right) throw new Error("Invalid 32-byte hex leaf");
+  const combined = new Uint8Array(1 + 32 + 32);
+  combined[0] = 0x01;
+  combined.set(left, 1);
+  combined.set(right, 33);
+  return bytesToHex(await sha256BytesAsync(combined));
+}
+
+describe("commentProtocol adapter & constants (Wave B security & integrity)", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    ensureWebStorage();
+    clearWebDelegatedSession();
+    saveCustomIndexerOrigin(null);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  describe("M4: safeArweaveUrl strict validation", () => {
+    const validTxId = "A".repeat(43);
+
+    it("accepts a valid 43-char base64url arweaveTxId", () => {
+      expect(safeArweaveUrl(validTxId, null)).toBe(`https://arweave.net/${validTxId}`);
+      expect(safeArweaveUrl(`  ${validTxId}  `, null)).toBe(`https://arweave.net/${validTxId}`);
+    });
+
+    it("fails closed when explicit arweaveTxId is invalid (does not fall back to arweaveUrl)", () => {
+      expect(safeArweaveUrl("not-a-valid-tx", `https://arweave.net/${validTxId}`)).toBeNull();
+      expect(safeArweaveUrl("a".repeat(42), `https://arweave.net/${validTxId}`)).toBeNull();
+      expect(safeArweaveUrl("../escape", `https://arweave.net/${validTxId}`)).toBeNull();
+    });
+
+    it("validates arweaveUrl strictly when arweaveTxId is omitted", () => {
+      expect(safeArweaveUrl(null, `https://arweave.net/${validTxId}`)).toBe(
+        `https://arweave.net/${validTxId}`,
+      );
+      expect(safeArweaveUrl("", `https://arweave.net/${validTxId}?foo=bar`)).toBeNull();
+      expect(safeArweaveUrl(null, `https://arweave.net/${validTxId}?`)).toBeNull();
+      expect(safeArweaveUrl(null, `https://arweave.net/${validTxId}#frag`)).toBeNull();
+      expect(safeArweaveUrl(null, `https://user:pass@arweave.net/${validTxId}`)).toBeNull();
+      expect(safeArweaveUrl(null, `https://arweave.net:443/${validTxId}/extra`)).toBeNull();
+      expect(safeArweaveUrl(null, `http://arweave.net/${validTxId}`)).toBeNull();
+      expect(safeArweaveUrl(null, `https://evil.example/${validTxId}`)).toBeNull();
+      expect(safeArweaveUrl(null, "https://arweave.net/short")).toBeNull();
+    });
+  });
+
+  describe("H4: light verifier leafHash non-aliasing and downgrade spoofing prevention", () => {
+    it("marks content-addressed comments missing signature as tampered instead of legacy", async () => {
+      const target = itemThreadTargetUrl("/crypto", "item-h4");
+      const targetHash = await computeTargetHashAsync(target.type, target.id);
+      const contentAddressedId = "b".repeat(64);
+
+      const spoofedComment: LegacyComment = {
+        _id: contentAddressedId,
+        author: "alice",
+        comment: "Tampered body with stripped signature",
+        createdAt: "2026-12-23T00:00:00.000Z",
+        points: 10,
+        replies: [],
+        item: "item-h4",
+        category: "Crypto",
+        targetHash,
+        contentAddressed: true,
+        // signature and nonce deliberately stripped by rogue indexer
+      };
+
+      const [verified] = await verifyLegacyCommentTreeLocally([spoofedComment], targetHash);
+      expect(verified.localVerification?.status).toBe("tampered");
+      expect(verified.localVerification?.sigValid).toBe(false);
+      expect(verified.localVerification?.summary).toMatch(/missing Ed25519 signature/i);
+
+      // True historical CUID record without contentAddressed flag remains legacy
+      const trueLegacy: LegacyComment = {
+        _id: "cm0historicalrecord12345",
+        author: "bob",
+        comment: "Old pre-signature comment",
+        createdAt: "2024-01-01T00:00:00.000Z",
+        points: 3,
+        replies: [],
+        item: "item-h4",
+        category: "Crypto",
+        targetHash,
+        contentAddressed: false,
+      };
+      const [verifiedLegacy] = await verifyLegacyCommentTreeLocally([trueLegacy], targetHash);
+      expect(verifiedLegacy.localVerification?.status).toBe("legacy");
+    });
+
+    it("passes cidHash and leafHash verbatim without aliasing cidHash onto leafHash", async () => {
+      const session = await createMockDelegatedSession();
+      const target = itemThreadTargetUrl("/crypto", "item-leaf");
+      const signed = await signWebCommentPayload({
+        session,
+        target,
+        body: "Signed comment with cidHash only",
+        client: "topnews-web",
+      });
+      const commentId = await sha256HexAsync(JSON.stringify(signed));
+      const cidHash = await sha256HexAsync("bafytestcid");
+      const sibling = await sha256HexAsync("sibling-node");
+      const bogusRootFromCidHash = await computeRfc6962Parent(cidHash, sibling);
+
+      const commentWithoutLeafHash: LegacyComment = {
+        _id: commentId,
+        author: "alice",
+        comment: signed.body,
+        createdAt: signed.created_at,
+        signedCreatedAt: signed.created_at,
+        points: 1,
+        replies: [],
+        item: "item-leaf",
+        category: "Crypto",
+        targetHash: signed.target_hash,
+        cidHash,
+        leafHash: null,
+        leafIndex: 0,
+        merkleRoot: bogusRootFromCidHash,
+        merkleProof: [sibling],
+        signature: signed.signature,
+        nonce: signed.nonce,
+        client: signed.client,
+        authorWallet: signed.author,
+        signerPubkey: signed.author,
+        contentAddressed: true,
+      };
+
+      const [resNoLeaf] = await verifyLegacyCommentTreeLocally(
+        [commentWithoutLeafHash],
+        signed.target_hash,
+      );
+      expect(resNoLeaf.localVerification?.status).toBe("verified");
+      expect(resNoLeaf.localVerification?.sigValid).toBe(true);
+      // Must NOT alias cidHash onto leafHash to claim a valid Merkle proof!
+      expect(resNoLeaf.localVerification?.merkleValid).toBeNull();
+      expect(resNoLeaf.localVerification?.leafHashValid).toBeNull();
+
+      // Now supply the real RFC-6962 leafHash and verify both leafHashValid and merkleValid are true
+      const realLeafHash = await computeCommentLeafHash({
+        id: commentId,
+        appId: TOPNEWS_APP_ID,
+        targetHash: signed.target_hash,
+        cidHash,
+        author: signed.author,
+      });
+      const realRoot = await computeRfc6962Parent(realLeafHash, sibling);
+      const [resWithLeaf] = await verifyLegacyCommentTreeLocally(
+        [
+          {
+            ...commentWithoutLeafHash,
+            leafHash: realLeafHash,
+            merkleRoot: realRoot,
+          },
+        ],
+        signed.target_hash,
+      );
+      expect(resWithLeaf.localVerification?.status).toBe("verified");
+      expect(resWithLeaf.localVerification?.leafHashValid).toBe(true);
+      expect(resWithLeaf.localVerification?.merkleValid).toBe(true);
+    });
+  });
+
+  describe("H8 + H2: toptop.network legacy merge & custom indexer fallback/error surfacing", () => {
+    it("merges topnews.network and historical toptop.network threads and verifies each against its own target hash", async () => {
+      const session = await createMockDelegatedSession();
+      const prefix = "/crypto";
+      const itemId = "story 42/special";
+
+      const primaryTarget = itemThreadTargetUrl(prefix, itemId);
+      const primaryHash = await computeTargetHashAsync(primaryTarget.type, primaryTarget.id);
+      const legacyTarget = sdkItemThreadTargetUrl("https://toptop.network", prefix, itemId);
+      const legacyHash = await computeTargetHashAsync(legacyTarget.type, legacyTarget.id);
+      expect(legacyHash).not.toBe(primaryHash);
+
+      const signedPrimary = await signWebCommentPayload({
+        session,
+        target: primaryTarget,
+        body: "New comment on topnews.network",
+        client: "topnews-web",
+      });
+      const signedLegacy = await signWebCommentPayload({
+        session,
+        target: legacyTarget,
+        body: "Historical comment on toptop.network",
+        client: "topnews-web",
+      });
+
+      const primaryId = await sha256HexAsync(JSON.stringify(signedPrimary));
+      const legacyId = await sha256HexAsync(JSON.stringify(signedLegacy));
+
+      const primaryNode: ProtocolCommentNode = {
+        id: primaryId,
+        authorWallet: signedPrimary.author,
+        authorUsername: "alice",
+        parentId: null,
+        body: signedPrimary.body,
+        cid: "bafyprimary",
+        targetHash: signedPrimary.target_hash,
+        score: 5,
+        upvotes: 5,
+        downvotes: 0,
+        commitmentStatus: "pending",
+        createdAt: signedPrimary.created_at,
+        signedCreatedAt: signedPrimary.created_at,
+        signature: signedPrimary.signature,
+        nonce: signedPrimary.nonce,
+        client: signedPrimary.client,
+        replies: [],
+      };
+      const legacyNode: ProtocolCommentNode = {
+        id: legacyId,
+        authorWallet: signedLegacy.author,
+        authorUsername: "bob",
+        parentId: null,
+        body: signedLegacy.body,
+        cid: "bafylegacy",
+        targetHash: signedLegacy.target_hash,
+        score: 8,
+        upvotes: 8,
+        downvotes: 0,
+        commitmentStatus: "pending",
+        createdAt: signedLegacy.created_at,
+        signedCreatedAt: signedLegacy.created_at,
+        signature: signedLegacy.signature,
+        nonce: signedLegacy.nonce,
+        client: signedLegacy.client,
+        replies: [],
+      };
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes(`/api/v1/thread/${primaryHash}`)) {
+          return new Response(JSON.stringify({ comments: [primaryNode] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes(`/api/v1/thread/${legacyHash}`)) {
+          return new Response(JSON.stringify({ comments: [legacyNode] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/wallets/author-badges")) {
+          return new Response(JSON.stringify({}), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      }) as typeof fetch;
+
+      let readMeta: ThreadReadMeta | null = null;
+      const merged = await fetchItemThreadComments(prefix, itemId, "Crypto", {
+        sort: "reputation",
+        filter: "all",
+        onReadMeta: (m) => {
+          readMeta = m;
+        },
+      });
+
+      expect(readMeta).toEqual({
+        customIndexerOrigin: null,
+        readError: null,
+        usedFallbackToCanonical: false,
+      });
+      expect(merged.map((c) => c._id).sort()).toEqual([primaryId, legacyId].sort());
+      for (const c of merged) {
+        expect(c.localVerification?.status).toBe("verified");
+        expect(c.localVerification?.targetHashValid).toBe(true);
+      }
+    });
+
+    it("surfaces readError and falls back to canonical indexer when a custom indexer fails", async () => {
+      saveCustomIndexerOrigin("https://custom-indexer.example.com");
+
+      const target = itemThreadTargetUrl("/crypto", "item-fallback");
+      const primaryHash = await computeTargetHashAsync(target.type, target.id);
+      const fallbackNode: ProtocolCommentNode = {
+        id: "cm0canonicalcomment",
+        authorWallet: encodeBase58(nacl.sign.keyPair().publicKey),
+        authorUsername: "carol",
+        parentId: null,
+        body: "Loaded from canonical fallback",
+        cid: "bafyfallback",
+        targetHash: primaryHash,
+        score: 2,
+        upvotes: 2,
+        downvotes: 0,
+        commitmentStatus: "pending",
+        createdAt: "2026-12-23T00:00:00.000Z",
+        replies: [],
+      };
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith("https://custom-indexer.example.com")) {
+          throw new TypeError("Blocked by CSP");
+        }
+        if (url.includes(`/api/v1/thread/${primaryHash}`)) {
+          return new Response(JSON.stringify({ comments: [fallbackNode] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/v1/thread/")) {
+          return new Response(JSON.stringify({ comments: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      const readMetas: ThreadReadMeta[] = [];
+      const result = await fetchItemThreadComments("/crypto", "item-fallback", "Crypto", {
+        onReadMeta: (m) => {
+          readMetas.push(m);
+        },
+      });
+      const readMeta = readMetas[readMetas.length - 1];
+
+      expect(result).toHaveLength(1);
+      expect(result[0]._id).toBe("cm0canonicalcomment");
+      expect(readMeta?.customIndexerOrigin).toBe("https://custom-indexer.example.com");
+      expect(readMeta?.usedFallbackToCanonical).toBe(true);
+      expect(readMeta?.readError).toMatch(/custom-indexer\.example\.com/i);
+    });
+  });
+
+  describe("M6: fetchAuthorBadges 100-item chunking", () => {
+    it("chunks >100 usernames and wallets into batches of 100 and merges all badge responses", async () => {
+      const usernames = Array.from({ length: 235 }, (_, i) => `user_${i}`);
+      const wallets = Array.from({ length: 150 }, (_, i) => `wallet_${i}_base58addr`);
+      const seenBatchSizes: Array<{ u: number; w: number }> = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const parsed = new URL(url, "https://topnews.network");
+        const uList = (parsed.searchParams.get("usernames") || "").split(",").filter(Boolean);
+        const wList = (parsed.searchParams.get("wallets") || "").split(",").filter(Boolean);
+        seenBatchSizes.push({ u: uList.length, w: wList.length });
+
+        const payload: Record<string, { username: string; reputationUsdc: number; og69Verified: boolean }> = {};
+        for (const u of uList) {
+          payload[u] = { username: u, reputationUsdc: 42, og69Verified: false };
+        }
+        for (const w of wList) {
+          payload[w] = { username: `owner_${w}`, reputationUsdc: 100, og69Verified: true };
+        }
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      const merged = await fetchAuthorBadges(usernames, wallets);
+
+      expect(seenBatchSizes).toEqual([
+        { u: 100, w: 100 },
+        { u: 100, w: 50 },
+        { u: 35, w: 0 },
+      ]);
+      expect(Object.keys(merged)).toHaveLength(235 + 150);
+      expect(merged["user_0"]?.reputationUsdc).toBe(42);
+      expect(merged["user_234"]?.reputationUsdc).toBe(42);
+      expect(merged["wallet_149_base58addr"]?.og69Verified).toBe(true);
+    });
+  });
+
+  describe("H5 + H6 + M6: voteComment canonical CID, fresh token refresh, postItemComment commentId & recent mapping", () => {
+    it("uses canonical client (never custom indexer) for CID lookup and refreshes access token on fallback vote", async () => {
+      saveCustomIndexerOrigin("https://rogue-indexer.example.com");
+      const calledUrls: string[] = [];
+      let voteAuthHeader = "";
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        calledUrls.push(url);
+        if (url.includes("/api/v1/comment/cidtest123/vote")) {
+          const headers = init?.headers as Record<string, string> | undefined;
+          voteAuthHeader = headers?.Authorization || "";
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (url.includes("/api/v1/comment/cidtest123")) {
+          return new Response(JSON.stringify({ id: "cidtest123", cid: "bafycanonical" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/v1/extension/session")) {
+          // Force fallback to Bearer token path
+          return new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      await voteComment("cidtest123", true, "stale-privy-token", {
+        ownerId: "did:privy:voter-1",
+        getAccessToken: async () => "fresh-privy-token",
+      });
+
+      expect(calledUrls.some((u) => u.startsWith("https://rogue-indexer.example.com"))).toBe(false);
+      expect(voteAuthHeader).toBe("Bearer fresh-privy-token");
+    });
+
+    it("passes commentId to comment-gate/record and notifications/comment-activity and uses lazy ensureWallet fallback", async () => {
+      const kp = nacl.sign.keyPair();
+      const walletAddr = encodeBase58(kp.publicKey);
+      const postedId = "c".repeat(64);
+      const recordedPayloads: Array<{ url: string; auth: string; body: Record<string, unknown> }> = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = init?.headers as Record<string, string> | undefined;
+        const bodyJson = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (url.includes("/api/v1/extension/session")) {
+          return new Response(JSON.stringify({ error: "session down" }), { status: 503 });
+        }
+        if (url.includes("/api/v1/comments")) {
+          recordedPayloads.push({
+            url,
+            auth: headers?.Authorization || "",
+            body: bodyJson,
+          });
+          return new Response(
+            JSON.stringify({
+              id: postedId,
+              cid: "bafyposted",
+              targetHash: bodyJson?.comment?.target_hash,
+              contentAddressed: true,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (
+          url.includes("/users/me/comment-gate/record") ||
+          url.includes("/notifications/comment-activity")
+        ) {
+          recordedPayloads.push({
+            url,
+            auth: headers?.Authorization || "",
+            body: bodyJson,
+          });
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      const ensureWallet = vi.fn(async () => walletAddr);
+      const created = await postItemComment({
+        body: "Hello @alice from fallback",
+        pathPrefix: "/crypto",
+        itemId: "item-900",
+        parentAuthor: "alice",
+        ownerId: "did:privy:email-user",
+        walletAddress: null,
+        ensureWallet,
+        authorLabel: "bob",
+        accessToken: "stale-token",
+        getAccessToken: async () => "refreshed-token",
+        signMessage: async (msg) =>
+          encodeBase58(nacl.sign.detached(new TextEncoder().encode(msg), kp.secretKey)),
+      });
+
+      // Allow fire-and-forget notification microtask to flush
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(ensureWallet).toHaveBeenCalledTimes(1);
+      expect(created._id).toBe(postedId);
+      expect(created.author).toBe("bob");
+      expect(created.authorOwnerWallet).toBe(walletAddr);
+      expect(created.signerPubkey).toBe(walletAddr);
+
+      const postCall = recordedPayloads.find((p) => p.url.includes("/api/v1/comments"));
+      expect(postCall?.auth).toBe("Bearer refreshed-token");
+
+      const gateCall = recordedPayloads.find((p) => p.url.includes("/users/me/comment-gate/record"));
+      expect(gateCall?.auth).toBe("Bearer refreshed-token");
+      expect(gateCall?.body.commentId).toBe(postedId);
+
+      const notifCall = recordedPayloads.find((p) =>
+        p.url.includes("/notifications/comment-activity"),
+      );
+      expect(notifCall?.auth).toBe("Bearer refreshed-token");
+      expect(notifCall?.body.commentId).toBe(postedId);
+    });
+
+    it("maps protocol nodes in fetchRecentComments via custom indexer and avoids mixing legacy rows on a full page", async () => {
+      saveCustomIndexerOrigin("https://community-indexer.example.com");
+      const pubkey = encodeBase58(nacl.sign.keyPair().publicKey);
+      const ownerWallet = encodeBase58(nacl.sign.keyPair().publicKey);
+
+      const protocolNodes: ProtocolCommentNode[] = Array.from({ length: 30 }, (_, idx) => ({
+        id: `proto_${idx}`,
+        authorWallet: pubkey,
+        authorOwnerWallet: ownerWallet,
+        authorUsername: `author_${idx}`,
+        parentId: null,
+        body: `Recent protocol comment ${idx}`,
+        cid: `bafyrecent${idx}`,
+        score: idx,
+        upvotes: idx,
+        downvotes: 0,
+        commitmentStatus: "pending",
+        createdAt: new Date(Date.UTC(2026, 11, 23, 0, idx)).toISOString(),
+        targetId: `https://topnews.network/crypto/item/story-${idx}`,
+        replies: [],
+      }));
+
+      let legacyCalled = false;
+      let hitCustomIndexer = false;
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith("https://community-indexer.example.com/api/v1/apps/")) {
+          hitCustomIndexer = true;
+          return new Response(JSON.stringify({ comments: protocolNodes }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/comments/comments/newest/pages/cat")) {
+          legacyCalled = true;
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      let metaHasMore = false;
+      const rows = await fetchRecentComments("Crypto", 0, null, {
+        onMeta: (m) => {
+          metaHasMore = m.hasMore;
+        },
+      });
+
+      expect(hitCustomIndexer).toBe(true);
+      expect(legacyCalled).toBe(false);
+      expect(metaHasMore).toBe(true);
+      expect(rows).toHaveLength(30);
+      expect(rows[0].comment).toBe("Recent protocol comment 29");
+      expect(rows[0].item).toBe("story-29");
+      expect(rows[0].signerPubkey).toBe(pubkey);
+      expect(rows[0].authorOwnerWallet).toBe(ownerWallet);
+
+      // Verify protocolNodeToLegacyComment preserves separate signerPubkey & authorOwnerWallet
+      const mapped = protocolNodeToLegacyComment(protocolNodes[0], "Crypto");
+      expect(mapped.signerPubkey).toBe(pubkey);
+      expect(mapped.authorOwnerWallet).toBe(ownerWallet);
+      expect(mapped.hasCanonicalAuthor).toBe(true);
+    });
+  });
+});

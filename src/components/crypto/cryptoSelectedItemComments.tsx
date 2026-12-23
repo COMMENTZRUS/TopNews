@@ -1,28 +1,24 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { usePopup } from "../../assets/providers/popupContext";
 import { useCommentVote } from "../../hooks/useCommentVote";
 import RenderReplies from "./renderReplies";
-import { CommentTrustBadge } from "../commentProtocol/CommentTrustBadge";
-import { CommenterEmojiBadges } from "../commentProtocol/CommenterEmojiBadges";
-import { CommentTipButton } from "../commentProtocol/CommentTipButton";
+import { CommentHeader } from "../commentProtocol/CommentHeader";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
-import { AwardBountyButton, WinningAnswerBadge } from "../commentProtocol/BountyBadge";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import {
   fetchItemThreadComments,
   type LegacyComment,
+  type ThreadReadMeta,
 } from "../../lib/commentProtocol/adapter";
+import { saveCustomIndexerOrigin } from "../../lib/commentProtocol/constants";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
 import { ForceIncludeWatchdogBar } from "../commentProtocol/ForceIncludeWatchdogBar";
-import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
-import { Og69Badge } from "../Og69Badge";
-import { StreakBadge } from "../StreakBadge";
-import { timeSince } from "../../lib/safeUrl";
 import type { ThreadFilter, ThreadSort } from "../../lib/commentProtocol/thread-options";
 
 const COMMENTS_PER_PAGE = 30;
+const EMPTY_OPTIMISTIC: LegacyComment[] = [];
 
 function countCommentTree(comment: LegacyComment): number {
   if (comment.replyNodes?.length) {
@@ -46,7 +42,7 @@ const SelectedItemComments: React.FC<{
   categoryKey: categoryKeyProp,
   itemId: itemIdProp,
   refreshSignal = 0,
-  optimisticComments = [],
+  optimisticComments = EMPTY_OPTIMISTIC,
   onTotalCountChange,
 }) => {
   const { id: paramItemId } = useParams<{ id: string }>();
@@ -58,8 +54,11 @@ const SelectedItemComments: React.FC<{
       ? localStorage.getItem("tnItemPathPrefix") || "/crypto"
       : "/crypto");
 
-  const [comments, setComments] = useState<LegacyComment[]>([]);
+  // Keep indexer-fetched comments separate from optimistic comments so Watchdog never masks censorship (H7).
+  const [indexerComments, setIndexerComments] = useState<LegacyComment[]>([]);
+  const [optimisticPointDeltas, setOptimisticPointDeltas] = useState<Record<string, number>>({});
   const [threadLoaded, setThreadLoaded] = useState(false);
+  const [readMeta, setReadMeta] = useState<ThreadReadMeta | null>(null);
   const [pageNumber, setPageNumber] = useState(0);
   const [threadSort, setThreadSort] = useState<ThreadSort>("reputation");
   const [threadFilter, setThreadFilter] = useState<ThreadFilter>("all");
@@ -71,91 +70,135 @@ const SelectedItemComments: React.FC<{
   const { username, upvotedSubmissionIds } = useViewerSession();
   const { itemComments, activeItemBounty, setActiveItemBounty } = usePopup();
 
+  const getAccessTokenRef = useRef(getAccessToken);
+  getAccessTokenRef.current = getAccessToken;
+
+  const onTotalCountChangeRef = useRef(onTotalCountChange);
+  onTotalCountChangeRef.current = onTotalCountChange;
+
+  // M7: Derive a stable string key for legacy IDs so array reference churn doesn't re-fetch 2-3x on mount.
+  const legacyCommentIds = useMemo(
+    () => (Array.isArray(itemComments) && itemComments.length > 0 ? itemComments : null),
+    [itemComments],
+  );
+  const legacyIdsKey = useMemo(
+    () => (legacyCommentIds ? legacyCommentIds.join(",") : ""),
+    [legacyCommentIds],
+  );
+  const legacyIdsRef = useRef<string[] | undefined>(undefined);
+  legacyIdsRef.current = legacyCommentIds ?? undefined;
+
+  const needsAuthForLegacy = Boolean(legacyIdsKey) && authenticated;
+
+  // M7: Reset per-thread UI state when navigating between items.
   useEffect(() => {
     setPageNumber(0);
-  }, [routeItemId, threadSort, threadFilter]);
+    setCollapsedIds(new Set());
+    setReplyingToId(null);
+    setOptimisticPointDeltas({});
+    setReadMeta(null);
+  }, [routeItemId]);
 
-  const loadComments = useCallback(async () => {
-    try {
-      const token =
-        authenticated && Array.isArray(itemComments) && itemComments.length > 0
-          ? await getAccessToken()
+  useEffect(() => {
+    setPageNumber(0);
+  }, [threadSort, threadFilter]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setThreadLoaded(false);
+    void (async () => {
+      try {
+        const token = needsAuthForLegacy
+          ? await getAccessTokenRef.current().catch(() => null)
           : null;
-      return await fetchItemThreadComments(
-        resolvedPathPrefix,
-        routeItemId,
-        categoryKeyProp,
-        {
-          sort: threadSort,
-          filter: threadFilter,
-        },
-        itemComments,
-        token,
-      );
-    } catch (error) {
-      console.error("Error fetching comments:", error);
-      return [];
-    }
+        const fetched = await fetchItemThreadComments(
+          resolvedPathPrefix,
+          routeItemId,
+          categoryKeyProp,
+          {
+            sort: threadSort,
+            filter: threadFilter,
+            onReadMeta: (meta) => {
+              if (!cancelled) setReadMeta(meta);
+            },
+          },
+          legacyIdsRef.current,
+          token,
+        );
+        if (cancelled) return;
+        setIndexerComments(fetched || []);
+        setThreadLoaded(true);
+      } catch (error) {
+        console.error("Error fetching comments:", error);
+        if (!cancelled) {
+          setIndexerComments([]);
+          setReadMeta({
+            customIndexerOrigin: null,
+            readError: error instanceof Error ? error.message : "Failed to load comments.",
+            usedFallbackToCanonical: false,
+          });
+          setThreadLoaded(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [
     resolvedPathPrefix,
     routeItemId,
     categoryKeyProp,
     threadSort,
     threadFilter,
-    itemComments,
-    authenticated,
-    getAccessToken,
-  ]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setThreadLoaded(false);
-    void loadComments().then((list) => {
-      if (cancelled) return;
-      const fetched = list || [];
-      const nextList =
-        threadFilter !== "all" || optimisticComments.length === 0
-          ? fetched
-          : (() => {
-              const fetchedIds = new Set(fetched.map((c) => c._id));
-              const pending = optimisticComments.filter((c) => c._id && !fetchedIds.has(c._id));
-              return [...pending, ...fetched];
-            })();
-      setComments(nextList);
-      setThreadLoaded(true);
-      if (onTotalCountChange && threadFilter === "all") {
-        const total = nextList.reduce((sum, c) => sum + 1 + countCommentTree(c), 0);
-        onTotalCountChange(total);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    itemComments,
+    legacyIdsKey,
+    needsAuthForLegacy,
     refreshSignal,
     localRefresh,
-    loadComments,
-    optimisticComments,
-    onTotalCountChange,
-    threadFilter,
   ]);
 
-  const toggleCollapse = (id: string) => {
+  const comments = useMemo(() => {
+    if (threadFilter !== "all" || optimisticComments.length === 0) {
+      return indexerComments;
+    }
+    const fetchedIds = new Set(indexerComments.map((c) => c._id));
+    const pending = optimisticComments
+      .filter((c) => c._id && !fetchedIds.has(c._id))
+      .map((c) => {
+        const delta = optimisticPointDeltas[c._id] ?? 0;
+        return delta !== 0 ? { ...c, points: c.points + delta } : c;
+      });
+    return [...pending, ...indexerComments];
+  }, [indexerComments, optimisticComments, optimisticPointDeltas, threadFilter]);
+
+  useEffect(() => {
+    if (!threadLoaded || threadFilter !== "all" || !onTotalCountChangeRef.current) return;
+    const total = comments.reduce((sum, c) => sum + 1 + countCommentTree(c), 0);
+    onTotalCountChangeRef.current(total);
+  }, [comments, threadLoaded, threadFilter]);
+
+  const toggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
+
+  const indexerCommentsRef = useRef<LegacyComment[]>([]);
+  indexerCommentsRef.current = indexerComments;
 
   const adjustCommentPoints = useCallback((commentId: string, delta: number) => {
-    setComments((prev) =>
-      prev.map((c) =>
-        c._id === commentId ? { ...c, points: c.points + delta } : c,
-      ),
-    );
+    if (indexerCommentsRef.current.some((c) => c._id === commentId)) {
+      setIndexerComments((prev) =>
+        prev.map((c) => (c._id === commentId ? { ...c, points: c.points + delta } : c)),
+      );
+    } else {
+      setOptimisticPointDeltas((cur) => ({
+        ...cur,
+        [commentId]: (cur[commentId] ?? 0) + delta,
+      }));
+    }
   }, []);
 
   const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustCommentPoints });
@@ -171,6 +214,16 @@ const SelectedItemComments: React.FC<{
     },
     [activeItemBounty, setActiveItemBounty],
   );
+
+  const handleResetCustomIndexer = useCallback(() => {
+    try {
+      saveCustomIndexerOrigin(null);
+    } catch {
+      /* ignore storage errors */
+    }
+    setReadMeta(null);
+    setLocalRefresh((n) => n + 1);
+  }, []);
 
   const threadBounty =
     activeItemBounty && (!routeItemId || activeItemBounty.itemId === routeItemId)
@@ -197,167 +250,95 @@ const SelectedItemComments: React.FC<{
         pathPrefix={resolvedPathPrefix}
         itemId={routeItemId}
       />
+      {readMeta?.readError ? (
+        <div
+          role="status"
+          style={{
+            fontSize: "11px",
+            color: "#6b4400",
+            backgroundColor: "#fffbeb",
+            border: "1px solid #f5d08a",
+            borderRadius: "4px",
+            padding: "5px 9px",
+            marginBottom: "8px",
+            marginLeft: "4px",
+            maxWidth: "740px",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            flexWrap: "wrap",
+            fontFamily: "Verdana, Geneva, sans-serif",
+          }}
+        >
+          <span>⚠ {readMeta.readError}</span>
+          {readMeta.customIndexerOrigin ? (
+            <button
+              type="button"
+              onClick={handleResetCustomIndexer}
+              style={{
+                fontSize: "10px",
+                padding: "1px 6px",
+                backgroundColor: "#ffffff",
+                border: "1px solid #d97706",
+                borderRadius: "3px",
+                color: "#92400e",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Reset Indexer
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setLocalRefresh((n) => n + 1)}
+              style={{
+                fontSize: "10px",
+                padding: "1px 6px",
+                backgroundColor: "#ffffff",
+                border: "1px solid #d97706",
+                borderRadius: "3px",
+                color: "#92400e",
+                cursor: "pointer",
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : null}
       <ForceIncludeWatchdogBar
         pathPrefix={resolvedPathPrefix}
         itemId={routeItemId}
-        loadedComments={comments}
+        loadedComments={indexerComments}
         threadLoaded={threadLoaded}
         filterIsAll={threadFilter === "all"}
         onIngested={() => setLocalRefresh((n) => n + 1)}
       />
       {pageComments.map((comment) => {
         if (!comment) return null;
-        const prefix = pathPrefixForCategoryKey(comment.category);
         const isUpvoted = !comment.isLegacy && upvotedSubmissionIds.has(comment._id);
         const isCollapsed = collapsedIds.has(comment._id);
         const hiddenCount = 1 + countCommentTree(comment);
         const resolvedItemId = String(routeItemId || comment.item || "");
-        const isWinner =
-          Boolean(threadBounty?.bountyAwardedTx) &&
-          threadBounty?.bountyWinnerCommentId === comment._id;
 
         return (
           <div key={comment._id} style={{ marginBottom: "14px" }}>
             <div className="default">
               <div style={{ marginTop: "2px", marginBottom: isCollapsed ? "2px" : "-10px" }}>
-                <span className="comhead">
-                  {!isCollapsed && !comment.isLegacy ? (
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        marginRight: "4px",
-                        marginLeft: "4px",
-                      }}
-                    >
-                      <img
-                        style={{
-                          cursor: "pointer",
-                          marginRight: "8px",
-                          visibility: isUpvoted ? "hidden" : "visible",
-                        }}
-                        id={comment._id}
-                        onClick={() =>
-                          void handleVoteComment(comment._id, true, comment.isLegacy, comment.cid)
-                        }
-                        src="/tpp.png"
-                        height="18"
-                        width="18"
-                        loading="lazy"
-                        decoding="async"
-                        alt="Upvote"
-                        className="cnCommentUpVote"
-                      />
-                    </span>
-                  ) : null}
-                  {comment.author ? (
-                    <Link
-                      id={`${comment._id}*`}
-                      className="cnUser"
-                      style={{ cursor: "pointer" }}
-                      to={`/user/${encodeURIComponent(String(comment.author))}`}
-                      onClick={() => {
-                        localStorage.setItem("SelectedUser", String(comment.author));
-                      }}
-                    >
-                      {comment.author}
-                    </Link>
-                  ) : (
-                    <span className="cnUser">anon</span>
-                  )}
-                  <Og69Badge verified={comment.og69Verified} />
-                  <StreakBadge days={comment.streakDays} />
-                  <CommenterEmojiBadges badges={comment.authorBadges} username={comment.author} />{" "}
-                  <span
-                    className="age"
-                    title={comment.createdAt}
-                    style={{ pointerEvents: "none", cursor: "default" }}
-                  >
-                    | {timeSince(comment.createdAt)}
-                  </span>{" "}
-                  <span style={{ pointerEvents: "none", cursor: "default" }}>
-                    | {comment.points} points
-                  </span>{" "}
-                  <button
-                    type="button"
-                    onClick={() => toggleCollapse(comment._id)}
-                    aria-label={isCollapsed ? "Expand comment thread" : "Collapse comment thread"}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#828282",
-                      cursor: "pointer",
-                      fontSize: "10px",
-                      padding: "0 3px",
-                      fontFamily: "inherit",
-                    }}
-                  >
-                    {isCollapsed ? `[+${hiddenCount} more]` : "[-]"}
-                  </button>{" "}
-                  {!isCollapsed ? (
-                    <>
-                      {!comment.isLegacy ? (
-                        <>
-                          <CommentTrustBadge
-                            commitmentStatus={comment.commitmentStatus}
-                            verifiedOnChain={comment.verifiedOnChain}
-                            humanityTier={comment.humanityTier}
-                            onChainBatchId={comment.onChainBatchId}
-                            commitTxSignature={comment.commitTxSignature}
-                            arweaveTxId={comment.arweaveTxId}
-                            arweaveUrl={comment.arweaveUrl}
-                            source={comment.source}
-                            forceIncludeTxSig={comment.forceIncludeTxSig}
-                            contentAddressed={comment.contentAddressed}
-                            localVerification={comment.localVerification}
-                            authorWallet={comment.authorWallet}
-                            commentId={comment._id}
-                            authorReputation={comment.authorReputation}
-                            categoryTag={comment.categoryTag}
-                            hasActiveStake={comment.hasActiveStake}
-                            commentKind={comment.commentKind}
-                          />{" "}
-                          <HumanityVerifiedBadge verified={comment.humanityVerified} />{" "}
-                        </>
-                      ) : null}
-                      <CommentTipButton commentId={comment._id} authorLabel={comment.author ?? ""} />{" "}
-                      {isWinner && threadBounty?.bountyAwardedTx ? (
-                        <WinningAnswerBadge
-                          amount={threadBounty.bountyAmount}
-                          mint={threadBounty.bountyMint}
-                          txSignature={threadBounty.bountyAwardedTx}
-                        />
-                      ) : canAwardBounty && threadBounty ? (
-                        <AwardBountyButton
-                          bounty={threadBounty}
-                          commentId={comment._id}
-                          recipientUsername={comment.author}
-                          onAwarded={handleBountyAwarded}
-                        />
-                      ) : null}
-                      {!comment.isLegacy ? (
-                        <a
-                          style={{
-                            visibility: isUpvoted ? "visible" : "hidden",
-                            pointerEvents: isUpvoted ? "auto" : "none",
-                            cursor: "pointer",
-                          }}
-                          id={`${comment._id}$`}
-                          className="cnCommentDownVote"
-                          onClick={() =>
-                            void handleVoteComment(
-                              comment._id,
-                              false,
-                              comment.isLegacy,
-                              comment.cid,
-                            )
-                          }
-                        >
-                          | unvote
-                        </a>
-                      ) : null}
-                    </>
-                  ) : null}
-                </span>
+                <CommentHeader
+                  comment={comment}
+                  isUpvoted={isUpvoted}
+                  onVote={handleVoteComment}
+                  voteClassVariant="comment"
+                  isCollapsed={isCollapsed}
+                  hiddenCount={hiddenCount}
+                  onToggleCollapse={toggleCollapse}
+                  showTipButton
+                  bounty={threadBounty}
+                  canAwardBounty={canAwardBounty}
+                  onBountyAwarded={handleBountyAwarded}
+                />
               </div>
               {!isCollapsed ? (
                 <>
@@ -371,7 +352,7 @@ const SelectedItemComments: React.FC<{
                         <u>
                           <a
                             className="reply"
-                            href={`${prefix}/comments/selected/${encodeURIComponent(comment._id)}`}
+                            href={`${resolvedPathPrefix}/comments/selected/${encodeURIComponent(comment._id)}`}
                             id={`${comment._id}&`}
                             rel="nofollow"
                             style={{ cursor: "pointer" }}
@@ -388,9 +369,9 @@ const SelectedItemComments: React.FC<{
                         <InlineReplyBox
                           parentId={comment.isLegacy ? null : comment._id}
                           parentAuthor={comment.author}
-                          parentAuthorWallet={comment.authorWallet}
+                          parentAuthorWallet={comment.authorOwnerWallet || comment.authorWallet}
                           itemId={resolvedItemId}
-                          pathPrefix={prefix}
+                          pathPrefix={resolvedPathPrefix}
                           onCancel={() => setReplyingToId(null)}
                           onSuccess={() => {
                             setReplyingToId(null);
@@ -408,7 +389,7 @@ const SelectedItemComments: React.FC<{
                 <RenderReplies
                   replies={comment.replies}
                   replyNodes={comment.replyNodes}
-                  pathPrefix={prefix}
+                  pathPrefix={resolvedPathPrefix}
                   itemId={resolvedItemId}
                   bounty={threadBounty}
                   onReplyPosted={() => setLocalRefresh((n) => n + 1)}
