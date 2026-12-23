@@ -44,6 +44,25 @@
   "overrides": {
     "anymatch": {
       "picomatch": "^2.3.2"
+    },
+    "es-toolkit": "^1.53.1",
+    "jayson": {
+      "ws": "^7.5.14"
+    },
+    "@walletconnect/jsonrpc-ws-connection": {
+      "ws": "^7.5.14"
+    },
+    "viem": {
+      "ws": "^8.23.0"
+    },
+    "isows": {
+      "ws": "^8.23.0"
+    },
+    "@solana/rpc-subscriptions-channel-websocket": {
+      "ws": "^8.23.0"
+    },
+    "rpc-websockets": {
+      "ws": "^8.23.0"
     }
   }
 }
