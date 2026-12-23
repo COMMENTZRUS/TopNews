@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import {
+  ComputeBudgetProgram,
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  TransactionInstruction,
+} from "@solana/web3.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   TOPNEWS_APP_ID,
@@ -28,6 +36,16 @@ import {
   loadCustomIndexerOrigin,
   saveCustomIndexerOrigin,
 } from "../constants";
+import {
+  CANONICAL_COMMENT_PROTOCOL_PROGRAM_ID,
+  deriveCanonicalProfilePdas,
+  verifyPreparedProfileTransaction,
+} from "../profile";
+import {
+  SPL_MEMO_V2_PROGRAM_ID,
+  buildClientForceIncludeTransaction,
+  validateForceIncludeTransaction,
+} from "../../../components/commentProtocol/ForceIncludeWatchdogBar";
 
 async function createMockDelegatedSession(ownerId = "did:privy:test-user-1") {
   clearWebDelegatedSession();
@@ -392,10 +410,29 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         "https://auth.privy.io",
         "https://*.privy.io",
         "https://*.rpc.privy.systems",
+        "wss://*.rpc.privy.systems",
+        "https://api.web3modal.org",
+        "https://fonts.reown.com",
+        "https://keys.coinbase.com",
+        "https://rpc.wallet.coinbase.com",
+        "https://cca-lite.coinbase.com",
+        "https://www.walletlink.org",
+        "wss://www.walletlink.org",
+        "https://secure-mobile.walletconnect.com",
+        "https://secure-mobile.walletconnect.org",
         "https://challenges.cloudflare.com",
+        "https://js.hcaptcha.com",
+        "https://*.hcaptcha.com",
         "https://js.stripe.com",
         "https://www.clarity.ms",
         "https://www.googletagmanager.com",
+        "https://analytics.google.com",
+        "https://*.quiknode.pro",
+        "wss://*.quiknode.pro",
+        "wss://*.helius-rpc.com",
+        "http://localhost:*",
+        "http://127.0.0.1:*",
+        "child-src https://auth.privy.io https://verify.walletconnect.com https://verify.walletconnect.org",
         "https://fairtradedata.org",
         "https://arweave.net",
         "https://upload.ardrive.io",
@@ -408,6 +445,30 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       ]) {
         expect(csp).toContain(requiredToken);
       }
+
+      // M13: /assets/(.*) immutable Cache-Control rule must appear AFTER the generic static extension rule
+      const headerRules = vercelConfig.headers ?? [];
+      const genericStaticIdx = headerRules.findIndex((h) =>
+        h.source.includes("(png|jpg|jpeg|webp|svg|gif|ico|css|woff2)"),
+      );
+      const assetsImmutableIdx = headerRules.findIndex((h) => h.source === "/assets/(.*)");
+      expect(genericStaticIdx).toBeGreaterThanOrEqual(0);
+      expect(assetsImmutableIdx).toBeGreaterThan(genericStaticIdx);
+      expect(
+        headerRules[assetsImmutableIdx].headers.some(
+          (h) => h.key === "Cache-Control" && h.value.includes("immutable"),
+        ),
+      ).toBe(true);
+
+      // M12: /api/og-item must explicitly override global SPA CSP and set Vary: User-Agent
+      const globalRuleIdx = headerRules.findIndex((h) => h.source === "/(.*)");
+      const ogItemIdx = headerRules.findIndex((h) => h.source === "/api/og-item");
+      expect(ogItemIdx).toBeGreaterThan(globalRuleIdx);
+      const ogItemHeaders = headerRules[ogItemIdx].headers;
+      expect(
+        ogItemHeaders.find((h) => h.key === "Content-Security-Policy")?.value,
+      ).toBe("default-src 'none'; frame-ancestors 'none'");
+      expect(ogItemHeaders.find((h) => h.key === "Vary")?.value).toBe("User-Agent");
 
       // Preserve toptop.network and www.toptop.network 301 permanent redirects
       const redirectHosts = (vercelConfig.redirects ?? [])
@@ -446,6 +507,295 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
             r.destination === "https://www.commentprotocol.com/api/wallets/:path*",
         ),
       ).toBe(true);
+    });
+  });
+
+  describe("index.html FTDP zero-PII autoCapture privacy configuration", () => {
+    it("disables form and cookie capture while preserving anonymous telemetry", () => {
+      const indexHtml = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+      const autoCaptureMatch = indexHtml.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
+      expect(autoCaptureMatch).not.toBeNull();
+      const block = autoCaptureMatch![1];
+      expect(block).toMatch(/pageViews\s*:\s*true/);
+      expect(block).toMatch(/clicks\s*:\s*true/);
+      expect(block).toMatch(/scrollDepth\s*:\s*true/);
+      expect(block).toMatch(/forms\s*:\s*false/);
+      expect(block).toMatch(/cookies\s*:\s*false/);
+    });
+  });
+
+  describe("On-chain profile TX strict program allowlist (C2)", () => {
+    const dummyBlockhash = "11111111111111111111111111111111";
+    const programId = new PublicKey(CANONICAL_COMMENT_PROTOCOL_PROGRAM_ID);
+
+    it("accepts valid allowlisted Comment Protocol profile TXs with bounded ComputeBudget", () => {
+      const wallet = Keypair.generate().publicKey;
+      const [canonicalPda] = deriveCanonicalProfilePdas(wallet, programId);
+
+      const tx = new Transaction({ feePayer: wallet, recentBlockhash: dummyBlockhash });
+      tx.add(
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }),
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }),
+        new TransactionInstruction({
+          programId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: true },
+            { pubkey: canonicalPda, isSigner: false, isWritable: true },
+          ],
+          data: Buffer.from([1, 2, 3, 4]),
+        }),
+      );
+
+      expect(() =>
+        verifyPreparedProfileTransaction(tx, wallet.toBase58(), canonicalPda),
+      ).not.toThrow();
+    });
+
+    it("rejects arbitrary non-allowlisted programs (Stake / custom drainer) even when expectedProfilePda is passed", () => {
+      const wallet = Keypair.generate().publicKey;
+      const [canonicalPda] = deriveCanonicalProfilePdas(wallet, programId);
+
+      const stakeProgramId = new PublicKey("Stake11111111111111111111111111111111111111");
+      const stakeTx = new Transaction({ feePayer: wallet, recentBlockhash: dummyBlockhash });
+      stakeTx.add(
+        new TransactionInstruction({
+          programId: stakeProgramId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: true },
+            { pubkey: canonicalPda, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from([0]),
+        }),
+      );
+      expect(() =>
+        verifyPreparedProfileTransaction(stakeTx, wallet.toBase58(), canonicalPda),
+      ).toThrow(/Disallowed program/i);
+
+      const drainerProgramId = Keypair.generate().publicKey;
+      const drainerTx = new Transaction({ feePayer: wallet, recentBlockhash: dummyBlockhash });
+      drainerTx.add(
+        new TransactionInstruction({
+          programId: drainerProgramId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: true },
+            { pubkey: canonicalPda, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from([9, 9, 9]),
+        }),
+      );
+      expect(() =>
+        verifyPreparedProfileTransaction(drainerTx, wallet.toBase58(), canonicalPda),
+      ).toThrow(/Disallowed program/i);
+    });
+
+    it("rejects mismatched feePayer, non-canonical PDA, or invalid programId override", () => {
+      const wallet = Keypair.generate().publicKey;
+      const otherWallet = Keypair.generate().publicKey;
+      const [canonicalPda] = deriveCanonicalProfilePdas(wallet, programId);
+      const [wrongPda] = deriveCanonicalProfilePdas(otherWallet, programId);
+
+      const validIx = new TransactionInstruction({
+        programId,
+        keys: [
+          { pubkey: wallet, isSigner: true, isWritable: true },
+          { pubkey: canonicalPda, isSigner: false, isWritable: true },
+        ],
+        data: Buffer.from([1]),
+      });
+
+      const wrongFeePayerTx = new Transaction({
+        feePayer: otherWallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(validIx);
+      expect(() =>
+        verifyPreparedProfileTransaction(wrongFeePayerTx, wallet.toBase58(), canonicalPda),
+      ).toThrow(/fee payer/i);
+
+      const wrongPdaTx = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(validIx);
+      expect(() =>
+        verifyPreparedProfileTransaction(wrongPdaTx, wallet.toBase58(), wrongPda),
+      ).toThrow(/PDA/i);
+
+      expect(() =>
+        verifyPreparedProfileTransaction(wrongPdaTx, wallet.toBase58(), canonicalPda, {
+          programId: "not-a-valid-program-id",
+        }),
+      ).toThrow(/Invalid Comment Protocol program ID/i);
+    });
+  });
+
+  describe("Force-Include Solana TX validation (C1)", () => {
+    const dummyBlockhash = "11111111111111111111111111111111";
+    const memoProgramId = new PublicKey(SPL_MEMO_V2_PROGRAM_ID);
+
+    it("accepts valid client-built and bounded ComputeBudget + SPL Memo v2 TXs", () => {
+      const wallet = Keypair.generate().publicKey;
+      const inbox = Keypair.generate().publicKey;
+      const memoText = JSON.stringify({ v: 1, c: "hello force-include" });
+
+      const clientTx = buildClientForceIncludeTransaction({
+        feePayer: wallet.toBase58(),
+        memoText,
+        inboxAddress: inbox.toBase58(),
+        recentBlockhash: dummyBlockhash,
+      });
+      expect(() =>
+        validateForceIncludeTransaction(clientTx, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).not.toThrow();
+
+      // Also verify round-trip after wire deserialization (where feePayer becomes writable)
+      const roundTripped = Transaction.from(
+        clientTx.serialize({ requireAllSignatures: false, verifySignatures: false }),
+      );
+      expect(() =>
+        validateForceIncludeTransaction(roundTripped, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).not.toThrow();
+
+      const withComputeBudget = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }),
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 500_000 }),
+        new TransactionInstruction({
+          programId: memoProgramId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: false },
+            { pubkey: inbox, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from(memoText, "utf8"),
+        }),
+      );
+      expect(() =>
+        validateForceIncludeTransaction(withComputeBudget, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).not.toThrow();
+    });
+
+    it("rejects SOL transfer / drainer instructions, tampered memo, writable non-feePayer, and uncapped priority fees", () => {
+      const wallet = Keypair.generate().publicKey;
+      const inbox = Keypair.generate().publicKey;
+      const attacker = Keypair.generate().publicKey;
+      const memoText = "cp:v1:signed-comment-payload";
+
+      const validMemoIx = new TransactionInstruction({
+        programId: memoProgramId,
+        keys: [
+          { pubkey: wallet, isSigner: true, isWritable: false },
+          { pubkey: inbox, isSigner: false, isWritable: false },
+        ],
+        data: Buffer.from(memoText, "utf8"),
+      });
+
+      // Smuggled SOL transfer alongside valid memo
+      const solDrainTx = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(
+        SystemProgram.transfer({
+          fromPubkey: wallet,
+          toPubkey: attacker,
+          lamports: 1_000_000_000,
+        }),
+        validMemoIx,
+      );
+      expect(() =>
+        validateForceIncludeTransaction(solDrainTx, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).toThrow(/Disallowed program/i);
+
+      // Tampered memo bytes
+      const tamperedMemoTx = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(
+        new TransactionInstruction({
+          programId: memoProgramId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: false },
+            { pubkey: inbox, isSigner: false, isWritable: false },
+          ],
+          data: Buffer.from("tampered-memo", "utf8"),
+        }),
+      );
+      expect(() =>
+        validateForceIncludeTransaction(tamperedMemoTx, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).toThrow(/does not match/i);
+
+      // Writable non-feePayer account
+      const writableInboxTx = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(
+        new TransactionInstruction({
+          programId: memoProgramId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: false },
+            { pubkey: inbox, isSigner: false, isWritable: true },
+          ],
+          data: Buffer.from(memoText, "utf8"),
+        }),
+      );
+      expect(() =>
+        validateForceIncludeTransaction(writableInboxTx, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).toThrow(/Writable non-feePayer/i);
+
+      // Excessive ComputeBudget priority fee
+      const highFeeTx = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 10_000_000 }),
+        validMemoIx,
+      );
+      expect(() =>
+        validateForceIncludeTransaction(highFeeTx, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).toThrow(/Priority fee rate exceeds/i);
+
+      // Excessive ComputeBudget CU limit (> 400_000)
+      const highCuTx = new Transaction({
+        feePayer: wallet,
+        recentBlockhash: dummyBlockhash,
+      }).add(
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 500_000 }),
+        validMemoIx,
+      );
+      expect(() =>
+        validateForceIncludeTransaction(highCuTx, {
+          expectedFeePayer: wallet.toBase58(),
+          expectedMemoText: memoText,
+          expectedInboxAddress: inbox.toBase58(),
+        }),
+      ).toThrow(/Compute unit limit exceeds/i);
     });
   });
 });

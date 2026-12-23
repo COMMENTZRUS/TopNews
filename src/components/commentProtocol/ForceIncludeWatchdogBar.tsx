@@ -1,11 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Connection, Transaction } from "@solana/web3.js";
 import {
+  Connection,
+  PublicKey,
+  Transaction,
+  TransactionInstruction,
+} from "@solana/web3.js";
+import {
+  DEFAULT_WATCHDOG_GRACE_MS,
   base64ToBytes,
+  buildSafeSolscanTxUrl,
   computeTargetHashAsync,
   detectMissingWatchdogPosts,
+  isValidSolanaTxSig,
+  itemThreadTargetUrl as sdkItemThreadTargetUrl,
   loadWatchdogPosts,
-  normalizeUrlTarget,
   removeWatchdogPost,
   type WatchdogPostRecord,
 } from "@commentzrus/protocol-sdk/browser";
@@ -17,6 +25,7 @@ import {
 } from "../../lib/commentProtocol/adapter";
 import {
   itemThreadTargetUrl,
+  type ForceIncludeIngestResponse,
   type ForceIncludePrepareResponse,
 } from "../../lib/commentProtocol/constants";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
@@ -28,6 +37,229 @@ import {
   getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
 import { selectSolanaWallet } from "../../lib/usdcTransfers";
+
+export const SPL_MEMO_V2_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+export const FORCE_INCLUDE_COMPUTE_BUDGET_PROGRAM_ID =
+  "ComputeBudget111111111111111111111111111111";
+export const MAX_FORCE_INCLUDE_COMPUTE_BUDGET_IX = 2;
+export const MAX_FORCE_INCLUDE_CU_LIMIT = 400_000;
+export const MAX_FORCE_INCLUDE_CU_PRICE_MICROLAMPORTS = 5_000_000n;
+const WATCHDOG_GRACE_MS = DEFAULT_WATCHDOG_GRACE_MS;
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
+function readU32LE(buf: Uint8Array, offset: number): number {
+  if (buf.length < offset + 4) {
+    throw new Error("Truncated ComputeBudget instruction data");
+  }
+  return (
+    (buf[offset] |
+      (buf[offset + 1] << 8) |
+      (buf[offset + 2] << 16) |
+      (buf[offset + 3] << 24)) >>>
+    0
+  );
+}
+
+function readU64LE(buf: Uint8Array, offset: number): bigint {
+  if (buf.length < offset + 8) {
+    throw new Error("Truncated ComputeBudget instruction data");
+  }
+  let val = 0n;
+  for (let i = 7; i >= 0; i--) {
+    val = (val << 8n) | BigInt(buf[offset + i]);
+  }
+  return val;
+}
+
+function parseCanonicalPublicKey(raw: string, label: string): PublicKey {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) {
+    throw new Error(`Missing ${label} public key`);
+  }
+  let pk: PublicKey;
+  try {
+    pk = new PublicKey(trimmed);
+  } catch {
+    throw new Error(`Invalid ${label} public key`);
+  }
+  if (pk.toBase58() !== trimmed) {
+    throw new Error(`Non-canonical ${label} public key encoding`);
+  }
+  return pk;
+}
+
+/**
+ * Strictly validates a Solana Force-Include transaction before wallet signing:
+ * - feePayer must equal the connected signer PublicKey
+ * - Allowlists ONLY SPL Memo v2 and bounded ComputeBudget (opcodes 2/3, capped limits, max 2)
+ * - Requires exactly 1 SPL Memo v2 instruction whose UTF-8 payload matches expectedMemoText
+ * - Forbids writable non-feePayer accounts, extra signer accounts beyond feePayer, and unexpected accounts
+ */
+export function validateForceIncludeTransaction(
+  tx: Transaction,
+  opts: {
+    expectedFeePayer: string;
+    expectedMemoText: string;
+    expectedInboxAddress?: string | null;
+  },
+): void {
+  const feePayerPk = parseCanonicalPublicKey(opts.expectedFeePayer, "fee payer");
+  if (!opts.expectedMemoText || typeof opts.expectedMemoText !== "string") {
+    throw new Error("Force-include memo payload is empty");
+  }
+  const inboxPk =
+    opts.expectedInboxAddress && opts.expectedInboxAddress.trim()
+      ? parseCanonicalPublicKey(opts.expectedInboxAddress, "inbox")
+      : null;
+
+  if (!tx.feePayer || !tx.feePayer.equals(feePayerPk)) {
+    throw new Error("Force-include transaction fee payer does not match connected wallet");
+  }
+
+  if (
+    !tx.instructions ||
+    tx.instructions.length === 0 ||
+    tx.instructions.length > MAX_FORCE_INCLUDE_COMPUTE_BUDGET_IX + 1
+  ) {
+    throw new Error("Unexpected instruction count in force-include transaction");
+  }
+
+  let computeBudgetCount = 0;
+  let seenCuLimit = false;
+  let seenCuPrice = false;
+  let memoCount = 0;
+
+  for (const ix of tx.instructions) {
+    const pid = ix.programId.toBase58();
+    if (pid === FORCE_INCLUDE_COMPUTE_BUDGET_PROGRAM_ID) {
+      computeBudgetCount += 1;
+      if (computeBudgetCount > MAX_FORCE_INCLUDE_COMPUTE_BUDGET_IX) {
+        throw new Error("Too many ComputeBudget instructions in force-include transaction");
+      }
+      if (ix.keys && ix.keys.length > 0) {
+        throw new Error("ComputeBudget instruction must not reference accounts");
+      }
+      if (!ix.data || ix.data.length === 0) {
+        throw new Error("Empty ComputeBudget instruction in force-include transaction");
+      }
+      const opcode = ix.data[0];
+      if (opcode === 2) {
+        if (seenCuLimit) {
+          throw new Error("Duplicate SetComputeUnitLimit instruction in force-include transaction");
+        }
+        if (ix.data.length !== 5) {
+          throw new Error("Invalid SetComputeUnitLimit instruction in force-include transaction");
+        }
+        const units = readU32LE(ix.data, 1);
+        if (units === 0 || units > MAX_FORCE_INCLUDE_CU_LIMIT) {
+          throw new Error("Compute unit limit exceeds force-include safety cap");
+        }
+        seenCuLimit = true;
+      } else if (opcode === 3) {
+        if (seenCuPrice) {
+          throw new Error("Duplicate SetComputeUnitPrice instruction in force-include transaction");
+        }
+        if (ix.data.length !== 9) {
+          throw new Error("Invalid SetComputeUnitPrice instruction in force-include transaction");
+        }
+        const microLamports = readU64LE(ix.data, 1);
+        if (microLamports > MAX_FORCE_INCLUDE_CU_PRICE_MICROLAMPORTS) {
+          throw new Error("Priority fee rate exceeds force-include safety cap");
+        }
+        seenCuPrice = true;
+      } else {
+        throw new Error(`Disallowed ComputeBudget instruction opcode: ${opcode}`);
+      }
+      continue;
+    }
+
+    if (pid === SPL_MEMO_V2_PROGRAM_ID) {
+      memoCount += 1;
+      if (memoCount > 1) {
+        throw new Error("Force-include transaction must contain exactly one SPL Memo v2 instruction");
+      }
+      let decodedMemo: string;
+      try {
+        decodedMemo = utf8Decoder.decode(ix.data);
+      } catch {
+        throw new Error("SPL Memo v2 instruction payload is not valid UTF-8");
+      }
+      if (decodedMemo !== opts.expectedMemoText) {
+        throw new Error("SPL Memo v2 instruction payload does not match prepared memo text");
+      }
+      for (const key of ix.keys) {
+        const isFeePayer = key.pubkey.equals(feePayerPk);
+        const isInbox = inboxPk ? key.pubkey.equals(inboxPk) : false;
+        if (!isFeePayer && !isInbox) {
+          throw new Error("Unexpected account in SPL Memo v2 instruction");
+        }
+        if (key.isSigner && !isFeePayer) {
+          throw new Error("Unexpected extra signer account in SPL Memo v2 instruction");
+        }
+        if (key.isWritable && !isFeePayer) {
+          throw new Error("Writable non-feePayer account is not permitted in SPL Memo v2 instruction");
+        }
+      }
+      continue;
+    }
+
+    throw new Error(`Disallowed program in force-include transaction: ${pid}`);
+  }
+
+  if (memoCount !== 1) {
+    throw new Error("Force-include transaction must contain exactly one SPL Memo v2 instruction");
+  }
+}
+
+export function buildClientForceIncludeTransaction(opts: {
+  feePayer: string;
+  memoText: string;
+  inboxAddress?: string | null;
+  recentBlockhash: string;
+}): Transaction {
+  const feePayerPk = parseCanonicalPublicKey(opts.feePayer, "fee payer");
+  const inboxPk =
+    opts.inboxAddress && opts.inboxAddress.trim()
+      ? parseCanonicalPublicKey(opts.inboxAddress, "inbox")
+      : null;
+
+  const keys = [{ pubkey: feePayerPk, isSigner: true, isWritable: false }];
+  if (inboxPk && !inboxPk.equals(feePayerPk)) {
+    keys.push({ pubkey: inboxPk, isSigner: false, isWritable: false });
+  }
+
+  const tx = new Transaction({
+    feePayer: feePayerPk,
+    recentBlockhash: opts.recentBlockhash,
+  });
+  tx.add(
+    new TransactionInstruction({
+      programId: new PublicKey(SPL_MEMO_V2_PROGRAM_ID),
+      keys,
+      data: Buffer.from(utf8Encoder.encode(opts.memoText)),
+    }),
+  );
+
+  validateForceIncludeTransaction(tx, {
+    expectedFeePayer: opts.feePayer,
+    expectedMemoText: opts.memoText,
+    expectedInboxAddress: opts.inboxAddress,
+  });
+  return tx;
+}
+
+function ingestVerifiedRecord(
+  res: ForceIncludeIngestResponse,
+  recordId: string,
+): boolean {
+  if (typeof res.commentId === "string" && res.commentId === recordId) return true;
+  if (typeof res.id === "string" && res.id === recordId) return true;
+  if (Array.isArray(res.commentIds) && res.commentIds.includes(recordId)) return true;
+  if (Array.isArray(res.ingestedIds) && res.ingestedIds.includes(recordId)) return true;
+  return false;
+}
 
 type Props = {
   pathPrefix: string;
@@ -61,17 +293,31 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
 
   const [targetHashes, setTargetHashes] = useState<string[]>([]);
   const [watchdogPosts, setWatchdogPosts] = useState<WatchdogPostRecord[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [working, setWorking] = useState(false);
   const [prepared, setPrepared] = useState<ForceIncludePrepareResponse | null>(null);
   const [manualTxSig, setManualTxSig] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ingestedTxSig, setIngestedTxSig] = useState<string | null>(null);
+  const [copiedMemo, setCopiedMemo] = useState(false);
+
+  useEffect(() => {
+    setPrepared(null);
+    setManualTxSig("");
+    setStatusMsg(null);
+    setErrorMsg(null);
+    setIngestedTxSig(null);
+    setCopiedMemo(false);
+  }, [pathPrefix, itemId]);
 
   useEffect(() => {
     let cancelled = false;
     void loadWatchdogPosts().then((posts) => {
-      if (!cancelled) setWatchdogPosts(posts);
+      if (!cancelled) {
+        setWatchdogPosts(posts);
+        setNowMs(Date.now());
+      }
     });
     return () => {
       cancelled = true;
@@ -89,8 +335,8 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       const primaryHash = await computeTargetHashAsync(target.type, target.id);
       const hashes = [primaryHash];
       if (target.id.includes("://topnews.network")) {
-        const legacyUrl = normalizeUrlTarget(`https://toptop.network${pathPrefix}/item/${itemId}`);
-        const legacyHash = await computeTargetHashAsync("url", legacyUrl);
+        const legacyTarget = sdkItemThreadTargetUrl("https://toptop.network", pathPrefix, itemId);
+        const legacyHash = await computeTargetHashAsync(legacyTarget.type, legacyTarget.id);
         hashes.push(legacyHash);
       }
       if (!cancelled) setTargetHashes(hashes);
@@ -100,24 +346,65 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
     };
   }, [pathPrefix, itemId]);
 
-  const missingPosts = useMemo(() => {
-    if (!threadLoaded || !filterIsAll || targetHashes.length === 0 || watchdogPosts.length === 0) {
+  const loadedIds = useMemo(() => collectCommentIds(loadedComments), [loadedComments]);
+
+  const threadWatchdogPosts = useMemo(() => {
+    if (targetHashes.length === 0 || watchdogPosts.length === 0) {
       return [];
     }
     const targetSet = new Set(targetHashes);
-    const loadedIds = collectCommentIds(loadedComments);
-    return detectMissingWatchdogPosts(
-      watchdogPosts.filter((rec) => targetSet.has(rec.targetHash)),
-      loadedIds,
-      { gracePeriodMs: 0 },
-    );
-  }, [threadLoaded, filterIsAll, targetHashes, watchdogPosts, loadedComments]);
+    return watchdogPosts.filter((rec) => targetSet.has(rec.targetHash));
+  }, [targetHashes, watchdogPosts]);
+
+  // Re-check automatically once any freshly posted comment exits the 10s grace window.
+  useEffect(() => {
+    if (!threadLoaded || !filterIsAll || threadWatchdogPosts.length === 0) return;
+    let earliestExpiry: number | null = null;
+    for (const rec of threadWatchdogPosts) {
+      if (loadedIds.has(rec.id)) continue;
+      const expiry = rec.postedAt + WATCHDOG_GRACE_MS;
+      if (expiry > nowMs && (earliestExpiry === null || expiry < earliestExpiry)) {
+        earliestExpiry = expiry;
+      }
+    }
+    if (earliestExpiry === null) return;
+    const delayMs = Math.max(50, earliestExpiry - Date.now() + 50);
+    const timer = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [threadLoaded, filterIsAll, threadWatchdogPosts, loadedIds, nowMs]);
+
+  const missingPosts = useMemo(() => {
+    if (!threadLoaded || !filterIsAll || threadWatchdogPosts.length === 0) {
+      return [];
+    }
+    return detectMissingWatchdogPosts(threadWatchdogPosts, loadedIds, {
+      gracePeriodMs: WATCHDOG_GRACE_MS,
+      nowMs,
+    });
+  }, [threadLoaded, filterIsAll, threadWatchdogPosts, loadedIds, nowMs]);
 
   if (missingPosts.length === 0 && !ingestedTxSig) {
     return null;
   }
 
   const activeRecord = missingPosts[0] ?? null;
+  const safeSolscanUrl = buildSafeSolscanTxUrl(ingestedTxSig);
+
+  const handleCopyMemo = async (memoText: string) => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(memoText);
+        setCopiedMemo(true);
+        window.setTimeout(() => setCopiedMemo(false), 1800);
+      }
+    } catch {
+      /* ignore clipboard permission errors */
+    }
+  };
 
   const handleForceInclude = async (record: WatchdogPostRecord) => {
     if (working) return;
@@ -132,7 +419,8 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       let feePayer: string | null =
         privyWallet?.address || privyWallet?.walletAddress || null;
       if (!feePayer && injected) {
-        feePayer = await connectInjectedSolanaProvider(injected.provider, true).catch(() => null);
+        setStatusMsg("Connect your Solana wallet to prepare 1-click broadcast...");
+        feePayer = await connectInjectedSolanaProvider(injected.provider, false).catch(() => null);
       }
 
       const prep = await prepareForceIncludeComment({
@@ -141,17 +429,36 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       });
       setPrepared(prep);
 
-      // Attempt direct 1-click broadcast if we have an unsigned tx and a Solana wallet signer.
-      if (prep.unsignedTxBase64 && (privySigner || injected)) {
+      // Attempt direct 1-click broadcast if we have a connected feePayer and Solana wallet signer.
+      if (feePayer && (privySigner || injected)) {
         try {
-          setStatusMsg("Sign the Solana Memo transaction in your wallet...");
-          const tx = Transaction.from(base64ToBytes(prep.unsignedTxBase64));
           const token = authenticated ? await getAccessToken().catch(() => null) : null;
           const connection = new Connection(
             getSolanaRpcEndpoint(),
             getSolanaConnectionConfig(token),
           );
 
+          let tx: Transaction;
+          if (prep.unsignedTxBase64) {
+            setStatusMsg("Validating Solana Memo transaction before signing...");
+            tx = Transaction.from(base64ToBytes(prep.unsignedTxBase64));
+            validateForceIncludeTransaction(tx, {
+              expectedFeePayer: feePayer,
+              expectedMemoText: prep.memoText,
+              expectedInboxAddress: prep.inboxAddress,
+            });
+          } else {
+            setStatusMsg("Building Solana Memo transaction locally...");
+            const { blockhash } = await connection.getLatestBlockhash("confirmed");
+            tx = buildClientForceIncludeTransaction({
+              feePayer,
+              memoText: prep.memoText,
+              inboxAddress: prep.inboxAddress,
+              recentBlockhash: blockhash,
+            });
+          }
+
+          setStatusMsg("Sign the Solana Memo transaction in your wallet...");
           let txSig = "";
           if (privySigner) {
             const signedTx = await privySigner(tx);
@@ -159,9 +466,6 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
               skipPreflight: false,
             });
           } else if (injected) {
-            if (!feePayer) {
-              await connectInjectedSolanaProvider(injected.provider, false);
-            }
             if (injected.provider.signAndSendTransaction) {
               const sent = await injected.provider.signAndSendTransaction(tx);
               txSig = typeof sent === "string" ? sent : sent.signature;
@@ -174,6 +478,9 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
           }
 
           if (txSig) {
+            if (!isValidSolanaTxSig(txSig)) {
+              throw new Error("Wallet returned an invalid Solana transaction signature");
+            }
             setStatusMsg("Confirming Solana L1 transaction...");
             await confirmSolanaSignatureHttp(connection, txSig, "confirmed");
             setStatusMsg("Ingesting force-included comment from Solana L1...");
@@ -181,6 +488,7 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
             const remaining = await removeWatchdogPost(record.id);
             setWatchdogPosts(remaining);
             setPrepared(null);
+            setManualTxSig("");
             setIngestedTxSig(txSig);
             setStatusMsg(null);
             onIngested();
@@ -212,12 +520,17 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
   const handleManualIngest = async () => {
     const sig = manualTxSig.trim();
     if (!sig || working) return;
+    if (!isValidSolanaTxSig(sig)) {
+      setErrorMsg("Please enter a valid Solana transaction signature.");
+      setStatusMsg(null);
+      return;
+    }
     setWorking(true);
     setErrorMsg(null);
     setStatusMsg("Verifying Solana L1 transaction and ingesting...");
     try {
-      await ingestForceIncludeTx(sig);
-      if (activeRecord) {
+      const ingestRes = await ingestForceIncludeTx(sig);
+      if (activeRecord && ingestVerifiedRecord(ingestRes, activeRecord.id)) {
         const remaining = await removeWatchdogPost(activeRecord.id);
         setWatchdogPosts(remaining);
       } else {
@@ -236,6 +549,16 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
     }
   };
 
+  const handleDismissActive = () => {
+    if (working || !activeRecord) return;
+    setPrepared(null);
+    setManualTxSig("");
+    setStatusMsg(null);
+    setErrorMsg(null);
+    setCopiedMemo(false);
+    void removeWatchdogPost(activeRecord.id).then(setWatchdogPosts);
+  };
+
   return (
     <div
       style={{
@@ -252,34 +575,48 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       }}
     >
       {ingestedTxSig ? (
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            flexWrap: "wrap",
+            marginBottom: activeRecord ? "6px" : 0,
+            paddingBottom: activeRecord ? "6px" : 0,
+            borderBottom: activeRecord ? "1px solid #f5d08a" : "none",
+          }}
+        >
           <span style={{ color: "#15803d", fontWeight: 600 }}>
             ✓ Force-included on Solana L1
           </span>
-          <a
-            href={`https://solscan.io/tx/${encodeURIComponent(ingestedTxSig)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: "#053eff", textDecoration: "underline" }}
-          >
-            View TX on Solscan ↗
-          </a>
+          {safeSolscanUrl ? (
+            <a
+              href={safeSolscanUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "#053eff", textDecoration: "underline" }}
+            >
+              View TX on Solscan ↗
+            </a>
+          ) : null}
           <button
             type="button"
+            disabled={working}
             onClick={() => setIngestedTxSig(null)}
             style={{
               background: "none",
               border: "none",
               color: "#828282",
               fontSize: "10px",
-              cursor: "pointer",
+              cursor: working ? "not-allowed" : "pointer",
               padding: 0,
             }}
           >
             dismiss
           </button>
         </div>
-      ) : activeRecord ? (
+      ) : null}
+      {activeRecord ? (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <span>
@@ -305,15 +642,15 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                void removeWatchdogPost(activeRecord.id).then(setWatchdogPosts);
-              }}
+              disabled={working}
+              onClick={handleDismissActive}
               style={{
                 background: "none",
                 border: "none",
                 color: "#828282",
                 fontSize: "10px",
-                cursor: "pointer",
+                cursor: working ? "not-allowed" : "pointer",
+                opacity: working ? 0.5 : 1,
                 padding: 0,
                 textDecoration: "underline",
               }}
@@ -338,9 +675,26 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
                 gap: "4px",
               }}
             >
-              <div style={{ fontSize: "10px", color: "#555" }}>
-                SPL Memo v2 ({prepared.memoBytes}B / 566B max) · Inbox:{" "}
-                <code>{prepared.inboxAddress}</code>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                <div style={{ fontSize: "10px", color: "#555" }}>
+                  SPL Memo v2 ({prepared.memoBytes}B / 566B max) · Inbox:{" "}
+                  <code>{prepared.inboxAddress}</code>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyMemo(prepared.memoText)}
+                  style={{
+                    fontSize: "10px",
+                    padding: "1px 6px",
+                    backgroundColor: "#ffffff",
+                    border: "1px solid #d1d5db",
+                    borderRadius: "3px",
+                    color: "#374151",
+                    cursor: "pointer",
+                  }}
+                >
+                  {copiedMemo ? "Copied ✓" : "Copy memo"}
+                </button>
               </div>
               <code
                 style={{
