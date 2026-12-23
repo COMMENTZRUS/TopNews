@@ -11,6 +11,7 @@ import {
   topNewsBoardTopicKey,
   type L1RawPoolsListResponse,
 } from "../lib/commentProtocol/l1Money";
+import { safeBigInt } from "../lib/pohClient";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 
 interface PoolRow {
@@ -83,20 +84,20 @@ export default function PrizePoolsPage() {
             ).map((inst) => {
               const l1 = l1ByKey.get(topNewsBoardTopicKey(inst.categoryKey));
               const leg = legacyByKey.get(inst.categoryKey.toLowerCase());
-              const l1Sol = BigInt(l1?.solanaBalanceMicroUsdc ?? "0");
-              const l1Eth = BigInt(l1?.ethBalanceMicroUsdc ?? "0");
-              const legSol = BigInt(leg?.solanaBalanceMicroUsdc ?? "0");
-              const legEth = BigInt(leg?.ethBalanceMicroUsdc ?? "0");
+              const l1Sol = safeBigInt(l1?.solanaBalanceMicroUsdc);
+              const l1Eth = safeBigInt(l1?.ethBalanceMicroUsdc);
+              const legSol = safeBigInt(leg?.solanaBalanceMicroUsdc);
+              const legEth = safeBigInt(leg?.ethBalanceMicroUsdc);
               const solBal = l1Sol + legSol;
               const ethBal = l1Eth + legEth;
               const totalBal = solBal + ethBal;
               const bps = l1?.dailyDistributionBps ?? leg?.dailyDistributionBps ?? 100;
-              const daily = (totalBal * BigInt(bps)) / 10_000n;
+              const daily = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
               const totalDonated =
-                BigInt(l1?.totalDonatedMicroUsdc ?? "0") + BigInt(leg?.totalDonatedMicroUsdc ?? "0");
+                safeBigInt(l1?.totalDonatedMicroUsdc) + safeBigInt(leg?.totalDonatedMicroUsdc);
               const totalDist =
-                BigInt(l1?.totalDistributedMicroUsdc ?? "0") +
-                BigInt(leg?.totalDistributedMicroUsdc ?? "0");
+                safeBigInt(l1?.totalDistributedMicroUsdc) +
+                safeBigInt(leg?.totalDistributedMicroUsdc);
 
               return {
                 id: l1?.id ?? leg?.id ?? `virtual:${inst.categoryKey}`,
@@ -119,15 +120,15 @@ export default function PrizePoolsPage() {
             });
 
             rows.sort((a, b) => {
-              const diff = BigInt(b.totalBalanceMicroUsdc) - BigInt(a.totalBalanceMicroUsdc);
+              const diff = safeBigInt(b.totalBalanceMicroUsdc) - safeBigInt(a.totalBalanceMicroUsdc);
               if (diff !== 0n) return diff > 0n ? 1 : -1;
               return 0;
             });
 
-            const totalBalance = rows.reduce((s, r) => s + BigInt(r.totalBalanceMicroUsdc), 0n);
-            const totalDaily = rows.reduce((s, r) => s + BigInt(r.dailyPayoutMicroUsdc), 0n);
+            const totalBalance = rows.reduce((s, r) => s + safeBigInt(r.totalBalanceMicroUsdc), 0n);
+            const totalDaily = rows.reduce((s, r) => s + safeBigInt(r.dailyPayoutMicroUsdc), 0n);
             const totalDistributed = rows.reduce(
-              (s, r) => s + BigInt(r.totalDistributedMicroUsdc),
+              (s, r) => s + safeBigInt(r.totalDistributedMicroUsdc),
               0n,
             );
 

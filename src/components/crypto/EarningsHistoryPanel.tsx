@@ -1,15 +1,53 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy } from "../../assets/providers/authBridge";
-import { apiFetch } from "../../lib/apiClient";
+import { apiFetch, isAbortError } from "../../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
 import {
   cpMoneyFetch,
   isUnifiedL1MoneyEnabled,
   type L1RawWalletsMeResponse,
 } from "../../lib/commentProtocol/l1Money";
-import { safeExternalHref } from "../../lib/safeUrl";
+import { safeBigInt } from "../../lib/pohClient";
 import { fmtUsdc } from "../../lib/usdcFormat";
+import { txExplorerHref } from "../../lib/usdcTransfers";
+
+function safeInternalPath(raw?: string | null, fallback = "/pools"): string {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  return /^\/(?![/\\])/.test(trimmed) ? trimmed : fallback;
+}
+
+function safeSolscanTxHref(
+  solscanUrl?: string | null,
+  solanaTxSig?: string | null,
+  ethTxHash?: string | null,
+): { href: string; label: string } | null {
+  if (typeof solscanUrl === "string" && solscanUrl.trim()) {
+    try {
+      const parsed = new URL(solscanUrl.trim());
+      if (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "solscan.io" &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        return { href: parsed.toString(), label: "Solscan ↗" };
+      }
+    } catch {
+      /* ignore invalid solscanUrl and fall back to derived txExplorerHref */
+    }
+  }
+  const derivedSol = txExplorerHref("solana", solanaTxSig);
+  if (derivedSol) {
+    return { href: derivedSol, label: "Solscan ↗" };
+  }
+  const derivedEth = txExplorerHref("ethereum", ethTxHash);
+  if (derivedEth) {
+    return { href: derivedEth, label: "Etherscan ↗" };
+  }
+  return null;
+}
 
 interface StreakSummary {
   currentStreak: number;
@@ -62,63 +100,77 @@ export const EarningsHistoryPanel: React.FC<{
   const onStreakLoadedRef = useRef(onStreakLoaded);
   onStreakLoadedRef.current = onStreakLoaded;
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (signal?: AbortSignal) => {
     if (!authenticated) {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
       return;
     }
     try {
       const token = await getAccessToken();
-      if (!token) return;
+      if (!token || signal?.aborted) return;
       const [legacyRes, l1Res] = await Promise.all([
-        apiFetch("/pools/me/history", { token, cache: "no-store" }).catch(() => null),
+        apiFetch("/pools/me/history", { token, cache: "no-store", signal }).catch(() => null),
         isUnifiedL1MoneyEnabled()
-          ? cpMoneyFetch("/api/wallets/me", { token, cache: "no-store" }).catch(() => null)
+          ? cpMoneyFetch("/api/wallets/me", { token, cache: "no-store", signal }).catch(() => null)
           : Promise.resolve(null),
       ]);
+      if (signal?.aborted) return;
 
       if (legacyRes?.ok) {
         const json = (await legacyRes.json()) as PayoutHistoryResponse;
-        setData(json);
-        if (onStreakLoadedRef.current) {
-          onStreakLoadedRef.current(Number(json?.streak?.currentStreak ?? 0));
+        if (!signal?.aborted) {
+          setData(json);
+          if (onStreakLoadedRef.current) {
+            onStreakLoadedRef.current(Number(json?.streak?.currentStreak ?? 0));
+          }
         }
       }
 
       if (l1Res?.ok) {
         const l1Json = (await l1Res.json()) as L1RawWalletsMeResponse;
-        const accrued = BigInt(l1Json.prizePools?.accruedMicroUsdc || "0");
-        const claimed = BigInt(l1Json.prizePools?.claimedMicroUsdc || "0");
-        setL1TotalEarnedMicro(accrued + claimed);
-        const mapped: L1PoolSummaryRow[] = (l1Json.prizePools?.pools ?? []).map((p) => {
-          const cleanKey = p.topicKey.replace(/^topnews:/i, "").toLowerCase();
-          const inst = CATEGORY_INSTANCES.find(
-            (c) => c.categoryKey.toLowerCase() === cleanKey,
-          );
-          return {
-            poolId: p.poolId,
-            label: inst?.title || p.label || p.topicKey,
-            pathPrefix: inst?.pathPrefix || "/pools",
-            accruedMicroUsdc: p.accruedMicroUsdc || "0",
-            claimedMicroUsdc: p.claimedMicroUsdc || "0",
-          };
-        });
-        setL1Pools(mapped);
+        if (!signal?.aborted) {
+          const accrued = safeBigInt(l1Json.prizePools?.accruedMicroUsdc);
+          const claimed = safeBigInt(l1Json.prizePools?.claimedMicroUsdc);
+          setL1TotalEarnedMicro(accrued + claimed);
+          const mapped: L1PoolSummaryRow[] = (l1Json.prizePools?.pools ?? []).map((p) => {
+            const cleanKey = p.topicKey.replace(/^topnews:/i, "").toLowerCase();
+            const inst = CATEGORY_INSTANCES.find(
+              (c) => c.categoryKey.toLowerCase() === cleanKey,
+            );
+            return {
+              poolId: p.poolId,
+              label: inst?.title || p.label || p.topicKey,
+              pathPrefix: safeInternalPath(inst?.pathPrefix, "/pools"),
+              accruedMicroUsdc: p.accruedMicroUsdc || "0",
+              claimedMicroUsdc: p.claimedMicroUsdc || "0",
+            };
+          });
+          setL1Pools(mapped);
+        }
       }
-    } catch {
+    } catch (err) {
+      if (isAbortError(err)) return;
       /* non-blocking */
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [authenticated, getAccessToken]);
 
   useEffect(() => {
-    void loadHistory();
+    let activeController = new AbortController();
+    void loadHistory(activeController.signal);
     const onVisible = () => {
-      if (document.visibilityState === "visible") void loadHistory();
+      if (document.visibilityState === "visible") {
+        activeController.abort();
+        activeController = new AbortController();
+        void loadHistory(activeController.signal);
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    return () => {
+      activeController.abort();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadHistory]);
 
   if (!authenticated) return null;
@@ -126,7 +178,7 @@ export const EarningsHistoryPanel: React.FC<{
   const streak = data?.streak;
   const rows = data?.history ?? [];
   const combinedTotalEarnedMicro =
-    BigInt(data?.totalEarnedMicroUsdc || "0") + l1TotalEarnedMicro;
+    safeBigInt(data?.totalEarnedMicroUsdc) + l1TotalEarnedMicro;
 
   return (
     <div
@@ -194,36 +246,40 @@ export const EarningsHistoryPanel: React.FC<{
             Active Pool Earnings
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
-            {l1Pools.map((p) => (
-              <div
-                key={p.poolId}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "8px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <Link
-                  to={p.pathPrefix}
-                  style={{ color: "#053eff", fontWeight: 700, textDecoration: "none" }}
+            {l1Pools.map((p) => {
+              const accrued = safeBigInt(p.accruedMicroUsdc);
+              const claimed = safeBigInt(p.claimedMicroUsdc);
+              return (
+                <div
+                  key={p.poolId}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
                 >
-                  {p.label}
-                </Link>
-                <span style={{ color: "#0d7a4f", fontWeight: 700 }}>
-                  {BigInt(p.accruedMicroUsdc) > 0n
-                    ? `${fmtUsdc(p.accruedMicroUsdc)} ready to claim`
-                    : null}
-                  {BigInt(p.accruedMicroUsdc) > 0n && BigInt(p.claimedMicroUsdc) > 0n
-                    ? " · "
-                    : null}
-                  {BigInt(p.claimedMicroUsdc) > 0n
-                    ? `${fmtUsdc(p.claimedMicroUsdc)} claimed`
-                    : null}
-                </span>
-              </div>
-            ))}
+                  <Link
+                    to={safeInternalPath(p.pathPrefix)}
+                    style={{ color: "#053eff", fontWeight: 700, textDecoration: "none" }}
+                  >
+                    {p.label}
+                  </Link>
+                  <span style={{ color: "#0d7a4f", fontWeight: 700 }}>
+                    {accrued > 0n
+                      ? `${fmtUsdc(p.accruedMicroUsdc)} ready to claim`
+                      : null}
+                    {accrued > 0n && claimed > 0n
+                      ? " · "
+                      : null}
+                    {claimed > 0n
+                      ? `${fmtUsdc(p.claimedMicroUsdc)} claimed`
+                      : null}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -258,7 +314,8 @@ export const EarningsHistoryPanel: React.FC<{
             </thead>
             <tbody>
               {rows.map((r) => {
-                const safeSolscan = safeExternalHref(r.solscanUrl ?? undefined);
+                const safeTx = safeSolscanTxHref(r.solscanUrl, r.solanaTxSig, r.ethTxHash);
+                const safeBoardPath = safeInternalPath(r.pathPrefix);
                 const isCollected = r.status === "collected";
                 return (
                   <tr key={r.id} style={{ borderBottom: "1px solid #f0f4f4" }}>
@@ -267,7 +324,7 @@ export const EarningsHistoryPanel: React.FC<{
                     </td>
                     <td style={{ padding: "7px 8px", whiteSpace: "nowrap" }}>
                       <Link
-                        to={r.pathPrefix}
+                        to={safeBoardPath}
                         style={{ color: "#053eff", fontWeight: 700, textDecoration: "none" }}
                       >
                         {r.boardLabel}
@@ -295,14 +352,14 @@ export const EarningsHistoryPanel: React.FC<{
                       </span>
                     </td>
                     <td style={{ padding: "7px 0 7px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
-                      {safeSolscan ? (
+                      {safeTx ? (
                         <a
-                          href={safeSolscan}
+                          href={safeTx.href}
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{ color: "#053eff", textDecoration: "underline", fontSize: "10px" }}
                         >
-                          Solscan ↗
+                          {safeTx.label}
                         </a>
                       ) : (
                         <span style={{ color: "#999" }}>—</span>

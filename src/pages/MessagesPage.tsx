@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
@@ -35,6 +35,9 @@ interface ThreadPayload {
     dmPriceUsdc: number;
     threadAlreadyUnlocked: boolean;
   };
+  myReputationUsdc?: number;
+  myTipJarUsdc?: number;
+  l1TipJarUsdc?: number;
   messages: ThreadMessage[];
 }
 
@@ -54,32 +57,40 @@ export default function MessagesPage() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [needsFunding, setNeedsFunding] = useState(false);
+  const hasLoadedInboxRef = useRef(false);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
 
   const loadInbox = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, options?: { silent?: boolean }) => {
       if (!authenticated) {
+        hasLoadedInboxRef.current = false;
         setLoadingInbox(false);
         return;
       }
-      setLoadingInbox(true);
-      setInboxError(null);
+      const isSilent = Boolean(options?.silent) || hasLoadedInboxRef.current;
+      if (!isSilent) {
+        setLoadingInbox(true);
+        setInboxError(null);
+      }
       try {
         const token = await getAccessToken();
         if (!token || signal?.aborted) return;
         const res = await apiFetch("/messages/inbox", { token, signal });
         if (!res.ok) {
-          if (!signal?.aborted) {
+          if (!signal?.aborted && !isSilent) {
             setInboxError(await extractApiError(res, `Could not load inbox (${res.status}).`));
           }
           return;
         }
         const data = (await res.json()) as { threads?: ThreadSummary[] };
         if (!signal?.aborted) {
+          hasLoadedInboxRef.current = true;
+          setInboxError(null);
           setThreads(Array.isArray(data?.threads) ? data.threads : []);
         }
       } catch (err) {
         if (isAbortError(err)) return;
-        if (!signal?.aborted) {
+        if (!signal?.aborted && !isSilent) {
           setInboxError("Network error loading inbox.");
         }
       } finally {
@@ -115,7 +126,7 @@ export default function MessagesPage() {
         const data = (await res.json()) as ThreadPayload;
         if (!signal?.aborted) {
           setActiveThread(data);
-          void loadInbox();
+          void loadInbox(undefined, { silent: true });
         }
       } catch (err) {
         if (isAbortError(err)) return;
@@ -147,6 +158,15 @@ export default function MessagesPage() {
     void loadThread(routePeer, controller.signal);
     return () => controller.abort();
   }, [routePeer, loadThread]);
+
+  const activePeerUsername = activeThread?.peer.username ?? "";
+  const activeMessageCount = activeThread?.messages.length ?? 0;
+
+  useEffect(() => {
+    const el = messagesScrollRef.current;
+    if (!el || !activePeerUsername) return;
+    el.scrollTop = el.scrollHeight;
+  }, [activePeerUsername, activeMessageCount]);
 
   const handleOpenNew = (e: React.FormEvent) => {
     e.preventDefault();
@@ -194,13 +214,17 @@ export default function MessagesPage() {
             ? {
                 ...prev,
                 peer: { ...prev.peer, threadAlreadyUnlocked: true },
+                myTipJarUsdc:
+                  typeof prev.myTipJarUsdc === "number" && payload.paidAmountUsdc > 0
+                    ? Math.max(0, Number((prev.myTipJarUsdc - payload.paidAmountUsdc).toFixed(2)))
+                    : prev.myTipJarUsdc,
                 messages: [...prev.messages, payload],
               }
             : prev,
         );
       }
       setDraft("");
-      void loadInbox();
+      void loadInbox(undefined, { silent: true });
     } catch {
       setSendError("Network error sending message. Please try again.");
     } finally {
@@ -240,12 +264,18 @@ export default function MessagesPage() {
           </button>
         </div>
       ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", alignItems: "flex-start" }}>
+        <div
+          className="tn-messages-layout"
+          style={{ display: "flex", flexWrap: "wrap", gap: "16px", alignItems: "flex-start" }}
+        >
           {/* Left: Conversations + New DM */}
           <div
+            className="tn-messages-sidebar"
             style={{
-              flex: "1 1 230px",
+              flex: "1 1 240px",
               maxWidth: "300px",
+              minWidth: 0,
+              boxSizing: "border-box",
               backgroundColor: "#fff",
               border: "1px solid #d9d9d9",
               borderRadius: "6px",
@@ -268,7 +298,7 @@ export default function MessagesPage() {
             {inboxError ? (
               <div style={{ color: "#c00", fontSize: "11px", marginBottom: "6px" }}>{inboxError}</div>
             ) : null}
-            {loadingInbox ? (
+            {loadingInbox && threads.length === 0 ? (
               <div style={{ color: "#828282", fontSize: "11px" }}>Loading...</div>
             ) : threads.length === 0 ? (
               <div style={{ color: "#828282", fontSize: "11px" }}>No conversations yet.</div>
@@ -276,19 +306,29 @@ export default function MessagesPage() {
               threads.map((t) => {
                 const isActive = routePeer?.toLowerCase() === t.peerUsername.toLowerCase();
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={t.peerUsername}
+                    aria-current={isActive ? "true" : undefined}
                     onClick={() => navigate(`/messages/${encodeURIComponent(t.peerUsername)}`)}
                     style={{
+                      display: "block",
+                      width: "100%",
+                      textAlign: "left",
                       padding: "8px",
+                      border: "none",
                       borderBottom: "1px solid #f0f0f0",
                       cursor: "pointer",
                       backgroundColor: isActive ? "#eef3ff" : "transparent",
                       borderRadius: "4px",
+                      fontFamily: "inherit",
+                      fontSize: "inherit",
+                      color: "inherit",
+                      boxSizing: "border-box",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
                         <strong>{t.peerUsername}</strong>
                         <Og69Badge verified={t.peerOg69Verified} />
                       </span>
@@ -301,6 +341,7 @@ export default function MessagesPage() {
                             padding: "1px 6px",
                             fontSize: "10px",
                             fontWeight: 700,
+                            flexShrink: 0,
                           }}
                         >
                           {t.unreadCount}
@@ -323,7 +364,7 @@ export default function MessagesPage() {
                     <div style={{ fontSize: "10px", color: "#999", marginTop: "2px" }}>
                       {timeSince(t.lastMessageAt)}
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -331,8 +372,11 @@ export default function MessagesPage() {
 
           {/* Right: Active Thread */}
           <div
+            className="tn-messages-thread"
             style={{
-              flex: "2 1 360px",
+              flex: "2 1 320px",
+              minWidth: 0,
+              boxSizing: "border-box",
               backgroundColor: "#fff",
               border: "1px solid #d9d9d9",
               borderRadius: "6px",
@@ -384,7 +428,7 @@ export default function MessagesPage() {
                     {activeThread.peer.threadAlreadyUnlocked
                       ? "Thread unlocked (free replies)"
                       : activeThread.peer.dmMode === "paid" && activeThread.peer.dmPriceUsdc > 0
-                        ? `Paid DM: $${activeThread.peer.dmPriceUsdc.toFixed(2)} USDC from Tip Jar`
+                        ? `Paid DM: $${activeThread.peer.dmPriceUsdc.toFixed(2)} USDC from TopNews Tip Jar`
                         : activeThread.peer.dmMode === "reputation" &&
                             activeThread.peer.dmMinReputationUsdc > 0
                           ? `Requires $${activeThread.peer.dmMinReputationUsdc.toFixed(2)} USDC Reputation`
@@ -392,7 +436,51 @@ export default function MessagesPage() {
                   </div>
                 </div>
 
+                {!activeThread.peer.threadAlreadyUnlocked &&
+                activeThread.peer.dmMode === "paid" &&
+                activeThread.peer.dmPriceUsdc > 0 &&
+                typeof activeThread.myTipJarUsdc === "number" ? (
+                  <div
+                    style={{
+                      marginBottom: "10px",
+                      padding: "6px 8px",
+                      borderRadius: "4px",
+                      fontSize: "11px",
+                      backgroundColor:
+                        activeThread.myTipJarUsdc < activeThread.peer.dmPriceUsdc
+                          ? "#fff7e6"
+                          : "#f3faf6",
+                      border:
+                        activeThread.myTipJarUsdc < activeThread.peer.dmPriceUsdc
+                          ? "1px solid #f0d399"
+                          : "1px solid #cce8d8",
+                      color:
+                        activeThread.myTipJarUsdc < activeThread.peer.dmPriceUsdc
+                          ? "#8a4b00"
+                          : "#0d7a4f",
+                    }}
+                  >
+                    Spendable TopNews Tip Jar balance:{" "}
+                    <strong>${activeThread.myTipJarUsdc.toFixed(2)} USDC</strong>
+                    {typeof activeThread.l1TipJarUsdc === "number" && activeThread.l1TipJarUsdc > 0
+                      ? ` (Unified L1 Tip Jar: $${activeThread.l1TipJarUsdc.toFixed(2)} USDC — paid DMs debit your TopNews Tip Jar separately)`
+                      : null}
+                    {activeThread.myTipJarUsdc < activeThread.peer.dmPriceUsdc ? (
+                      <>
+                        {" · "}
+                        <Link
+                          to="/profile#usdc-wallets"
+                          style={{ color: "#053eff", textDecoration: "underline", fontWeight: 700 }}
+                        >
+                          Fund Tip Jar
+                        </Link>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 <div
+                  ref={messagesScrollRef}
                   style={{
                     display: "flex",
                     flexDirection: "column",

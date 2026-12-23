@@ -35,6 +35,30 @@ function formatWalletClientLabel(raw?: string, isEmbedded?: boolean): string {
     .join(" ");
 }
 
+function formatOg69FailureReason(reason?: string | null, checkedWallets?: number): string {
+  const checked = typeof checkedWallets === "number" ? checkedWallets : 0;
+  const code = (reason || "").trim().toLowerCase();
+  switch (code) {
+    case "nft_not_found":
+      return `Checked ${checked} Ethereum wallet${checked === 1 ? "" : "s"} — no Original Sixty Nine (OG69) NFT found.`;
+    case "no_matching_chain_wallet":
+      return "No linked Ethereum wallet found. Connect an Ethereum wallet holding an OG69 NFT to verify.";
+    case "rpc_unavailable":
+      return "Ethereum RPC verification is temporarily unavailable. Please try again in a moment.";
+    case "verification_failed":
+      return "Could not verify OG69 NFT ownership right now. Please try again.";
+    case "not_configured":
+      return "OG69 NFT verification is not currently configured.";
+    case "":
+      return `Checked ${checked} Ethereum wallet${checked === 1 ? "" : "s"} — no OG69 NFT found.`;
+    default:
+      if (/^[a-z0-9_]+$/.test(code)) {
+        return `OG69 verification did not succeed (${code.replace(/_/g, " ")}). Checked ${checked} Ethereum wallet${checked === 1 ? "" : "s"}.`;
+      }
+      return reason!.trim();
+  }
+}
+
 type Props = {
   og69Verified?: boolean;
   onOg69Updated?: () => void;
@@ -127,10 +151,7 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
         );
         onOg69Updated?.();
       } else {
-        setStatusMsg(
-          json?.reason ||
-            `Checked ${json?.checkedWallets ?? ethCount} Ethereum wallet(s) — no OG69 NFT found.`,
-        );
+        setErrorMsg(formatOg69FailureReason(json?.reason, json?.checkedWallets ?? ethCount));
       }
     } catch {
       setErrorMsg("Could not check OG69 ownership right now.");

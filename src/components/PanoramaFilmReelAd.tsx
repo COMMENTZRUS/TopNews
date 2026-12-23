@@ -234,6 +234,30 @@ const FilmReelBody = memo(function FilmReelBody({
   const [activeSlide, setActiveSlide] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
+  const pointerStartX = useRef<number | null>(null);
+  const pointerStartY = useRef<number | null>(null);
+  const activePointerId = useRef<number | null>(null);
+  const didSwipeRef = useRef(false);
+  const swipeResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (swipeResetTimerRef.current !== null) {
+        window.clearTimeout(swipeResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const markSwiped = useCallback(() => {
+    didSwipeRef.current = true;
+    if (swipeResetTimerRef.current !== null) {
+      window.clearTimeout(swipeResetTimerRef.current);
+    }
+    swipeResetTimerRef.current = window.setTimeout(() => {
+      didSwipeRef.current = false;
+      swipeResetTimerRef.current = null;
+    }, 400);
+  }, []);
 
   const goToSlide = useCallback(
     (index: number) => {
@@ -246,9 +270,28 @@ const FilmReelBody = memo(function FilmReelBody({
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
     if (!t) return;
+    if (swipeResetTimerRef.current !== null) {
+      window.clearTimeout(swipeResetTimerRef.current);
+      swipeResetTimerRef.current = null;
+    }
+    didSwipeRef.current = false;
     touchStartX.current = t.clientX;
     touchStartY.current = t.clientY;
   }, []);
+
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (touchStartX.current === null || touchStartY.current === null) return;
+      const t = e.touches[0];
+      if (!t) return;
+      const dx = t.clientX - touchStartX.current;
+      const dy = t.clientY - touchStartY.current;
+      if (Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy)) {
+        markSwiped();
+      }
+    },
+    [markSwiped],
+  );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
@@ -260,25 +303,99 @@ const FilmReelBody = memo(function FilmReelBody({
       touchStartX.current = null;
       touchStartY.current = null;
       if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy)) {
+        markSwiped();
         goToSlide(activeSlide + (dx < 0 ? 1 : -1));
       }
     },
-    [activeSlide, goToSlide],
+    [activeSlide, goToSlide, markSwiped],
   );
+
+  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
+    if (swipeResetTimerRef.current !== null) {
+      window.clearTimeout(swipeResetTimerRef.current);
+      swipeResetTimerRef.current = null;
+    }
+    didSwipeRef.current = false;
+    activePointerId.current = e.pointerId;
+    pointerStartX.current = e.clientX;
+    pointerStartY.current = e.clientY;
+  }, []);
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (
+        e.pointerType === "touch" ||
+        activePointerId.current !== e.pointerId ||
+        pointerStartX.current === null ||
+        pointerStartY.current === null
+      ) {
+        return;
+      }
+      const dx = e.clientX - pointerStartX.current;
+      const dy = e.clientY - pointerStartY.current;
+      if (Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy)) {
+        markSwiped();
+      }
+    },
+    [markSwiped],
+  );
+
+  const handlePointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (
+        e.pointerType === "touch" ||
+        activePointerId.current !== e.pointerId ||
+        pointerStartX.current === null ||
+        pointerStartY.current === null
+      ) {
+        return;
+      }
+      const dx = e.clientX - pointerStartX.current;
+      const dy = e.clientY - pointerStartY.current;
+      activePointerId.current = null;
+      pointerStartX.current = null;
+      pointerStartY.current = null;
+      if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy)) {
+        markSwiped();
+        goToSlide(activeSlide + (dx < 0 ? 1 : -1));
+      }
+    },
+    [activeSlide, goToSlide, markSwiped],
+  );
+
+  const handleViewportClickCapture = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (!didSwipeRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    didSwipeRef.current = false;
+    if (swipeResetTimerRef.current !== null) {
+      window.clearTimeout(swipeResetTimerRef.current);
+      swipeResetTimerRef.current = null;
+    }
+  }, []);
 
   return (
     <div
       className="panorama-film-strip"
       data-panorama-frame={filmReelStyle}
-      style={{
-        position: "relative",
-        overflow: "hidden",
-        boxSizing: "border-box",
-        pointerEvents: "none",
-        ...(customHeightPx ? { height: `${customHeightPx}px` } : {}),
-        ...(filmReelStyle === "vertical" ? { paddingLeft: "14px", paddingRight: "14px" } : {}),
-        ...(filmReelStyle === "none" ? { paddingTop: "6px", paddingBottom: "6px" } : {}),
-      }}
+      style={
+        {
+          position: "relative",
+          overflow: "hidden",
+          boxSizing: "border-box",
+          pointerEvents: "none",
+          ...(customHeightPx
+            ? {
+                height: `${customHeightPx}px`,
+                minHeight: `${customHeightPx}px`,
+                "--panorama-custom-h": `${customHeightPx}px`,
+              }
+            : {}),
+          ...(filmReelStyle === "vertical" ? { paddingLeft: "14px", paddingRight: "14px" } : {}),
+          ...(filmReelStyle === "none" ? { paddingTop: "6px", paddingBottom: "6px" } : {}),
+        } as React.CSSProperties
+      }
     >
       <div
         aria-hidden
@@ -409,7 +526,12 @@ const FilmReelBody = memo(function FilmReelBody({
           <div
             className="panorama-film-viewport"
             onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onClickCapture={handleViewportClickCapture}
           >
             <div
               className="panorama-film-track"
@@ -502,9 +624,7 @@ export default function PanoramaFilmReelAd({
         setIsPaused(false);
         const safeHref = sanitizeHttpsHref(decision.creative?.clickUrl) || PSYOP_ANIME_HREF;
         setLiveHref(safeHref);
-        if (decision.placement?.filmReel) {
-          setFilmReelStyle(normalizeFilmReelStyle(decision.placement.filmReel));
-        }
+        setFilmReelStyle(normalizeFilmReelStyle(decision.placement?.filmReel));
         const h = Number(decision.placement?.height || 0);
         if (Number.isFinite(h) && h > 0 && h !== DEFAULT_REEL_HEIGHT_PX) {
           setCustomHeightPx(Math.max(90, Math.min(420, Math.round(h))));
@@ -542,16 +662,17 @@ export default function PanoramaFilmReelAd({
     let dwellTimer: number | null = null;
     let cancelled = false;
 
-    const emitImpression = async () => {
-      if (impressionSentRef.current || cancelled) return;
+    const emitImpression = async (): Promise<boolean> => {
+      if (impressionSentRef.current || cancelled) return false;
       impressionSentRef.current = true;
       const decision =
         decisionRef.current ||
         (pendingDecisionRef.current ? await pendingDecisionRef.current : null);
       if (cancelled || !decision?.campaignId || !decision.decisionToken) {
         impressionSentRef.current = false;
-        return;
+        return false;
       }
+      io.disconnect();
       const rect = sizerRef.current?.getBoundingClientRect();
       try {
         await fetch(`${PANORAMA_API_URL}/ingest/impression`, {
@@ -587,6 +708,7 @@ export default function PanoramaFilmReelAd({
       } catch {
         /* non-blocking telemetry */
       }
+      return true;
     };
 
     const io = new IntersectionObserver(
@@ -597,7 +719,6 @@ export default function PanoramaFilmReelAd({
           if (dwellTimer === null) {
             dwellTimer = window.setTimeout(() => {
               dwellTimer = null;
-              io.disconnect();
               void emitImpression();
             }, 750);
           }
@@ -734,14 +855,22 @@ export default function PanoramaFilmReelAd({
         ref={sizerRef}
         className="panorama-film-sizer"
         aria-hidden
-        style={{
-          margin: 0,
-          padding: 0,
-          lineHeight: 0,
-          fontSize: 0,
-          boxSizing: "border-box",
-          ...(customHeightPx ? { height: `${customHeightPx}px` } : {}),
-        }}
+        style={
+          {
+            margin: 0,
+            padding: 0,
+            lineHeight: 0,
+            fontSize: 0,
+            boxSizing: "border-box",
+            ...(customHeightPx
+              ? {
+                  height: `${customHeightPx}px`,
+                  minHeight: `${customHeightPx}px`,
+                  "--panorama-custom-h": `${customHeightPx}px`,
+                }
+              : {}),
+          } as React.CSSProperties
+        }
       />
       {typeof document !== "undefined" &&
         createPortal(

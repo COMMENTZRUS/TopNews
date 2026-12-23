@@ -2,16 +2,40 @@ export const config = {
   runtime: "edge",
 };
 
-const API_ORIGIN = (
-  process.env.VITE_DEV_PROXY_TARGET ||
-  "https://topnews-api-production.up.railway.app"
-).replace(/\/+$/, "");
+const DEFAULT_API_ORIGIN = "https://topnews-api-production.up.railway.app";
+const ALLOWED_API_ORIGINS = new Set([DEFAULT_API_ORIGIN]);
+
+function resolveApiOrigin() {
+  const raw =
+    typeof process !== "undefined" ? String(process.env?.TOPNEWS_API_ORIGIN || "").trim() : "";
+  if (!raw) return DEFAULT_API_ORIGIN;
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      (parsed.pathname !== "/" && parsed.pathname !== "") ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return DEFAULT_API_ORIGIN;
+    }
+    const normalized = parsed.origin.replace(/\/+$/, "");
+    return ALLOWED_API_ORIGINS.has(normalized) ? normalized : DEFAULT_API_ORIGIN;
+  } catch {
+    return DEFAULT_API_ORIGIN;
+  }
+}
+
+const API_ORIGIN = resolveApiOrigin();
 
 export default async function handler(req) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response(JSON.stringify({ error: "Method not allowed" }), {
       status: 405,
       headers: {
+        Allow: "GET, HEAD",
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
       },
@@ -45,6 +69,7 @@ export default async function handler(req) {
     const upstream = await fetch(`${API_ORIGIN}/pools/${encodeURIComponent(cat)}`, {
       method: "GET",
       headers: { Accept: "application/json" },
+      redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
 

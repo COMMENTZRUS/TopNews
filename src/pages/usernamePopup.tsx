@@ -30,6 +30,7 @@ function extractPrivyEmail(
 const Popup: React.FC = () => {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { isPopupOpen, setPopupOpen, usernameInput, setUsernameInput } = usePopup();
   const { user, logout, getAccessToken } = usePrivy();
@@ -119,10 +120,18 @@ const Popup: React.FC = () => {
   }
 
   const handleCancel = async () => {
+    if (cancelling) return;
+    setCancelling(true);
     setErrorMessage(null);
-    await logout();
-    setPopupOpen(false);
-    navigate("/crypto");
+    try {
+      await logout();
+    } catch (error) {
+      console.error("Logout error:", error);
+    } finally {
+      setCancelling(false);
+      setPopupOpen(false);
+      navigate("/crypto");
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -136,8 +145,14 @@ const Popup: React.FC = () => {
     <div>
       {isPopupOpen && (
         <div className="popup-overlay">
-          <div className="popup-card">
+          <div
+            className="popup-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="username-popup-title"
+          >
             <div
+              id="username-popup-title"
               style={{
                 fontFamily: "Verdana, Geneva, sans-serif",
                 color: "#828282",
@@ -188,6 +203,7 @@ const Popup: React.FC = () => {
               />
               {errorMessage && (
                 <div
+                  role="alert"
                   style={{
                     fontFamily: "Verdana, Geneva, sans-serif",
                     color: "#c00",
@@ -201,30 +217,40 @@ const Popup: React.FC = () => {
               )}
             </div>
             <div className="popup-actions">
-              <div
+              <button
+                type="button"
+                disabled={cancelling || submitting}
                 style={{
                   fontFamily: "Verdana, Geneva, sans-serif",
                   color: "#828282",
                   fontSize: "14px",
-                  cursor: "pointer",
+                  cursor: cancelling ? "wait" : "pointer",
                   textDecoration: "underline",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
                 }}
                 onClick={() => void handleCancel()}
               >
-                cancel
-              </div>
-              <div
+                {cancelling ? "Cancelling..." : "cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={submitting || cancelling}
                 style={{
                   fontFamily: "Verdana, Geneva, sans-serif",
                   color: "#828282",
                   fontSize: "14px",
                   cursor: submitting ? "wait" : "pointer",
                   textDecoration: "underline",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
                 }}
                 onClick={() => void handleSubmit()}
               >
                 {submitting ? "Saving..." : "Submit"}
-              </div>
+              </button>
             </div>
           </div>
         </div>

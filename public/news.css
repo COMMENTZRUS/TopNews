@@ -598,16 +598,51 @@ and (max-width : 750px) {
 
   .tn-header-bar-left {
     width: auto;
+    min-width: 0;
     white-space: normal;
   }
 
   .tn-header-bar-mid {
     padding: 0 4px;
+    min-width: 0;
+    white-space: normal;
   }
 
   .tn-header-bar-right {
     width: auto;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .tn-header-bar-right .pagetop,
+  #hnmain > tbody > tr:first-child td:last-child .pagetop {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 2px;
+    min-width: 0;
+  }
+
+  #hnmain > tbody > tr:first-child td:last-child .pagetop a[href="/profile"] {
+    display: inline-block;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
+    vertical-align: bottom;
+  }
+
+  .tn-messages-sidebar {
+    max-width: 100% !important;
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+
+  .tn-messages-thread {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
   }
 
   #container {
@@ -697,13 +732,13 @@ and (max-width : 750px) {
 
   /* Panorama mobile 4-slide single-image GPU carousel (full inner reel height, arrows only) */
   .panorama-film-sizer {
-    height: 196px !important;
-    min-height: 196px !important;
+    height: var(--panorama-custom-h, 196px);
+    min-height: var(--panorama-custom-h, 196px);
   }
 
   .panorama-film-strip {
-    height: 196px !important;
-    min-height: 196px !important;
+    height: var(--panorama-custom-h, 196px);
+    min-height: var(--panorama-custom-h, 196px);
     padding: 10px 0 !important;
     pointer-events: auto !important;
   }

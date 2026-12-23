@@ -56,7 +56,7 @@ export default function PrivacyPage() {
           <br />
           Site: <a href="https://topnews.network">https://topnews.network</a>
           <br />
-          Last updated: <time dateTime="2026-12-19">19 December 2026</time>
+          Last updated: <time dateTime="2026-12-23">23 December 2026</time>
         </p>
 
         <h1 style={{ fontSize: "18px", margin: "0 0 10px", color: "#000" }}>Privacy Policy</h1>
@@ -74,13 +74,14 @@ export default function PrivacyPage() {
         <ul style={listStyle}>
           <li>
             <strong>Account &amp; authentication data.</strong> We use{" "}
-            <a href="https://www.privy.io/" rel="noopener noreferrer">
+            <a href="https://www.privy.io/" target="_blank" rel="noopener noreferrer">
               Privy
             </a>{" "}
-            to authenticate users via email, social login, or Solana/Ethereum wallets. We store
-            your Privy identifier, public username, optional email address (and notification
-            preferences), linked public wallet addresses, karma/reputation scores, and OG69 NFT
-            verification status.
+            with email-required onboarding (<code>loginMethods: [&quot;email&quot;]</code>) to
+            authenticate users; after signing in with a verified email address, you may also link
+            external Solana or Ethereum wallets in your profile. We store your Privy identifier,
+            public username, required email address (and notification preferences), linked public
+            wallet addresses, karma/reputation scores, and OG69 NFT verification status.
           </li>
           <li>
             <strong>Public submissions &amp; messages.</strong> News links, job postings, comments,
@@ -123,12 +124,13 @@ export default function PrivacyPage() {
             navigation analytics, <strong>Microsoft Clarity</strong> for session replays, heatmaps,
             and usability diagnostics, <strong>Cloudflare Web Analytics</strong> for privacy-first
             page performance metrics, and the{" "}
-            <a href="https://fairtradedata.org/" rel="noopener noreferrer">
+            <a href="https://fairtradedata.org/" target="_blank" rel="noopener noreferrer">
               Fair Trade Data Protocol (FTDP)
             </a>{" "}
-            SDK (<code>fairtradedata.org</code>) to capture anonymous browsing and interaction
-            telemetry for privacy-safe ad cohorts with zero personally identifiable information
-            (PII).
+            SDK (<code>fairtradedata.org</code>) configured with{" "}
+            <code>forms: false, cookies: false</code> to capture only anonymous page views, clicks,
+            and scroll depth for privacy-safe ad cohorts—collecting zero form inputs, zero cookies,
+            and zero personally identifiable information (PII).
           </li>
           <li>
             <strong>Technical &amp; security logs.</strong> Our hosting, CDN, and API infrastructure

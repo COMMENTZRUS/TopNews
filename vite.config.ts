@@ -39,7 +39,18 @@ export default defineConfig(({ command }) => ({
         "",
     ),
   },
-  plugins: [react(), nodePolyfills()],
+  plugins: [
+    react(),
+    nodePolyfills({
+      include: ["buffer", "process", "stream", "crypto", "events", "util", "vm"],
+      globals: {
+        Buffer: true,
+        global: true,
+        process: true,
+      },
+      protocolImports: true,
+    }),
+  ],
   base: "/",
   server: {
     proxy: apiTopNewsProxy,
@@ -49,7 +60,8 @@ export default defineConfig(({ command }) => ({
     proxy: apiTopNewsProxy,
   },
   esbuild: {
-    drop: command === "build" ? ["console", "debugger"] : [],
+    drop: command === "build" ? ["debugger"] : [],
+    pure: command === "build" ? ["console.log", "console.debug", "console.info"] : [],
     legalComments: "none",
   },
   build: {

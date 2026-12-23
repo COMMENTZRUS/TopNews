@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from "react";
+import React, { useCallback, useRef, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { usePopup } from "../../assets/providers/popupContext";
@@ -17,6 +17,7 @@ import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge"
 import {
   loadCustomIndexerOrigin,
   saveCustomIndexerOrigin,
+  validateCustomIndexerOrigin,
 } from "../../lib/commentProtocol/constants";
 
 interface User {
@@ -107,6 +108,14 @@ const IndexCurrentUser: React.FC = () => {
   const [streakDays, setStreakDays] = useState(0);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const hasLoadedProfileRef = useRef(false);
+  const indexerProbeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      indexerProbeAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab !== "overview" || !location.hash || loadingProfile || !user) return;
@@ -163,25 +172,129 @@ const IndexCurrentUser: React.FC = () => {
   );
   const [indexerMsg, setIndexerMsg] = useState<string | null>(null);
   const [indexerError, setIndexerError] = useState<string | null>(null);
+  const [probingIndexer, setProbingIndexer] = useState(false);
 
-  const handleSaveCustomIndexer = () => {
+  const probeCustomIndexerHealth = async (
+    origin: string,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; endpoint: string } | { ok: false; reason: string }> => {
+    const endpoints = ["/health", "/api/v1/health"];
+    let lastStatus: number | null = null;
+    let hadNetworkOrCorsError = false;
+    let timedOut = false;
+
+    for (const path of endpoints) {
+      if (signal.aborted) {
+        return { ok: false, reason: "Probe cancelled." };
+      }
+      const perCallController = new AbortController();
+      const onParentAbort = () => perCallController.abort();
+      signal.addEventListener("abort", onParentAbort, { once: true });
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        perCallController.abort();
+      }, 4500);
+      try {
+        const res = await fetch(`${origin}${path}`, {
+          method: "GET",
+          mode: "cors",
+          credentials: "omit",
+          cache: "no-store",
+          signal: perCallController.signal,
+        });
+        if (res.ok) {
+          return { ok: true, endpoint: path };
+        }
+        lastStatus = res.status;
+      } catch (err) {
+        if (signal.aborted) {
+          return { ok: false, reason: "Probe cancelled." };
+        }
+        if (isAbortError(err)) {
+          timedOut = true;
+        } else {
+          hadNetworkOrCorsError = true;
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener("abort", onParentAbort);
+      }
+    }
+
+    if (lastStatus !== null && !hadNetworkOrCorsError) {
+      return {
+        ok: false,
+        reason: `Indexer at ${origin} responded with HTTP ${lastStatus} on /health and /api/v1/health. Custom indexer was not saved.`,
+      };
+    }
+    if (timedOut && !hadNetworkOrCorsError) {
+      return {
+        ok: false,
+        reason: `Timed out reaching ${origin}/health. Verify the indexer node is online and reachable, then try again. Custom indexer was not saved.`,
+      };
+    }
+    const pageOrigin = typeof window !== "undefined" ? window.location.origin : "this origin";
+    return {
+      ok: false,
+      reason: `Could not reach ${origin}/health or /api/v1/health (network, CORS, or CSP blocked). Ensure the indexer is online and sends Access-Control-Allow-Origin for ${pageOrigin}. Custom indexer was not saved.`,
+    };
+  };
+
+  const handleSaveCustomIndexer = async () => {
+    if (probingIndexer) return;
     setIndexerMsg(null);
     setIndexerError(null);
+    const trimmed = customIndexerInput.trim();
+    if (!trimmed) {
+      saveCustomIndexerOrigin(null);
+      setActiveCustomIndexer(null);
+      setCustomIndexerInput("");
+      setIndexerMsg("Reset to default read indexer.");
+      return;
+    }
+
+    const cleanOrigin = validateCustomIndexerOrigin(trimmed, { allowDevLocalhost: true });
+    if (!cleanOrigin) {
+      setIndexerError("Indexer URL must use https:// (or http://localhost for local nodes).");
+      return;
+    }
+
+    indexerProbeAbortRef.current?.abort();
+    const controller = new AbortController();
+    indexerProbeAbortRef.current = controller;
+    setProbingIndexer(true);
     try {
-      const saved = saveCustomIndexerOrigin(customIndexerInput);
+      const probe = await probeCustomIndexerHealth(cleanOrigin, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!probe.ok) {
+        setIndexerError(probe.reason);
+        return;
+      }
+      const saved = saveCustomIndexerOrigin(cleanOrigin);
       setActiveCustomIndexer(saved);
       setCustomIndexerInput(saved || "");
       setIndexerMsg(
         saved
-          ? `Read-only thread & proof requests will now query ${saved}. Signatures are still verified locally in your browser.`
+          ? `Health check passed (${probe.endpoint}). Read-only thread & proof requests will now query ${saved}. Signatures are still verified locally in your browser.`
           : "Reset to default read indexer.",
       );
     } catch (err) {
-      setIndexerError(err instanceof Error ? err.message : "Invalid indexer URL");
+      if (!controller.signal.aborted) {
+        setIndexerError(err instanceof Error ? err.message : "Invalid indexer URL");
+      }
+    } finally {
+      if (indexerProbeAbortRef.current === controller) {
+        indexerProbeAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setProbingIndexer(false);
+      }
     }
   };
 
   const handleResetCustomIndexer = () => {
+    indexerProbeAbortRef.current?.abort();
+    setProbingIndexer(false);
     saveCustomIndexerOrigin(null);
     setActiveCustomIndexer(null);
     setCustomIndexerInput("");
@@ -190,19 +303,23 @@ const IndexCurrentUser: React.FC = () => {
   };
 
   const loadProfile = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, options?: { silent?: boolean }) => {
       if (!authenticated) {
+        hasLoadedProfileRef.current = false;
         setUser(null);
         setLoadingProfile(false);
         setProfileError(null);
         return;
       }
-      setLoadingProfile(true);
-      setProfileError(null);
+      const isBackgroundRefresh = Boolean(options?.silent) || hasLoadedProfileRef.current;
+      if (!isBackgroundRefresh) {
+        setLoadingProfile(true);
+        setProfileError(null);
+      }
       try {
         const token = await getAccessToken();
         if (!token || signal?.aborted) {
-          if (!signal?.aborted) setLoadingProfile(false);
+          if (!signal?.aborted && !isBackgroundRefresh) setLoadingProfile(false);
           return;
         }
         const [meRes, inboxRes, summaryRes] = await Promise.all([
@@ -217,7 +334,9 @@ const IndexCurrentUser: React.FC = () => {
         const rawText = await meRes.text();
         const data = (rawText ? JSON.parse(rawText) : null) as User | null;
         if (!signal?.aborted) {
+          hasLoadedProfileRef.current = Boolean(data);
           setUser(data);
+          setProfileError(null);
           if (data) {
             setAboutInput(data.about || "");
             if (data.dmMode === "reputation" || data.dmMode === "paid" || data.dmMode === "open") {
@@ -261,13 +380,13 @@ const IndexCurrentUser: React.FC = () => {
       } catch (error) {
         if (isAbortError(error)) return;
         console.error("Fetch error:", error);
-        if (!signal?.aborted) {
+        if (!signal?.aborted && !isBackgroundRefresh) {
           setProfileError(
             error instanceof Error ? error.message : "Could not load your profile.",
           );
         }
       } finally {
-        if (!signal?.aborted) setLoadingProfile(false);
+        if (!signal?.aborted && !isBackgroundRefresh) setLoadingProfile(false);
       }
     },
     [authenticated, getAccessToken],
@@ -281,7 +400,13 @@ const IndexCurrentUser: React.FC = () => {
 
   const toggleEmailChange = () => {
     setEmailError(null);
-    setChangeEmail((prev) => !prev);
+    setChangeEmail((prev) => {
+      const next = !prev;
+      if (next) {
+        setEmailInput(user?.email || "");
+      }
+      return next;
+    });
   };
 
   const updateUserField = async (field: "about" | "email", value: string) => {
@@ -411,6 +536,17 @@ const IndexCurrentUser: React.FC = () => {
         setDmError(await extractApiError(res, `Failed to save DM settings (${res.status})`));
         return;
       }
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              dmMode,
+              dmMinReputationUsdc: safeMinRep,
+              dmPriceUsdc: safePrice,
+              emailNotifications,
+            }
+          : prev,
+      );
       setDmSavedMsg("Saved");
       setTimeout(() => setDmSavedMsg(null), 2000);
     } catch {
@@ -463,7 +599,7 @@ const IndexCurrentUser: React.FC = () => {
     );
   }
 
-  if (loadingProfile) {
+  if (loadingProfile && !user) {
     return (
       <div style={{ padding: "8px 0", fontSize: "12px", color: "#828282" }}>
         Loading profile...
@@ -627,8 +763,7 @@ const IndexCurrentUser: React.FC = () => {
       </div>
 
       {/* Dashboard Subpage Navigation */}
-      <div
-        role="tablist"
+      <nav
         aria-label="Dashboard sections"
         style={{
           display: "flex",
@@ -669,8 +804,7 @@ const IndexCurrentUser: React.FC = () => {
             <Link
               key={tab.key}
               to={tab.to}
-              role="tab"
-              aria-selected={isActive}
+              aria-current={isActive ? "page" : undefined}
               style={{
                 padding: "6px 12px",
                 borderRadius: "4px",
@@ -686,7 +820,7 @@ const IndexCurrentUser: React.FC = () => {
             </Link>
           );
         })}
-      </div>
+      </nav>
 
       {/* Subpage: Badges (/profile/badges) */}
       {activeTab === "badges" && (
@@ -706,7 +840,7 @@ const IndexCurrentUser: React.FC = () => {
           {/* 2. Connected Wallets (OpenSea-style multi-wallet Ethereum + Solana) */}
           <ConnectedWalletsPanel
             og69Verified={user.og69Verified}
-            onOg69Updated={() => void loadProfile()}
+            onOg69Updated={() => void loadProfile(undefined, { silent: true })}
           />
 
           {/* 3. Three USDC Wallets & Karma */}
@@ -1100,10 +1234,11 @@ const IndexCurrentUser: React.FC = () => {
               />
               <button
                 type="button"
-                onClick={handleSaveCustomIndexer}
-                style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
+                disabled={probingIndexer}
+                onClick={() => void handleSaveCustomIndexer()}
+                style={{ fontSize: "11px", padding: "4px 10px", cursor: probingIndexer ? "wait" : "pointer" }}
               >
-                Save
+                {probingIndexer ? "Checking..." : "Save"}
               </button>
               {activeCustomIndexer && (
                 <button

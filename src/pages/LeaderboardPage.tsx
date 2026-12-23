@@ -11,6 +11,7 @@ import {
   topNewsBoardTopicKey,
   type L1RawPoolsListResponse,
 } from "../lib/commentProtocol/l1Money";
+import { safeBigInt } from "../lib/pohClient";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 import { Og69Badge } from "../components/Og69Badge";
 
@@ -90,13 +91,17 @@ export default function LeaderboardPage() {
   const [boardsLoading, setBoardsLoading] = useState(true);
   const [boardsError, setBoardsError] = useState<string | null>(null);
 
-  // Sync URL query params into local state when navigating from board popups
+  // Sync URL query params into local state on navigation and browser Back/Forward
   useEffect(() => {
-    if (boardParam) {
-      setTab("boards");
-      setSelectedBoardKey(boardParam);
-    }
-  }, [boardParam]);
+    const nextTab: LeaderTab = boardParam
+      ? "boards"
+      : tabParam === "reputation" || tabParam === "karma" || tabParam === "tips"
+        ? tabParam
+        : "boards";
+    setTab(nextTab);
+    setSelectedBoardKey(boardParam || "all");
+    setBoardWindow(windowParam);
+  }, [boardParam, tabParam, windowParam]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -164,13 +169,28 @@ export default function LeaderboardPage() {
             const l1 = l1ByTopic.get(topNewsBoardTopicKey(b.categoryKey));
             if (!l1) return b;
             const totalBal =
-              BigInt(b.poolBalanceMicroUsdc || "0") + BigInt(l1.totalBalanceMicroUsdc || "0");
+              safeBigInt(b.poolBalanceMicroUsdc) + safeBigInt(l1.totalBalanceMicroUsdc);
             const dailyPay =
-              BigInt(b.dailyPayoutMicroUsdc || "0") + BigInt(l1.dailyPayoutMicroUsdc || "0");
+              safeBigInt(b.dailyPayoutMicroUsdc) + safeBigInt(l1.dailyPayoutMicroUsdc);
+            const topN = Math.max(1, Number(b.topN) || 30);
+            const slots = BigInt(topN);
+            const perSlot = dailyPay > 0n ? dailyPay / slots : 0n;
+            const eligibleCount = Math.min(b.leaders.length, topN);
+            const dust =
+              eligibleCount === topN && perSlot > 0n ? dailyPay - perSlot * slots : 0n;
+            const updatedLeaders = b.leaders.map((entry, idx) => ({
+              ...entry,
+              projectedDailyMicroUsdc:
+                idx < topN && perSlot > 0n
+                  ? (idx === 0 ? perSlot + dust : perSlot).toString()
+                  : "0",
+            }));
             return {
               ...b,
               poolBalanceMicroUsdc: totalBal.toString(),
               dailyPayoutMicroUsdc: dailyPay.toString(),
+              top3: updatedLeaders.slice(0, 3),
+              leaders: updatedLeaders,
             };
           });
         }
@@ -208,7 +228,7 @@ export default function LeaderboardPage() {
       next.set("tab", nextTab);
       next.delete("board");
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const selectBoard = (key: string) => {
@@ -219,7 +239,7 @@ export default function LeaderboardPage() {
     else next.set("board", key);
     if (boardWindow === "today") next.set("window", "today");
     else next.delete("window");
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const selectWindow = (nextWin: "all" | "today") => {
@@ -227,7 +247,7 @@ export default function LeaderboardPage() {
     const next = new URLSearchParams(searchParams);
     if (nextWin === "today") next.set("window", "today");
     else next.delete("window");
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const totalBoardCount = boardsData?.totalBoardsInNetwork ?? CATEGORY_INSTANCES.length;
@@ -246,7 +266,7 @@ export default function LeaderboardPage() {
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
-            <Link style={{ color: "white" }} to="/leaders" onClick={() => selectBoard("all")}>
+            <Link style={{ color: "white" }} to="/leaders" onClick={() => setHubFilter("all")}>
               Leaders
             </Link>
           </b>{" "}
@@ -723,36 +743,38 @@ export default function LeaderboardPage() {
               ) : globalRows.length === 0 ? (
                 <div style={{ color: "#828282" }}>No ranked users yet.</div>
               ) : (
-                <table cellPadding={4} cellSpacing={0} style={{ width: "100%", maxWidth: "680px" }}>
-                  <thead>
-                    <tr style={{ textAlign: "left", color: "#828282", fontSize: "11px" }}>
-                      <th>#</th>
-                      <th>User</th>
-                      <th>Reputation</th>
-                      <th>Karma</th>
-                      <th>Tips Earned</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {globalRows.map((u, idx) => (
-                      <tr key={u.username} style={{ borderTop: "1px solid #e8eded" }}>
-                        <td style={{ color: "#828282" }}>{idx + 1}.</td>
-                        <td>
-                          <Link
-                            to={`/user/${encodeURIComponent(u.username)}`}
-                            style={{ color: "#000", textDecoration: "none", fontWeight: idx < 3 ? 700 : 400 }}
-                          >
-                            {u.username}
-                          </Link>
-                          <Og69Badge verified={u.og69Verified} />
-                        </td>
-                        <td style={{ color: "#053eff" }}>${u.reputationUsdc.toFixed(2)}</td>
-                        <td>{u.karma}</td>
-                        <td style={{ color: "#0d7a4f" }}>${u.totalTipsEarnedUsdc.toFixed(2)}</td>
+                <div style={{ overflowX: "auto" }}>
+                  <table cellPadding={4} cellSpacing={0} style={{ width: "100%", maxWidth: "680px" }}>
+                    <thead>
+                      <tr style={{ textAlign: "left", color: "#828282", fontSize: "11px" }}>
+                        <th>#</th>
+                        <th>User</th>
+                        <th>Reputation</th>
+                        <th>Karma</th>
+                        <th>Tips Earned</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {globalRows.map((u, idx) => (
+                        <tr key={u.username} style={{ borderTop: "1px solid #e8eded" }}>
+                          <td style={{ color: "#828282" }}>{idx + 1}.</td>
+                          <td>
+                            <Link
+                              to={`/user/${encodeURIComponent(u.username)}`}
+                              style={{ color: "#000", textDecoration: "none", fontWeight: idx < 3 ? 700 : 400 }}
+                            >
+                              {u.username}
+                            </Link>
+                            <Og69Badge verified={u.og69Verified} />
+                          </td>
+                          <td style={{ color: "#053eff" }}>${u.reputationUsdc.toFixed(2)}</td>
+                          <td>{u.karma}</td>
+                          <td style={{ color: "#0d7a4f" }}>${u.totalTipsEarnedUsdc.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
     </HnPageShell>
   );

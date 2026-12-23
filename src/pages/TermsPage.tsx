@@ -69,7 +69,7 @@ export default function TermsPage() {
           <br />
           Site: <a href="https://topnews.network">https://topnews.network</a>
           <br />
-          Last updated: <time dateTime="2026-12-15">15 December 2026</time>
+          Last updated: <time dateTime="2026-12-23">23 December 2026</time>
         </p>
 
         <h1 style={{ fontSize: "18px", margin: "0 0 10px", color: "#000" }}>
@@ -147,14 +147,26 @@ export default function TermsPage() {
             cases of suspected manipulation or Terms violations.
           </li>
           <li>
+            <strong>Proof of Humanity (100-Comment Payout Gate).</strong> To protect Prize Pools
+            from bots and sybil farming, accounts may participate in daily Prize Pool distributions
+            for their first <strong>100 comments</strong> without verification. After reaching{" "}
+            <strong>100 comments</strong>, you must complete Proof of Humanity verification via{" "}
+            <strong>Humanity Protocol</strong> (zero-knowledge palm scan) or{" "}
+            <strong>Gitcoin / Human Passport</strong> (linked Ethereum wallet score check) to
+            remain eligible for daily Prize Pool payouts.
+          </li>
+          <li>
             <strong>Collecting &amp; Withdrawing Rewards.</strong> Off-chain accrued earnings can be
             collected into your Comment Earnings balance once they reach{" "}
-            <strong>$0.01 USDC</strong>. Earnings dripped into an on-chain Solana Multi-Splitter PDA
-            vault are withdrawn directly on-chain via <code>withdraw_usdc</code> (user pays standard
-            network fees). On-chain Solana splitter parameters allow the pool owner to decrease{" "}
-            <code>daily_bps</code> immediately, require a <strong>48-hour timelock</strong> for any{" "}
-            <code>daily_bps</code> increase, and include a{" "}
-            <strong>72-hour timelocked emergency owner recovery</strong> by protocol governance.
+            <strong>$0.01 USDC</strong>. Minimum USDC withdrawal thresholds from Comment Earnings
+            are <strong>$1.00 USDC</strong> on Unified L1 wallets and <strong>$5.00 USDC</strong>{" "}
+            on legacy off-chain wallets (Reputation Wallet and Tip Jar balances are non-withdrawable).
+            Earnings dripped into an on-chain Solana Multi-Splitter PDA vault are withdrawn directly
+            on-chain via <code>withdraw_usdc</code> (user pays standard network fees). On-chain
+            Solana splitter parameters allow the pool owner to decrease <code>daily_bps</code>{" "}
+            immediately, require a <strong>48-hour timelock</strong> for any <code>daily_bps</code>{" "}
+            increase, and include a <strong>72-hour timelocked emergency owner recovery</strong> by
+            protocol governance.
           </li>
         </ul>
 
@@ -303,7 +315,7 @@ export default function TermsPage() {
           Email: <a href="mailto:hello@unstoppablecode.com">hello@unstoppablecode.com</a>
           <br />
           Studio:{" "}
-          <a href="https://unstoppablecode.com" rel="noopener noreferrer">
+          <a href="https://unstoppablecode.com" target="_blank" rel="noopener noreferrer">
             https://unstoppablecode.com
           </a>
         </p>
