@@ -326,6 +326,7 @@ export type AuthorBadgeInfo = {
   reputationUsdc: number;
   og69Verified: boolean;
   humanityVerified?: boolean;
+  gitcoinVerified?: boolean;
   streakDays?: number;
   badges?: EarnedEmojiBadge[];
 };
@@ -368,6 +369,31 @@ export async function fetchAuthorBadges(
   return merged;
 }
 
+function canonicalBadgeDedupKey(id: string): string {
+  // Normalize cross-site Humanity Protocol badge ID alias so the hand-scan badge never renders twice.
+  return id === "humanity_verified" ? "verified_human" : id;
+}
+
+function mergeAuthorBadges(
+  localBadges?: EarnedEmojiBadge[],
+  l1Badges?: EarnedEmojiBadge[],
+): EarnedEmojiBadge[] | undefined {
+  const merged: EarnedEmojiBadge[] = [];
+  const seen = new Set<string>();
+  for (const list of [localBadges, l1Badges]) {
+    if (!Array.isArray(list)) continue;
+    for (const badge of list) {
+      const id = typeof badge?.id === "string" ? badge.id.trim() : "";
+      if (!id) continue;
+      const key = canonicalBadgeDedupKey(id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(badge);
+    }
+  }
+  return merged.length > 0 ? merged : undefined;
+}
+
 function applyReputationAndSort(
   nodes: LegacyComment[],
   badgeMap: Record<string, AuthorBadgeInfo>,
@@ -385,11 +411,28 @@ function applyReputationAndSort(
     const resolvedUsername = info?.username?.trim() || "";
     const resolvedAuthor = resolvedUsername || c.author;
     const hasCanonicalAuthor = Boolean(c.hasCanonicalAuthor || resolvedUsername || c.isLegacy);
-    const rep = Number(info?.reputationUsdc ?? 0);
-    const og69Verified = Boolean(info?.og69Verified);
-    const humanityVerified = Boolean(info?.humanityVerified);
-    const streakDays = Number(info?.streakDays ?? 0);
-    const authorBadges = Array.isArray(info?.badges) ? info.badges : undefined;
+    const localRep =
+      typeof info?.reputationUsdc === "number" && Number.isFinite(info.reputationUsdc)
+        ? info.reputationUsdc
+        : 0;
+    const l1Rep =
+      typeof c.reputationUsdc === "number" && Number.isFinite(c.reputationUsdc)
+        ? c.reputationUsdc
+        : 0;
+    const rep = Math.max(localRep, l1Rep);
+    const og69Verified = Boolean(info?.og69Verified) || Boolean(c.og69Verified);
+    const humanityVerified = Boolean(info?.humanityVerified) || Boolean(c.humanityVerified);
+    const gitcoinVerified = Boolean(info?.gitcoinVerified) || Boolean(c.gitcoinVerified);
+    const localStreak =
+      typeof info?.streakDays === "number" && Number.isFinite(info.streakDays)
+        ? Math.max(0, Math.floor(info.streakDays))
+        : 0;
+    const l1Streak =
+      typeof c.streakDays === "number" && Number.isFinite(c.streakDays)
+        ? Math.max(0, Math.floor(c.streakDays))
+        : 0;
+    const streakDays = Math.max(localStreak, l1Streak);
+    const authorBadges = mergeAuthorBadges(info?.badges, c.authorBadges);
     const nextReplies = Array.isArray(c.replyNodes)
       ? applyReputationAndSort(c.replyNodes, badgeMap, sortByReputation)
       : c.replyNodes;
@@ -400,8 +443,9 @@ function applyReputationAndSort(
       reputationUsdc: rep,
       og69Verified,
       humanityVerified,
+      gitcoinVerified,
       streakDays,
-      ...(authorBadges && authorBadges.length > 0 ? { authorBadges } : {}),
+      ...(authorBadges ? { authorBadges } : {}),
       ...(nextReplies ? { replyNodes: nextReplies } : {}),
     };
   });

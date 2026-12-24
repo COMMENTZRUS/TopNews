@@ -105,6 +105,12 @@ export type ProtocolCommentNode = SdkProtocolCommentNode & {
   contentAddressed?: boolean;
   authorHumanityTier?: number;
   authorReputation?: number;
+  authorReputationUsdc?: number;
+  authorBadges?: EarnedEmojiBadge[];
+  authorStreakDays?: number;
+  authorHumanityVerified?: boolean;
+  authorGitcoinVerified?: boolean;
+  authorOg69Verified?: boolean;
   authorOwnerWallet?: string | null;
   ownerWallet?: string | null;
   signerPubkey?: string | null;
@@ -140,6 +146,8 @@ export type EarnedEmojiBadge = {
   emoji: string;
   name: string;
   description?: string;
+  category?: string;
+  rarity?: string;
 };
 
 export type LegacyComment = {
@@ -186,6 +194,8 @@ export type LegacyComment = {
   og69Verified?: boolean;
   /** True when the author completed Humanity Protocol hand scan verification. */
   humanityVerified?: boolean;
+  /** True when the author passed Gitcoin / Human Passport verification. */
+  gitcoinVerified?: boolean;
   /** Earned commenter emoji badges shown after the author's name on comments. */
   authorBadges?: EarnedEmojiBadge[];
   /** Consecutive-day TopNews posting/commenting streak. */
@@ -286,6 +296,30 @@ export function headlineTargetUrl(pathPrefix: string, itemId: string): CommentTa
   return { type: "url", id };
 }
 
+function sanitizeProtocolBadges(raw: unknown): EarnedEmojiBadge[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: EarnedEmojiBadge[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    const emoji = typeof rec.emoji === "string" ? rec.emoji.trim() : "";
+    const name = typeof rec.name === "string" ? rec.name.trim() : "";
+    if (!id || !emoji || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      emoji,
+      name,
+      ...(typeof rec.description === "string" ? { description: rec.description } : {}),
+      ...(typeof rec.category === "string" ? { category: rec.category } : {}),
+      ...(typeof rec.rarity === "string" ? { rarity: rec.rarity } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function protocolNodeToLegacyComment(
   n: ProtocolCommentNode,
   category?: string,
@@ -307,6 +341,15 @@ export function protocolNodeToLegacyComment(
     "";
   const fallbackWallet = ownerWallet || signerPubkey;
   const resolvedAuthor = rawUsername || (fallbackWallet ? fallbackWallet.slice(0, 8) : "");
+  const l1Badges = sanitizeProtocolBadges(n.authorBadges);
+  const l1StreakDays =
+    typeof n.authorStreakDays === "number" && Number.isFinite(n.authorStreakDays)
+      ? Math.max(0, Math.floor(n.authorStreakDays))
+      : undefined;
+  const l1ReputationUsdc =
+    typeof n.authorReputationUsdc === "number" && Number.isFinite(n.authorReputationUsdc)
+      ? n.authorReputationUsdc
+      : undefined;
 
   return {
     _id: n.id,
@@ -341,6 +384,18 @@ export function protocolNodeToLegacyComment(
     source: n.source ?? undefined,
     forceIncludeTxSig: n.forceIncludeTxSig ?? null,
     authorReputation: n.authorReputation,
+    ...(l1ReputationUsdc !== undefined ? { reputationUsdc: l1ReputationUsdc } : {}),
+    ...(typeof n.authorOg69Verified === "boolean"
+      ? { og69Verified: n.authorOg69Verified }
+      : {}),
+    ...(typeof n.authorHumanityVerified === "boolean"
+      ? { humanityVerified: n.authorHumanityVerified }
+      : {}),
+    ...(typeof n.authorGitcoinVerified === "boolean"
+      ? { gitcoinVerified: n.authorGitcoinVerified }
+      : {}),
+    ...(l1StreakDays !== undefined ? { streakDays: l1StreakDays } : {}),
+    ...(l1Badges ? { authorBadges: l1Badges } : {}),
     authorWallet: signerPubkey || undefined,
     signerPubkey: signerPubkey || undefined,
     authorOwnerWallet: ownerWallet,
