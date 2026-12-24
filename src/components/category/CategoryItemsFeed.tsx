@@ -177,6 +177,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   }, []);
 
   const { voteItem: handleVote } = useItemVote<FeedItem>({
+    pathPrefix: itemPathPrefix,
     onOptimisticPoints: handleOptimisticPoints,
     onServerItem: handleServerItem,
     onMutatingChange: handleMutatingChange,

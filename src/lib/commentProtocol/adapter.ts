@@ -19,9 +19,12 @@ import {
 import {
   flattenProtocolRoots,
   getCommentProtocolApiBase,
+  HEADLINE_COMMENT_CLIENT,
+  headlineTargetUrl,
   isValidCommentId,
   itemThreadTargetUrl,
   loadCustomIndexerOrigin,
+  MAX_BODY_LENGTH,
   protocolNodeToLegacyComment,
   safeArweaveUrl,
   type CommentSource,
@@ -989,6 +992,154 @@ export async function voteComment(
       }
     }
     throw err;
+  }
+}
+
+/**
+ * In-memory cache mapping `<pathPrefix>::<itemId>` -> `{ id, cid }` (or `null` when a
+ * legacy headline has no protocol comment yet) so headline upvotes avoid redundant lookups.
+ */
+const headlineProtocolCache = new Map<string, { id: string; cid: string } | null>();
+
+function buildHeadlineBody(title: string, url?: string | null, text?: string | null): string {
+  const parts: string[] = [];
+  const cleanTitle = title.trim();
+  const cleanUrl = (url ?? "").trim();
+  const cleanText = (text ?? "").trim();
+  if (cleanTitle) parts.push(cleanTitle);
+  if (cleanUrl) parts.push(cleanUrl);
+  if (cleanText) parts.push(cleanText);
+  const joined = parts.join("\n\n").trim();
+  return joined.length > MAX_BODY_LENGTH ? joined.slice(0, MAX_BODY_LENGTH) : joined;
+}
+
+/**
+ * Publishes a TopNews headline submission as a first-class signed `comment.v1` object on
+ * Comment Protocol (`client: "topnews-headline"`, target `<origin><pathPrefix>/headline/<itemId>`)
+ * using the silent ephemeral delegated session key (zero wallet popups).
+ *
+ * Non-blocking / fail-open: returns `null` if signing or network fails so TopNews headline
+ * creation UX never breaks.
+ */
+export async function postHeadlineComment(input: {
+  itemId: string;
+  pathPrefix: string;
+  categoryKey: string;
+  title: string;
+  url?: string | null;
+  text?: string | null;
+  ownerId?: string | null;
+  accessToken?: string | null;
+  getAccessToken?: () => Promise<string | null>;
+}): Promise<{ id: string; cid: string; targetHash: string } | null> {
+  const cleanItemId = input.itemId.trim();
+  const body = buildHeadlineBody(input.title, input.url, input.text);
+  if (!cleanItemId || !body || !input.ownerId) return null;
+
+  const target = headlineTargetUrl(input.pathPrefix, cleanItemId);
+  const tokenProvider = input.getAccessToken ?? (async () => input.accessToken ?? null);
+  const cleanUrl = (input.url ?? "").trim();
+  const appContext: Record<string, string> = {
+    kind: "headline",
+    category: input.categoryKey,
+    itemId: cleanItemId,
+    ...(cleanUrl ? { url: cleanUrl.slice(0, 512) } : {}),
+  };
+
+  const attemptSessionPost = async () => {
+    const session = await getOrCreateWebDelegatedSession(tokenProvider, input.ownerId!, {
+      baseUrl: getCommentProtocolApiBase(),
+    });
+    if (!session) return null;
+    const signed = await signWebCommentPayload({
+      session,
+      target,
+      body,
+      parent: null,
+      client: HEADLINE_COMMENT_CLIENT,
+      app_context: appContext,
+    });
+    const posted = await client.postComment({
+      comment: signed,
+      parentId: null,
+      accessToken: session.sessionToken,
+    });
+    const cacheKey = `${input.pathPrefix}::${cleanItemId}`;
+    headlineProtocolCache.set(cacheKey, { id: posted.id, cid: posted.cid });
+    void recordWatchdogPost({
+      id: posted.id,
+      targetHash: posted.targetHash || signed.target_hash,
+      pathPrefix: input.pathPrefix,
+      itemId: cleanItemId,
+      bodyPreview: signed.body.slice(0, 140),
+      postedAt: Date.now(),
+      signedComment: signed,
+    });
+    return posted;
+  };
+
+  try {
+    return await attemptSessionPost();
+  } catch (err) {
+    const status = (err as { status?: number } | null)?.status;
+    if (status === 401) {
+      try {
+        clearWebDelegatedSession();
+        return await attemptSessionPost();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * Mirrors a TopNews headline upvote/unvote as a signed `vote.v1` action against the headline's
+ * Comment Protocol root comment (`<origin><pathPrefix>/headline/<itemId>`), using the canonical
+ * Comment Protocol client for CID resolution and zero wallet popups. Silently no-ops for legacy
+ * headlines that predate protocol anchoring or self-votes.
+ */
+export async function voteHeadlineComment(input: {
+  itemId: string;
+  pathPrefix: string;
+  isUpvote: boolean;
+  accessToken: string;
+  ownerId?: string | null;
+  getAccessToken?: () => Promise<string | null>;
+}): Promise<void> {
+  const cleanItemId = input.itemId.trim();
+  if (!cleanItemId || !input.pathPrefix || !input.accessToken) return;
+
+  const cacheKey = `${input.pathPrefix}::${cleanItemId}`;
+  let entry = headlineProtocolCache.get(cacheKey);
+  if (entry === undefined) {
+    try {
+      const target = headlineTargetUrl(input.pathPrefix, cleanItemId);
+      const hash = await computeTargetHashAsync(target.type, target.id);
+      const nodes = (await client.fetchThread(hash, TOPNEWS_APP_ID)) as ProtocolCommentNode[];
+      const headlineNode =
+        nodes.find((n) => n.client === HEADLINE_COMMENT_CLIENT) ?? nodes[0] ?? null;
+      entry =
+        headlineNode && headlineNode.id && headlineNode.cid
+          ? { id: headlineNode.id, cid: headlineNode.cid }
+          : null;
+      headlineProtocolCache.set(cacheKey, entry);
+    } catch {
+      return;
+    }
+  }
+
+  if (!entry) return;
+
+  try {
+    await voteComment(entry.id, input.isUpvote, input.accessToken, {
+      cid: entry.cid,
+      ownerId: input.ownerId ?? null,
+      getAccessToken: input.getAccessToken,
+    });
+  } catch {
+    /* fail-open: self-votes, duplicate votes, or transient errors never affect TopNews UX */
   }
 }
 

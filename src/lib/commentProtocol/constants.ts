@@ -13,6 +13,7 @@ import {
   isValidSolanaTxSig,
   itemIdFromTargetUrl,
   itemThreadTargetUrl as sdkItemThreadTargetUrl,
+  normalizeUrlTarget,
   validateCustomIndexerOrigin,
   type BodyFormat,
   type CanonicalCommentV1,
@@ -259,8 +260,30 @@ const CANONICAL_PUBLIC_ORIGIN = (
   .trim()
   .replace(/\/+$/, "");
 
+/** Client tag for TopNews headline root comments on the Comment Protocol ZK rollup. */
+export const HEADLINE_COMMENT_CLIENT = "topnews-headline";
+
 export function itemThreadTargetUrl(pathPrefix: string, itemId: string): CommentTarget {
   return sdkItemThreadTargetUrl(CANONICAL_PUBLIC_ORIGIN, pathPrefix, itemId);
+}
+
+/**
+ * Deterministic target URL for a TopNews headline submission itself (distinct from `/item/:id`
+ * so headlines are first-class signed `comment.v1` objects on the ZK rollup without appearing
+ * as duplicate comments inside their own discussion thread).
+ */
+export function headlineTargetUrl(pathPrefix: string, itemId: string): CommentTarget {
+  const cleanPrefix = pathPrefix
+    .split("/")
+    .filter((seg) => seg.length > 0 && seg !== "." && seg !== "..")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  const cleanItemId = itemId.trim();
+  const prefixPart = cleanPrefix ? `/${cleanPrefix}` : "";
+  const id = normalizeUrlTarget(
+    `${CANONICAL_PUBLIC_ORIGIN}${prefixPart}/headline/${encodeURIComponent(cleanItemId)}`,
+  );
+  return { type: "url", id };
 }
 
 export function protocolNodeToLegacyComment(

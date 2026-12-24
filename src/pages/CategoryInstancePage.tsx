@@ -11,6 +11,7 @@ import {
   pathPrefixForCategoryKey,
 } from "../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
+import { postHeadlineComment } from "../lib/commentProtocol/adapter";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 
 const CategoryJobSubmitForm = lazy(() => import("../components/category/CategoryJobSubmitForm"));
@@ -29,7 +30,7 @@ type DuplicateItemHit = {
 };
 
 export default function CategoryInstancePage() {
-  const { login, authenticated, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken, user } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -264,6 +265,25 @@ export default function CategoryInstancePage() {
         const details = await extractApiError(response, "");
         alert(details ? `Submit failed: ${details}` : "Submit failed. Please try again.");
         return;
+      }
+
+      const createdItem = (await response.json().catch(() => null)) as {
+        id?: string;
+        _id?: string;
+      } | null;
+      const createdItemId = String(createdItem?._id ?? createdItem?.id ?? "").trim();
+      if (createdItemId && user?.id) {
+        void postHeadlineComment({
+          itemId: createdItemId,
+          pathPrefix,
+          categoryKey,
+          title: submitTitle,
+          url: submitUrl,
+          text: submitText,
+          ownerId: user.id,
+          accessToken: token,
+          getAccessToken,
+        });
       }
 
       setSubmitTitleDraft("");

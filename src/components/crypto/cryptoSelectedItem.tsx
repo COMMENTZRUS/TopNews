@@ -142,6 +142,7 @@ const CryptoSelectedItem: React.FC<{
   }, []);
 
   const { voteItem: handleVote } = useItemVote<Item>({
+    pathPrefix: pathPrefixProp,
     onOptimisticPoints: handleOptimisticPoints,
     onServerItem: handleServerItem,
   });

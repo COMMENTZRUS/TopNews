@@ -1,9 +1,12 @@
 import { useCallback, useRef } from "react";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { apiFetch } from "../lib/apiClient";
+import { pathPrefixForCategoryKey } from "../lib/categoryInstances";
+import { voteHeadlineComment } from "../lib/commentProtocol/adapter";
 import { invalidateAllCachedFeeds } from "../lib/feedPrefetch";
 
 interface UseItemVoteOptions<T> {
+  pathPrefix?: string;
   onOptimisticPoints: (itemId: string, delta: number) => void;
   onServerItem?: (itemId: string, updated: T) => void;
   onMutatingChange?: (delta: 1 | -1) => void;
@@ -11,14 +14,16 @@ interface UseItemVoteOptions<T> {
 
 /**
  * Shared item upvote / unvote hook with per-item in-flight lock, optimistic updates,
- * automatic rollback on failure, and feed cache invalidation.
+ * automatic rollback on failure, feed cache invalidation, and non-blocking signed
+ * Comment Protocol `vote.v1` mirroring for ZK-verified daily board tallies.
  */
-export function useItemVote<T extends { points?: number }>({
+export function useItemVote<T extends { points?: number; category?: string }>({
+  pathPrefix,
   onOptimisticPoints,
   onServerItem,
   onMutatingChange,
 }: UseItemVoteOptions<T>) {
-  const { login, authenticated, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken, user } = usePrivy();
   const { markItemUpvotedLocal } = useViewerSession();
   const pendingIdsRef = useRef<Set<string>>(new Set());
 
@@ -54,6 +59,22 @@ export function useItemVote<T extends { points?: number }>({
           onServerItem(itemId, updated);
         }
         invalidateAllCachedFeeds();
+
+        const resolvedPathPrefix =
+          pathPrefix ||
+          (typeof updated?.category === "string" && updated.category.trim()
+            ? pathPrefixForCategoryKey(updated.category.trim())
+            : "");
+        if (resolvedPathPrefix) {
+          void voteHeadlineComment({
+            itemId,
+            pathPrefix: resolvedPathPrefix,
+            isUpvote,
+            accessToken: token,
+            ownerId: user?.id ?? null,
+            getAccessToken,
+          });
+        }
       } catch (error) {
         console.error("Vote error:", error);
         markItemUpvotedLocal(itemId, !isUpvote);
@@ -71,6 +92,8 @@ export function useItemVote<T extends { points?: number }>({
       onMutatingChange,
       onOptimisticPoints,
       onServerItem,
+      pathPrefix,
+      user?.id,
     ],
   );
 
