@@ -1,5 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import type { HandleVoteCommentOptions } from "../../hooks/useCommentVote";
+import { isPrivateHeadlineBoard } from "../../lib/commentProtocol/adapter";
 import type { LegacyComment } from "../../lib/commentProtocol/constants";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
@@ -13,7 +15,13 @@ import { HumanityVerifiedBadge } from "./HumanityVerifiedBadge";
 export interface CommentHeaderProps {
   comment: LegacyComment;
   isUpvoted: boolean;
-  onVote: (commentId: string, isUpvote: boolean, isLegacy?: boolean, cid?: string) => void;
+  onVote: (
+    commentId: string,
+    isUpvote: boolean,
+    isLegacy?: boolean,
+    cid?: string,
+    opts?: HandleVoteCommentOptions,
+  ) => void;
   voteClassVariant?: "comment" | "reply";
   authorLinkClassName?: string;
   isCollapsed?: boolean;
@@ -52,10 +60,15 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
   const isWinner =
     Boolean(bounty?.bountyAwardedTx) && bounty?.bountyWinnerCommentId === comment._id;
   const authorText = (comment.author ?? "").trim();
+  const canVote = !comment.isLegacy || isPrivateHeadlineBoard(comment.category);
+  const voteOpts: HandleVoteCommentOptions = {
+    category: comment.category,
+    isReply: Boolean(comment.isReply || voteClassVariant === "reply"),
+  };
 
   return (
     <span className="comhead">
-      {!isCollapsed && !comment.isLegacy ? (
+      {!isCollapsed && canVote ? (
         <span
           style={{
             fontSize: "10px",
@@ -70,7 +83,9 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
               visibility: isUpvoted ? "hidden" : "visible",
             }}
             id={comment._id}
-            onClick={() => void onVote(comment._id, true, comment.isLegacy, comment.cid)}
+            onClick={() =>
+              void onVote(comment._id, true, comment.isLegacy, comment.cid, voteOpts)
+            }
             src="/tpp.png"
             height="18"
             width="18"
@@ -199,7 +214,7 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
               </Link>{" "}
             </span>
           ) : null}
-          {!comment.isLegacy ? (
+          {canVote ? (
             <a
               style={{
                 visibility: isUpvoted ? "visible" : "hidden",
@@ -208,7 +223,9 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
               }}
               id={`${comment._id}$`}
               className={downVoteClass}
-              onClick={() => void onVote(comment._id, false, comment.isLegacy, comment.cid)}
+              onClick={() =>
+                void onVote(comment._id, false, comment.isLegacy, comment.cid, voteOpts)
+              }
             >
               | unvote
             </a>

@@ -217,8 +217,10 @@ export type LegacyComment = {
   categoryTag?: string | null;
   hasActiveStake?: boolean;
   commentKind?: string;
-  /** True when loaded from the legacy TopNews Postgres comments table. */
+  /** True when loaded from the legacy TopNews Postgres comments/replies tables. */
   isLegacy?: boolean;
+  /** True when this legacy record is a nested Reply (stored in the `Reply` table rather than `Comment`). */
+  isReply?: boolean;
 };
 
 export const CUSTOM_INDEXER_STORAGE_KEY = "cp_custom_indexer_origin_v1";

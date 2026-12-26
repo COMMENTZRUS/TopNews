@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   ComputeBudgetProgram,
@@ -477,6 +478,19 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       ).toBe("default-src 'none'; frame-ancestors 'none'");
       expect(ogItemHeaders.find((h) => h.key === "Vary")?.value).toBe("User-Agent");
 
+      // L-V3-6: /api/edge-feed and /api/edge-pool must explicitly override catch-all /(.*) CSP
+      for (const edgeSource of ["/api/edge-feed", "/api/edge-pool"]) {
+        const edgeIdx = headerRules.findIndex((h) => h.source === edgeSource);
+        expect(edgeIdx).toBeGreaterThan(globalRuleIdx);
+        const edgeHeaders = headerRules[edgeIdx].headers;
+        expect(
+          edgeHeaders.find((h) => h.key === "Content-Security-Policy")?.value,
+        ).toBe("default-src 'none'; sandbox");
+        expect(
+          edgeHeaders.find((h) => h.key === "X-Content-Type-Options")?.value,
+        ).toBe("nosniff");
+      }
+
       // Preserve toptop.network and www.toptop.network 301 permanent redirects
       const redirectHosts = (vercelConfig.redirects ?? [])
         .filter((r) => r.permanent === true && r.destination === "https://topnews.network/:path*")
@@ -517,17 +531,30 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
     });
   });
 
-  describe("index.html CSP + FTDP zero-PII autoCapture privacy configuration", () => {
-    it("externalizes all boot scripts with SRI on ftdp-snippet.js and preserves zero-PII autoCapture", () => {
+  describe("index.html CSP + self-hosted FTDP SRI + zero-PII autoCapture & workflow hardening", () => {
+    it("externalizes all boot scripts, self-hosts immutable FTDP snippet with exact sha384 SRI, and preserves zero-PII autoCapture (H-V3-3)", () => {
       const indexHtml = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
       // M-15: No inline executable <script> bodies in index.html
       const scriptBodies = Array.from(indexHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))
         .map((m) => m[1].trim())
         .filter((body) => body.length > 0);
       expect(scriptBodies).toEqual([]);
-      expect(indexHtml).toMatch(
-        /ftdp-snippet\.js"[^>]*integrity="sha384-[A-Za-z0-9+/=]+"[^>]*crossorigin="anonymous"/,
+
+      // H-V3-3: Self-hosted immutable FTDP snippet under public/sdk/ with exact matching sha384 SRI
+      const snippetPath = resolve(process.cwd(), "public/sdk/ftdp-snippet-v1.5.1.js");
+      expect(existsSync(snippetPath)).toBe(true);
+      const snippetBytes = readFileSync(snippetPath);
+      expect(snippetBytes.length).toBeGreaterThan(0);
+      const expectedSri = `sha384-${createHash("sha384").update(snippetBytes).digest("base64")}`;
+
+      expect(indexHtml).not.toContain("https://fairtradedata.org/sdk/ftdp-snippet.js");
+      const ftdpTagMatch = indexHtml.match(
+        /<script\s+[^>]*src="\/sdk\/ftdp-snippet-v1\.5\.1\.js"[^>]*>/,
       );
+      expect(ftdpTagMatch).not.toBeNull();
+      expect(ftdpTagMatch![0]).toContain(`integrity="${expectedSri}"`);
+      expect(ftdpTagMatch![0]).toContain('crossorigin="anonymous"');
+      expect(ftdpTagMatch![0]).toContain("defer");
 
       const bootFtdp = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
       const autoCaptureMatch = bootFtdp.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
@@ -538,6 +565,18 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(block).toMatch(/scrollDepth\s*:\s*true/);
       expect(block).toMatch(/forms\s*:\s*false/);
       expect(block).toMatch(/cookies\s*:\s*false/);
+    });
+
+    it("enforces persist-credentials: false on every actions/checkout step in GitHub workflows (L-V3-17)", () => {
+      for (const wfFile of [".github/workflows/ci.yml", ".github/workflows/security.yml"]) {
+        const yml = readFileSync(resolve(process.cwd(), wfFile), "utf8");
+        const checkoutBlocks = yml.split(/-\s+uses:\s*actions\/checkout@/).slice(1);
+        expect(checkoutBlocks.length).toBeGreaterThan(0);
+        for (const block of checkoutBlocks) {
+          const stepSection = block.split(/\n\s+-\s+(?:uses|name):/)[0];
+          expect(stepSection).toMatch(/persist-credentials:\s*false/);
+        }
+      }
     });
   });
 
@@ -887,7 +926,7 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         ),
       ).toThrow(/invalid Arweave TX ID/i);
 
-      // M-8: ingestVerifiedRecord matches ingestedComments string[]
+      // M-8 & L-V3-7: ingestVerifiedRecord requires exact recordId match and rejects numeric shortcut
       expect(
         ingestVerifiedRecord(
           { ok: true, ingestedComments: ["a".repeat(64)] },
@@ -897,6 +936,18 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(
         ingestVerifiedRecord(
           { ok: true, ingestedComments: ["d".repeat(64)] },
+          "a".repeat(64),
+        ),
+      ).toBe(false);
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: 1 },
+          "a".repeat(64),
+        ),
+      ).toBe(false);
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: 5 },
           "a".repeat(64),
         ),
       ).toBe(false);

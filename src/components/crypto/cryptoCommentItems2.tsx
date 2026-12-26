@@ -5,7 +5,11 @@ import { useCommentVote } from "../../hooks/useCommentVote";
 import RenderReplies from "./renderReplies";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
-import { fetchRecentComments, type LegacyComment } from "../../lib/commentProtocol/adapter";
+import {
+  fetchRecentComments,
+  isPrivateHeadlineBoard,
+  type LegacyComment,
+} from "../../lib/commentProtocol/adapter";
 import { CommentHeader } from "../commentProtocol/CommentHeader";
 
 type CommentsPageProps = { categoryKey?: string; pathPrefix?: string };
@@ -66,12 +70,18 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
     );
   }, []);
 
-  const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustPoints });
+  const { handleVoteComment } = useCommentVote({
+    onAdjustPoints: adjustPoints,
+    categoryKey: apiCategory,
+    pathPrefix: basePathPrefix,
+  });
 
   return (
     <div>
       {comments.map((comment) => {
-        const isUpvoted = !comment.isLegacy && upvotedSubmissionIds.has(comment._id);
+        const canVote =
+          !comment.isLegacy || isPrivateHeadlineBoard(comment.category, basePathPrefix);
+        const isUpvoted = canVote && upvotedSubmissionIds.has(comment._id);
         const itemId = String(comment.item ?? "").trim();
         const replyQuery = itemId ? `?item=${encodeURIComponent(itemId)}` : "";
 

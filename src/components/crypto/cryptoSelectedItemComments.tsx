@@ -9,6 +9,7 @@ import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import {
   fetchItemThreadComments,
+  isPrivateHeadlineBoard,
   type LegacyComment,
   type ThreadReadMeta,
 } from "../../lib/commentProtocol/adapter";
@@ -88,7 +89,8 @@ const SelectedItemComments: React.FC<{
   const legacyIdsRef = useRef<string[] | undefined>(undefined);
   legacyIdsRef.current = legacyCommentIds ?? undefined;
 
-  const needsAuthForLegacy = Boolean(legacyIdsKey) && authenticated;
+  const isPrivateBoard = isPrivateHeadlineBoard(categoryKeyProp, resolvedPathPrefix);
+  const needsAuthForLegacy = (Boolean(legacyIdsKey) || isPrivateBoard) && authenticated;
 
   // M7: Reset per-thread UI state when navigating between items.
   useEffect(() => {
@@ -201,7 +203,11 @@ const SelectedItemComments: React.FC<{
     }
   }, []);
 
-  const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustCommentPoints });
+  const { handleVoteComment } = useCommentVote({
+    onAdjustPoints: adjustCommentPoints,
+    categoryKey: categoryKeyProp,
+    pathPrefix: resolvedPathPrefix,
+  });
 
   const handleBountyAwarded = useCallback(
     (winnerCommentId: string, txSignature: string) => {
@@ -247,8 +253,8 @@ const SelectedItemComments: React.FC<{
         filter={threadFilter}
         onSortChange={setThreadSort}
         onFilterChange={setThreadFilter}
-        pathPrefix={resolvedPathPrefix}
-        itemId={routeItemId}
+        pathPrefix={isPrivateBoard ? undefined : resolvedPathPrefix}
+        itemId={isPrivateBoard ? undefined : routeItemId}
       />
       {readMeta?.readError ? (
         <div
@@ -307,17 +313,22 @@ const SelectedItemComments: React.FC<{
           )}
         </div>
       ) : null}
-      <ForceIncludeWatchdogBar
-        pathPrefix={resolvedPathPrefix}
-        itemId={routeItemId}
-        loadedComments={indexerComments}
-        threadLoaded={threadLoaded}
-        filterIsAll={threadFilter === "all"}
-        onIngested={() => setLocalRefresh((n) => n + 1)}
-      />
+      {!isPrivateBoard ? (
+        <ForceIncludeWatchdogBar
+          pathPrefix={resolvedPathPrefix}
+          itemId={routeItemId}
+          loadedComments={indexerComments}
+          threadLoaded={threadLoaded}
+          filterIsAll={threadFilter === "all"}
+          onIngested={() => setLocalRefresh((n) => n + 1)}
+        />
+      ) : null}
       {pageComments.map((comment) => {
         if (!comment) return null;
-        const isUpvoted = !comment.isLegacy && upvotedSubmissionIds.has(comment._id);
+        const isPrivateComment =
+          isPrivateBoard || isPrivateHeadlineBoard(comment.category, resolvedPathPrefix);
+        const isUpvoted =
+          (!comment.isLegacy || isPrivateComment) && upvotedSubmissionIds.has(comment._id);
         const isCollapsed = collapsedIds.has(comment._id);
         const hiddenCount = 1 + countCommentTree(comment);
         const resolvedItemId = String(routeItemId || comment.item || "");
@@ -367,7 +378,7 @@ const SelectedItemComments: React.FC<{
                       </p>
                       {replyingToId === comment._id ? (
                         <InlineReplyBox
-                          parentId={comment.isLegacy ? null : comment._id}
+                          parentId={comment.isLegacy && !isPrivateComment ? null : comment._id}
                           parentAuthor={comment.author}
                           parentAuthorWallet={comment.authorOwnerWallet || comment.authorWallet}
                           itemId={resolvedItemId}

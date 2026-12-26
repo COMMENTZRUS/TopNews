@@ -309,7 +309,6 @@ export function ingestVerifiedRecord(
   if (Array.isArray(res.commentIds) && res.commentIds.includes(recordId)) return true;
   if (Array.isArray(res.ingestedIds) && res.ingestedIds.includes(recordId)) return true;
   if (Array.isArray(res.ingestedComments) && res.ingestedComments.includes(recordId)) return true;
-  if (typeof res.ingestedComments === "number" && res.ingestedComments > 0) return true;
   return false;
 }
 
@@ -549,7 +548,8 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
               return;
             }
             setWatchdogPosts(await loadWatchdogPosts());
-            setIngestedTxSig(txSig);
+            setManualTxSig(txSig);
+            setIngestedTxSig(null);
             setStatusMsg(
               "Solana TX confirmed, but the indexer has not confirmed this comment ID yet. Keeping your local backup — paste the TX signature below to retry ingestion.",
             );
@@ -595,13 +595,18 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       if (activeRecord && ingestVerifiedRecord(ingestRes, activeRecord.id)) {
         const remaining = await removeWatchdogPost(activeRecord.id);
         setWatchdogPosts(remaining);
-      } else {
-        setWatchdogPosts(await loadWatchdogPosts());
+        setPrepared(null);
+        setManualTxSig("");
+        setIngestedTxSig(sig);
+        setStatusMsg(null);
+        onIngested();
+        return;
       }
-      setPrepared(null);
-      setManualTxSig("");
-      setIngestedTxSig(sig);
-      setStatusMsg(null);
+      setWatchdogPosts(await loadWatchdogPosts());
+      setIngestedTxSig(null);
+      setStatusMsg(
+        "Solana TX confirmed, but the indexer has not confirmed this comment ID yet. Keeping your local backup — paste the TX signature below to retry ingestion.",
+      );
       onIngested();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to ingest force-include TX.");

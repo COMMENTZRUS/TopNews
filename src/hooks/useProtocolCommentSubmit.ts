@@ -6,7 +6,11 @@ import {
   useWallets,
   type WalletLike,
 } from "../assets/providers/authBridge";
-import { postItemComment, type LegacyComment } from "../lib/commentProtocol/adapter";
+import {
+  isPrivateHeadlineBoard,
+  postItemComment,
+  type LegacyComment,
+} from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
 import { selectSolanaWallet } from "../lib/usdcTransfers";
 import { detectWalletChain } from "../lib/walletNormalize";
@@ -31,10 +35,10 @@ function getSolanaWallets(wallets: WalletLike[]): WalletLike[] {
 /**
  * Selects the best Solana wallet for direct `signMessage` fallback:
  * prefers a live connected `solanaWallets` entry (`signerSource === "live"`, e.g. embedded
- * or actively connected external wallet) over a disconnected external wallet synthesized
- * from `user.linkedAccounts` (`signerSource === "linked"`).
+ * or actively connected external wallet) and returns `null` rather than falling back to a
+ * disconnected external wallet synthesized from `user.linkedAccounts` (`signerSource === "linked"`).
  */
-function selectConnectedSolanaFallbackWallet(wallets: WalletLike[]): WalletLike | null {
+export function selectConnectedSolanaFallbackWallet(wallets: WalletLike[]): WalletLike | null {
   const solWallets = getSolanaWallets(wallets);
   if (solWallets.length === 0) return null;
   const connectedEmbedded = solWallets.find(
@@ -48,11 +52,12 @@ function selectConnectedSolanaFallbackWallet(wallets: WalletLike[]): WalletLike 
   if (firstLiveExternal) {
     return firstLiveExternal;
   }
-  return connectedEmbedded ?? selectSolanaWallet(wallets);
+  return connectedEmbedded ?? null;
 }
 
 /**
- * Shared submit hook for Comment Protocol comments & replies.
+ * Shared submit hook for Comment Protocol comments & replies (and private `a-rich-mans-news`
+ * comments/replies routed exclusively to `TopNews-API`).
  * Handles auth/readiness checks, strict Solana wallet selection (with lazy `ensureSolanaWallet`
  * fallback), synchronous in-flight posting lock, signing, and error state.
  */
@@ -91,19 +96,43 @@ export function useProtocolCommentSubmit() {
           return null;
         }
 
-        const primarySolanaWallet = selectSolanaWallet(wallets);
-        const fallbackSolanaWallet = selectConnectedSolanaFallbackWallet(wallets);
         const ownerId = user?.id ?? null;
 
-        const existingWalletAddress =
-          fallbackSolanaWallet?.address ||
-          fallbackSolanaWallet?.walletAddress ||
+        // H-V3-1: Private `a-rich-mans-news` board posts strictly via TopNews-API with Bearer auth
+        // (zero Solana wallet requirement, zero wallet signing, zero Comment Protocol calls).
+        if (isPrivateHeadlineBoard(null, input.pathPrefix)) {
+          const token = await getAccessToken();
+          return await postItemComment({
+            body: trimmed,
+            pathPrefix: input.pathPrefix,
+            itemId: input.itemId,
+            parentId: input.parentId ?? null,
+            parentAuthor: input.parentAuthor ?? null,
+            parentAuthorWallet: input.parentAuthorWallet ?? null,
+            authorLabel: username,
+            accessToken: token,
+            ownerId,
+            getAccessToken,
+          });
+        }
+
+        const primarySolanaWallet = selectSolanaWallet(wallets);
+        const fallbackSolanaWallet = selectConnectedSolanaFallbackWallet(wallets);
+
+        // L-V3-8: Keep `primarySolanaWallet` solely for `ownerWallet` metadata; pass ONLY a live
+        // connected wallet as the direct-signing fallback address so `adapter.ts` invokes `ensureWallet()`.
+        const ownerWalletAddress =
           primarySolanaWallet?.address ||
           primarySolanaWallet?.walletAddress ||
           null;
 
+        const existingFallbackWalletAddress =
+          fallbackSolanaWallet?.address ||
+          fallbackSolanaWallet?.walletAddress ||
+          null;
+
         const walletAddress =
-          existingWalletAddress || (!ownerId ? await ensureSolanaWallet() : null);
+          existingFallbackWalletAddress || (!ownerId ? await ensureSolanaWallet() : null);
 
         if (!ownerId && !walletAddress) {
           setPostError(
@@ -112,10 +141,11 @@ export function useProtocolCommentSubmit() {
           return null;
         }
 
+        const connectedEmbeddedWallet = getSolanaWallets(wallets).find(
+          (w) => w.isEmbedded && w.signerSource === "live",
+        );
         const connectedEmbeddedAddress =
-          getSolanaWallets(wallets).find(
-            (w) => w.isEmbedded && w.signerSource === "live",
-          )?.address ?? null;
+          connectedEmbeddedWallet?.address || connectedEmbeddedWallet?.walletAddress || null;
 
         const token = await getAccessToken();
         const created = await postItemComment({
@@ -126,6 +156,7 @@ export function useProtocolCommentSubmit() {
           parentAuthor: input.parentAuthor ?? null,
           parentAuthorWallet: input.parentAuthorWallet ?? null,
           walletAddress,
+          ownerWallet: ownerWalletAddress,
           // H6: Lazily ensure an embedded Solana wallet inside the direct-signing fallback
           // path even when `ownerId` is truthy (e.g. email users if delegated session fails).
           ensureWallet: async () => {
@@ -149,9 +180,7 @@ export function useProtocolCommentSubmit() {
             );
             return signature;
           },
-          signTransaction: solanaSignTransactionFromWallet(
-            fallbackSolanaWallet ?? primarySolanaWallet,
-          ),
+          signTransaction: solanaSignTransactionFromWallet(fallbackSolanaWallet),
         });
         return created;
       } catch (err) {

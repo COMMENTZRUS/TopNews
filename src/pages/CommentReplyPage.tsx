@@ -6,7 +6,11 @@ import { CommentPostError } from "../components/commentProtocol/CommentPostError
 import { HumanityPayoutPrompt } from "../components/commentProtocol/HumanityPayoutPrompt";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
-import { fetchSingleComment, type LegacyComment } from "../lib/commentProtocol/adapter";
+import {
+  fetchSingleComment,
+  isPrivateHeadlineBoard,
+  type LegacyComment,
+} from "../lib/commentProtocol/adapter";
 import { CATEGORY_INSTANCES, matchCategoryByPathname } from "../lib/categoryInstances";
 import { itemThreadHref } from "../lib/itemThreadPath";
 
@@ -81,11 +85,12 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
       );
       return;
     }
+    const isPrivateBoard = isPrivateHeadlineBoard(comment.category, pathPrefix);
     const created = await submitComment({
       body: bodyInput,
       pathPrefix,
       itemId: resolvedItemId,
-      parentId: comment.isLegacy ? null : id || null,
+      parentId: comment.isLegacy && !isPrivateBoard ? null : id || null,
       parentAuthor: comment.author ?? null,
       parentAuthorWallet: comment.authorOwnerWallet ?? comment.authorWallet ?? null,
       missingWalletMessage: "Connect a Solana wallet to post replies.",
@@ -118,6 +123,7 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
                         comment={comment}
                         loading={loading}
                         showContextLink={!isReply}
+                        isReply={isReply}
                         onAdjustPoints={handleAdjustPoints}
                       />
                     </td>

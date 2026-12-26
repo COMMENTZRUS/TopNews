@@ -42,20 +42,27 @@ export function useItemVote<
         login();
         return;
       }
-      const token = await getAccessToken();
-      if (!token) {
-        login();
-        return;
-      }
 
+      // M-V3-10: Acquire synchronous per-item ref lock before any await to prevent double-vote races.
       pendingIdsRef.current.add(itemId);
-      onMutatingChange?.(1);
       const delta = isUpvote ? 1 : -1;
-      markItemUpvotedLocal(itemId, isUpvote);
-      onOptimisticPoints(itemId, delta);
+      let appliedOptimistic = false;
+      let incrementedMutating = false;
 
       const endpoint = isUpvote ? "upVote" : "downVote";
       try {
+        const token = await getAccessToken();
+        if (!token) {
+          login();
+          return;
+        }
+
+        onMutatingChange?.(1);
+        incrementedMutating = true;
+        markItemUpvotedLocal(itemId, isUpvote);
+        onOptimisticPoints(itemId, delta);
+        appliedOptimistic = true;
+
         const response = await apiFetch(`/items/${endpoint}/${encodeURIComponent(itemId)}`, {
           method: "PUT",
           token,
@@ -92,11 +99,15 @@ export function useItemVote<
         }
       } catch (error) {
         console.error("Vote error:", error);
-        markItemUpvotedLocal(itemId, !isUpvote);
-        onOptimisticPoints(itemId, -delta);
+        if (appliedOptimistic) {
+          markItemUpvotedLocal(itemId, !isUpvote);
+          onOptimisticPoints(itemId, -delta);
+        }
       } finally {
         pendingIdsRef.current.delete(itemId);
-        onMutatingChange?.(-1);
+        if (incrementedMutating) {
+          onMutatingChange?.(-1);
+        }
       }
     },
     [

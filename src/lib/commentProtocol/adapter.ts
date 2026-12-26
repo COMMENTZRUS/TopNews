@@ -39,7 +39,7 @@ import {
   type ProtocolCommentProof,
 } from "./constants";
 import { ensureOnChainProfile } from "./profile";
-import { apiFetch } from "../apiClient";
+import { apiFetch, extractApiError } from "../apiClient";
 import { categoryKeyForPathPrefix } from "../categoryInstances";
 import { invalidateAllCachedFeeds } from "../feedPrefetch";
 import {
@@ -57,6 +57,18 @@ const noStoreFetch: typeof fetch = (input, init) =>
 const client = new CommentProtocolClient(getCommentProtocolApiBase(), TOPNEWS_APP_ID, {
   fetchImpl: noStoreFetch,
 });
+
+const PRIVATE_TOPNEWS_BOARD = "a-rich-mans-news";
+
+export function isPrivateHeadlineBoard(
+  categoryKey?: string | null,
+  pathPrefix?: string | null,
+): boolean {
+  const normCat = (categoryKey ?? "").trim().toLowerCase().replace(/^\/+|\/+$/g, "");
+  if (normCat === PRIVATE_TOPNEWS_BOARD) return true;
+  const normPrefix = (pathPrefix ?? "").trim().toLowerCase().replace(/^\/+|\/+$/g, "");
+  return normPrefix === PRIVATE_TOPNEWS_BOARD;
+}
 
 export type ThreadReadMeta = {
   customIndexerOrigin: string | null;
@@ -187,6 +199,8 @@ type LegacyApiCommentRow = {
   author?: string;
   comment?: string;
   reply?: string;
+  commentId?: string;
+  parentReply?: string | null;
   createdAt?: string;
   points?: number;
   replies?: Array<string | LegacyApiCommentRow>;
@@ -198,20 +212,32 @@ function mapLegacyRow(
   row: LegacyApiCommentRow,
   fallbackCategory: string,
   fallbackItemId: string,
+  isReply = false,
 ): LegacyComment {
   const rawReplies = Array.isArray(row.replies) ? row.replies : [];
   const replyIds: string[] = [];
   const replyNodes: LegacyComment[] = [];
+  const resolvedCategory =
+    (typeof row.category === "string" && row.category.trim()) || fallbackCategory;
+  const resolvedItem =
+    (typeof row.item === "string" && row.item.trim()) || fallbackItemId;
 
   for (const r of rawReplies) {
     if (typeof r === "string") {
       replyIds.push(r);
     } else if (r && typeof r === "object") {
-      const mapped = mapLegacyRow(r, row.category || fallbackCategory, row.item || fallbackItemId);
+      const mapped = mapLegacyRow(r, resolvedCategory, resolvedItem, true);
       replyIds.push(mapped._id);
       replyNodes.push(mapped);
     }
   }
+
+  const resolvedIsReply =
+    isReply ||
+    (row.comment === undefined &&
+      (row.reply !== undefined || Boolean(row.commentId) || row.parentReply !== undefined));
+
+  const parentId = resolvedIsReply ? (row.parentReply ?? row.commentId ?? null) : null;
 
   return {
     _id: String(row._id ?? row.id ?? ""),
@@ -221,9 +247,11 @@ function mapLegacyRow(
     points: Number(row.points ?? 0),
     replies: replyIds,
     ...(replyNodes.length > 0 ? { replyNodes } : {}),
-    item: String(row.item ?? fallbackItemId),
-    category: String(row.category ?? fallbackCategory),
+    ...(parentId ? { parentId } : {}),
+    item: resolvedItem,
+    category: resolvedCategory,
     isLegacy: true,
+    ...(resolvedIsReply ? { isReply: true } : {}),
   };
 }
 
@@ -299,7 +327,7 @@ export async function fetchLegacyRepliesByIds(
         if (!Array.isArray(rows)) return [];
         return rows
           .filter((r) => r && (r._id || r.id))
-          .map((r) => mapLegacyRow(r, cat, resolvedItem));
+          .map((r) => mapLegacyRow(r, cat, resolvedItem, true));
       } catch {
         return [];
       }
@@ -537,6 +565,169 @@ async function fetchDualOriginProtocolThreads(
   return { comments: combined, expectedHashById };
 }
 
+const MAX_PRIVATE_REPLY_HYDRATION_DEPTH = 10;
+
+async function hydratePrivateReplyTrees(
+  comments: LegacyComment[],
+  itemId: string,
+  accessToken?: string | null,
+): Promise<LegacyComment[]> {
+  const pendingIds = new Set<string>();
+  const collectMissing = (nodes: LegacyComment[]) => {
+    for (const node of nodes) {
+      const existing = new Set((node.replyNodes ?? []).map((r) => r._id));
+      for (const rid of node.replies ?? []) {
+        if (rid && !existing.has(rid)) pendingIds.add(rid);
+      }
+      if (node.replyNodes?.length) {
+        collectMissing(node.replyNodes);
+      }
+    }
+  };
+  collectMissing(comments);
+  if (pendingIds.size === 0) return comments;
+
+  const replyById = new Map<string, LegacyComment>();
+  const fetchedIds = new Set<string>();
+  let frontier = Array.from(pendingIds);
+
+  for (let depth = 0; depth < MAX_PRIVATE_REPLY_HYDRATION_DEPTH && frontier.length > 0; depth++) {
+    const batchIds = frontier.filter((rid) => !fetchedIds.has(rid));
+    if (batchIds.length === 0) break;
+    for (const rid of batchIds) fetchedIds.add(rid);
+
+    const fetched = await fetchLegacyRepliesByIds(
+      batchIds,
+      PRIVATE_TOPNEWS_BOARD,
+      itemId,
+      accessToken,
+    );
+    const nextFrontier: string[] = [];
+    const registerTree = (node: LegacyComment): LegacyComment => {
+      const normalized: LegacyComment = {
+        ...node,
+        category: PRIVATE_TOPNEWS_BOARD,
+        item: node.item || itemId,
+        isLegacy: true,
+        isReply: true,
+        ...(node.replyNodes ? { replyNodes: node.replyNodes.map(registerTree) } : {}),
+      };
+      if (normalized._id) {
+        replyById.set(normalized._id, normalized);
+      }
+      const hydratedChildIds = new Set((normalized.replyNodes ?? []).map((c) => c._id));
+      for (const childId of normalized.replies ?? []) {
+        if (childId && !hydratedChildIds.has(childId) && !fetchedIds.has(childId)) {
+          nextFrontier.push(childId);
+        }
+      }
+      return normalized;
+    };
+    for (const row of fetched) {
+      registerTree(row);
+    }
+    frontier = nextFrontier;
+  }
+
+  const attachTree = (node: LegacyComment, visited: Set<string>): LegacyComment => {
+    const existingById = new Map((node.replyNodes ?? []).map((r) => [r._id, r]));
+    const attached: LegacyComment[] = [];
+    for (const rid of node.replies ?? []) {
+      if (!rid || visited.has(rid)) continue;
+      const child = existingById.get(rid) ?? replyById.get(rid);
+      if (!child) continue;
+      const nextVisited = new Set(visited);
+      nextVisited.add(rid);
+      attached.push(attachTree(child, nextVisited));
+    }
+    if (attached.length === 0 && node.replyNodes?.length) {
+      for (const child of node.replyNodes) {
+        if (!child._id || visited.has(child._id)) continue;
+        const nextVisited = new Set(visited);
+        nextVisited.add(child._id);
+        attached.push(attachTree(child, nextVisited));
+      }
+    }
+    return {
+      ...node,
+      category: PRIVATE_TOPNEWS_BOARD,
+      item: node.item || itemId,
+      isLegacy: true,
+      ...(attached.length > 0 ? { replyNodes: attached } : {}),
+    };
+  };
+
+  return comments.map((c) => attachTree(c, new Set(c._id ? [c._id] : [])));
+}
+
+function sortPrivateBoardComments(nodes: LegacyComment[], sort: ThreadSort): LegacyComment[] {
+  if (sort === "reputation") return nodes;
+  const sorted = [...nodes];
+  if (sort === "newest") {
+    sorted.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
+  } else if (sort === "verified_human_first") {
+    sorted.sort((a, b) => {
+      const hDiff = Number(Boolean(b.humanityVerified)) - Number(Boolean(a.humanityVerified));
+      if (hDiff !== 0) return hDiff;
+      const scoreDiff =
+        (b.points ?? 0) + (b.reputationUsdc ?? 0) - ((a.points ?? 0) + (a.reputationUsdc ?? 0));
+      if (scoreDiff !== 0) return scoreDiff;
+      return Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "");
+    });
+  }
+  return sorted;
+}
+
+async function fetchPrivateBoardThreadComments(
+  itemId: string,
+  legacyCommentIds: string[] | undefined,
+  accessToken: string | null | undefined,
+  sort: ThreadSort,
+): Promise<LegacyComment[]> {
+  let resolvedIds: string[] = Array.isArray(legacyCommentIds) ? legacyCommentIds : [];
+
+  try {
+    const itemRes = await apiFetch(`/items/${encodeURIComponent(itemId)}`, {
+      method: "GET",
+      token: accessToken,
+      cache: "no-store",
+    });
+    if (itemRes.ok) {
+      const itemDoc = (await itemRes.json().catch(() => null)) as {
+        comments?: unknown;
+      } | null;
+      if (Array.isArray(itemDoc?.comments)) {
+        resolvedIds = itemDoc.comments
+          .map((cid) => String(cid || "").trim())
+          .filter(Boolean);
+      }
+    }
+  } catch {
+    /* fall back to caller-supplied legacyCommentIds */
+  }
+
+  if (resolvedIds.length === 0) return [];
+
+  const baseComments = await fetchLegacyCommentsByIds(
+    resolvedIds,
+    PRIVATE_TOPNEWS_BOARD,
+    itemId,
+    accessToken,
+  );
+  if (baseComments.length === 0) return [];
+
+  const normalizedComments = baseComments.map((c) => ({
+    ...c,
+    category: PRIVATE_TOPNEWS_BOARD,
+    item: c.item || itemId,
+    isLegacy: true,
+  }));
+
+  const hydrated = await hydratePrivateReplyTrees(normalizedComments, itemId, accessToken);
+  const enriched = await enrichCommentsWithAuthors(hydrated, sort === "reputation");
+  return sortPrivateBoardComments(enriched, sort);
+}
+
 export async function fetchItemThreadComments(
   pathPrefix?: string,
   itemId?: string,
@@ -551,16 +742,33 @@ export async function fetchItemThreadComments(
 ): Promise<LegacyComment[]> {
   const prefix = pathPrefix ?? getPathPrefix();
   const id = itemId ?? getItemId();
+  const cat = category ?? categoryKeyForPathPrefix(prefix);
+  const isPrivateBoard = isPrivateHeadlineBoard(cat, prefix);
+
   if (!id) {
     opts?.onReadMeta?.({
-      customIndexerOrigin: loadCustomIndexerOrigin(),
+      customIndexerOrigin: isPrivateBoard ? null : loadCustomIndexerOrigin(),
       readError: null,
       usedFallbackToCanonical: false,
     });
     return [];
   }
 
-  const cat = category ?? categoryKeyForPathPrefix(prefix);
+  // H-V3-1: Private `a-rich-mans-news` threads NEVER call public Comment Protocol or any custom indexer.
+  if (isPrivateBoard) {
+    opts?.onReadMeta?.({
+      customIndexerOrigin: null,
+      readError: null,
+      usedFallbackToCanonical: false,
+    });
+    return fetchPrivateBoardThreadComments(
+      id,
+      legacyCommentIds,
+      accessToken,
+      opts?.sort ?? "reputation",
+    );
+  }
+
   const threadOpts = {
     sort: opts?.sort ?? "reputation",
     filter: opts?.filter ?? "all",
@@ -695,6 +903,7 @@ export async function postItemComment(input: {
   parentAuthorWallet?: string | null;
   signMessage?: (message: string, address: string) => Promise<string>;
   walletAddress?: string | null;
+  ownerWallet?: string | null;
   ensureWallet?: () => Promise<string | null>;
   authorLabel?: string;
   accessToken?: string | null;
@@ -705,7 +914,6 @@ export async function postItemComment(input: {
   const prefix = input.pathPrefix ?? getPathPrefix();
   const id = input.itemId ?? getItemId();
   const resolvedCategory = categoryKeyForPathPrefix(prefix);
-  const target = itemThreadTargetUrl(prefix, id);
 
   const cleanParentId =
     input.parentId && isValidCommentId(input.parentId) ? input.parentId.trim() : null;
@@ -722,7 +930,68 @@ export async function postItemComment(input: {
   };
 
   const cleanAuthorLabel = input.authorLabel?.trim() || undefined;
-  let ownerWallet = input.walletAddress?.trim() || undefined;
+
+  // H-V3-1: Private `a-rich-mans-news` board posts strictly to TopNews-API with Bearer auth
+  // (zero wallet signing, zero Comment Protocol calls, zero Watchdog/L1 mirroring).
+  if (isPrivateHeadlineBoard(resolvedCategory, prefix)) {
+    const token = await resolveFreshAccessToken();
+    if (!token) {
+      throw new Error("Sign in to post on A Rich Man's News.");
+    }
+
+    if (!cleanParentId) {
+      if (!id) {
+        throw new Error("Missing story item ID.");
+      }
+      const res = await apiFetch("/comments", {
+        method: "POST",
+        token,
+        json: { itemId: id, comment: input.body },
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, `Failed to post comment (${res.status})`));
+      }
+      const row = (await res.json()) as LegacyApiCommentRow;
+      invalidateAllCachedFeeds();
+      const mapped = mapLegacyRow(row, PRIVATE_TOPNEWS_BOARD, id, false);
+      return {
+        ...mapped,
+        author: mapped.author || cleanAuthorLabel || "",
+        hasCanonicalAuthor: Boolean(mapped.author || cleanAuthorLabel),
+        category: PRIVATE_TOPNEWS_BOARD,
+        item: mapped.item || id,
+        isLegacy: true,
+        replyNodes: mapped.replyNodes ?? [],
+      };
+    }
+
+    const res = await apiFetch("/replies", {
+      method: "POST",
+      token,
+      json: { parentId: cleanParentId, reply: input.body },
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `Failed to post reply (${res.status})`));
+    }
+    const row = (await res.json()) as LegacyApiCommentRow;
+    invalidateAllCachedFeeds();
+    const mapped = mapLegacyRow(row, PRIVATE_TOPNEWS_BOARD, id, true);
+    return {
+      ...mapped,
+      author: mapped.author || cleanAuthorLabel || "",
+      hasCanonicalAuthor: Boolean(mapped.author || cleanAuthorLabel),
+      category: PRIVATE_TOPNEWS_BOARD,
+      item: mapped.item || id,
+      parentId: mapped.parentId ?? cleanParentId,
+      isLegacy: true,
+      isReply: true,
+      replyNodes: mapped.replyNodes ?? [],
+    };
+  }
+
+  const target = itemThreadTargetUrl(prefix, id);
+  const directSigningWallet = input.walletAddress?.trim() || undefined;
+  let ownerWallet = input.ownerWallet?.trim() || directSigningWallet;
 
   const buildAppContext = (wallet?: string): Record<string, string> | undefined => {
     const ctx: Record<string, string> = {};
@@ -733,7 +1002,7 @@ export async function postItemComment(input: {
 
   let signed: CanonicalCommentV1 | null = null;
   let posted: PostedCommentResult | null = null;
-  let authorWalletUsed = ownerWallet || "";
+  let authorWalletUsed = directSigningWallet || ownerWallet || "";
   let usedDelegatedSession = false;
 
   // Prefer silent ephemeral Ed25519 delegated session keys (zero wallet popups, even with Phantom linked).
@@ -779,15 +1048,19 @@ export async function postItemComment(input: {
   }
 
   // Fallback to direct wallet signing if delegated session minting is unavailable.
+  // L-V3-8: Only use `directSigningWallet` (live connected wallet) directly; otherwise invoke
+  // `ensureWallet()` rather than attempting to sign with a disconnected `linked` ownerWallet.
   if (!signed || !posted) {
     const fallbackWallet =
-      ownerWallet ||
+      directSigningWallet ||
       (input.ensureWallet ? (await input.ensureWallet().catch(() => null))?.trim() || undefined : undefined);
     if (!fallbackWallet || !input.signMessage) {
       throw new Error("Could not initialize signing session. Please sign in again.");
     }
-    ownerWallet = fallbackWallet;
-    const appContext = buildAppContext(fallbackWallet);
+    if (!ownerWallet) {
+      ownerWallet = fallbackWallet;
+    }
+    const appContext = buildAppContext(ownerWallet);
     const unsigned = await buildUnsignedCommentAsync({
       author: fallbackWallet,
       target,
@@ -964,6 +1237,28 @@ export async function postItemComment(input: {
   };
 }
 
+export async function votePrivateBoardComment(
+  commentId: string,
+  isUpvote: boolean,
+  accessToken: string,
+  opts?: { isReply?: boolean },
+): Promise<void> {
+  if (!isValidCommentId(commentId)) {
+    throw new Error("Invalid commentId");
+  }
+  const cleanId = commentId.trim();
+  const resource = opts?.isReply ? "replies" : "comments";
+  const action = isUpvote ? "upVote" : "downVote";
+  const res = await apiFetch(`/${resource}/${action}/${encodeURIComponent(cleanId)}`, {
+    method: "PUT",
+    token: accessToken,
+    json: {},
+  });
+  if (!res.ok) {
+    throw new Error(await extractApiError(res, `Private board vote failed (${res.status})`));
+  }
+}
+
 export async function voteComment(
   commentId: string,
   isUpvote: boolean,
@@ -972,10 +1267,19 @@ export async function voteComment(
     cid?: string;
     ownerId?: string | null;
     getAccessToken?: () => Promise<string | null>;
+    category?: string | null;
+    pathPrefix?: string | null;
+    isReply?: boolean;
   },
 ): Promise<void> {
   if (!isValidCommentId(commentId)) {
     throw new Error("Invalid commentId");
+  }
+  if (isPrivateHeadlineBoard(opts?.category, opts?.pathPrefix)) {
+    await votePrivateBoardComment(commentId, isUpvote, accessToken, {
+      isReply: Boolean(opts?.isReply),
+    });
+    return;
   }
   const cleanId = commentId.trim();
   // C-4: TopNews UI has upvote + unvote (retract); never cast a -1 downvote on unvote.
@@ -1043,22 +1347,11 @@ export async function voteComment(
   }
 }
 
-const PRIVATE_TOPNEWS_BOARD = "a-rich-mans-news";
 const MAX_HEADLINE_CACHE_ENTRIES = 500;
 const HEADLINE_HIT_TTL_MS = 10 * 60_000;
 const HEADLINE_MISS_TTL_MS = 30_000;
 const DELETE_SCHEMA = "delete.v1";
 const DELETE_SIGNATURE_DOMAIN = "COMMENT_PROTOCOL_DELETE_V1";
-
-export function isPrivateHeadlineBoard(
-  categoryKey?: string | null,
-  pathPrefix?: string | null,
-): boolean {
-  const normCat = (categoryKey ?? "").trim().toLowerCase();
-  if (normCat === PRIVATE_TOPNEWS_BOARD) return true;
-  const normPrefix = (pathPrefix ?? "").trim().toLowerCase().replace(/^\/+|\/+$/g, "");
-  return normPrefix === PRIVATE_TOPNEWS_BOARD;
-}
 
 type HeadlineCacheEntry = {
   value: { id: string; cid: string } | null;
@@ -1243,7 +1536,7 @@ async function resolveHeadlineAnchorFromThread(
   )
     .trim()
     .toLowerCase();
-  if (expectedAuthor && nodeAuthor && nodeAuthor !== expectedAuthor) {
+  if (expectedAuthor && (!nodeAuthor || nodeAuthor !== expectedAuthor)) {
     return null;
   }
   return { id: headlineNode.id, cid: headlineNode.cid };
@@ -1472,6 +1765,37 @@ export async function fetchRecentComments(
   },
 ): Promise<LegacyComment[]> {
   const safePage = Math.max(0, Math.floor(page || 0));
+
+  // H-V3-1: Private `a-rich-mans-news` recent comments NEVER call public Comment Protocol.
+  if (isPrivateHeadlineBoard(categoryKey)) {
+    const legacyPage = Math.max(0, Math.floor(opts?.legacyPage ?? safePage));
+    const privateComments = await apiFetch("/comments/comments/newest/pages/cat", {
+      method: "PUT",
+      token: accessToken,
+      json: { pageNumber: legacyPage, cat: PRIVATE_TOPNEWS_BOARD },
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<LegacyApiCommentRow[]>) : []))
+      .then((rows) =>
+        Array.isArray(rows)
+          ? rows
+              .filter((r) => r && (r._id || r.id))
+              .map((r) => mapLegacyRow(r, PRIVATE_TOPNEWS_BOARD, String(r.item ?? ""), false))
+          : [],
+      )
+      .catch(() => [] as LegacyComment[]);
+
+    opts?.onMeta?.({
+      protocolCount: 0,
+      legacyCount: privateComments.length,
+      hasMore: privateComments.length >= RECENT_COMMENTS_PAGE_SIZE,
+    });
+
+    privateComments.sort(
+      (a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""),
+    );
+    return enrichCommentsWithAuthors(privateComments, false);
+  }
+
   const readClient = createReadClient();
 
   const protocolComments = await readClient
@@ -1540,6 +1864,39 @@ export async function fetchSingleComment(
   const cleanId = commentId.trim();
   const fallbackCategory = opts?.category ?? getCategoryKey();
   const fallbackItemId = opts?.itemId ?? getItemId();
+
+  const fetchLegacyFallback = async (): Promise<LegacyComment | null> => {
+    const targetCategory = isPrivateHeadlineBoard(fallbackCategory)
+      ? PRIVATE_TOPNEWS_BOARD
+      : fallbackCategory;
+    const legacyList = opts?.isReply
+      ? await fetchLegacyRepliesByIds([cleanId], targetCategory, fallbackItemId, opts?.accessToken)
+      : await fetchLegacyCommentsByIds([cleanId], targetCategory, fallbackItemId, opts?.accessToken);
+    const legacy = legacyList[0] ?? null;
+    if (legacy) {
+      const [enriched] = await enrichCommentsWithAuthors([legacy], false);
+      return enriched ?? legacy;
+    }
+    if (!opts?.isReply) {
+      const replyFallback = await fetchLegacyRepliesByIds(
+        [cleanId],
+        targetCategory,
+        fallbackItemId,
+        opts?.accessToken,
+      );
+      if (replyFallback[0]) {
+        const [enriched] = await enrichCommentsWithAuthors([replyFallback[0]], false);
+        return enriched ?? replyFallback[0];
+      }
+    }
+    return null;
+  };
+
+  // H-V3-1: Private `a-rich-mans-news` single comment/reply lookups NEVER call public Comment Protocol.
+  if (isPrivateHeadlineBoard(fallbackCategory)) {
+    return fetchLegacyFallback();
+  }
+
   try {
     const node = (await createReadClient().fetchComment(cleanId)) as ProtocolCommentNode;
     const mapped = protocolNodeToLegacyComment(
@@ -1552,27 +1909,7 @@ export async function fetchSingleComment(
     return verified ?? enriched ?? mapped;
   } catch {
     // Fallback to legacy Postgres comments or replies tables when not found on Comment Protocol.
-    const legacyList = opts?.isReply
-      ? await fetchLegacyRepliesByIds([cleanId], fallbackCategory, fallbackItemId, opts?.accessToken)
-      : await fetchLegacyCommentsByIds([cleanId], fallbackCategory, fallbackItemId, opts?.accessToken);
-    const legacy = legacyList[0] ?? null;
-    if (legacy) {
-      const [enriched] = await enrichCommentsWithAuthors([legacy], false);
-      return enriched ?? legacy;
-    }
-    if (!opts?.isReply) {
-      const replyFallback = await fetchLegacyRepliesByIds(
-        [cleanId],
-        fallbackCategory,
-        fallbackItemId,
-        opts?.accessToken,
-      );
-      if (replyFallback[0]) {
-        const [enriched] = await enrichCommentsWithAuthors([replyFallback[0]], false);
-        return enriched ?? replyFallback[0];
-      }
-    }
-    return null;
+    return fetchLegacyFallback();
   }
 }
 

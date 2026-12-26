@@ -5,9 +5,10 @@ import {
   enrichCommentsWithAuthors,
   fetchLegacyRepliesByIds,
   fetchSingleComment,
+  isPrivateHeadlineBoard,
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
-import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { categoryKeyForPathPrefix, pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { CommentHeader } from "../commentProtocol/CommentHeader";
 import { InlineReplyBox } from "../commentProtocol/InlineReplyBox";
 import type { ItemBountyInfo } from "../commentProtocol/BountyBadge";
@@ -24,12 +25,14 @@ function countSubtreeReplies(reply: LegacyComment): number {
 
 const fetchReplies = async (
   replyIds: string[],
+  category?: string,
   itemId?: string,
   accessToken?: string | null,
+  isPrivateBoard = false,
 ): Promise<LegacyComment[]> => {
   try {
     // M7: Batch-fetch legacy replies first and enrich once, avoiding N+1 fetchSingleComment calls.
-    const legacyRows = await fetchLegacyRepliesByIds(replyIds, undefined, itemId, accessToken);
+    const legacyRows = await fetchLegacyRepliesByIds(replyIds, category, itemId, accessToken);
     const enrichedLegacy =
       legacyRows.length > 0 ? await enrichCommentsWithAuthors(legacyRows, false) : [];
     const foundById = new Map<string, LegacyComment>();
@@ -38,9 +41,12 @@ const fetchReplies = async (
     }
 
     const missingIds = replyIds.filter((id) => !foundById.has(id));
-    if (missingIds.length > 0) {
+    // H-V3-1: Private `a-rich-mans-news` replies NEVER fall back to public Comment Protocol.
+    if (missingIds.length > 0 && !isPrivateBoard) {
       const protocolRows = await Promise.all(
-        missingIds.map((id) => fetchSingleComment(id, { itemId, accessToken, isReply: true })),
+        missingIds.map((id) =>
+          fetchSingleComment(id, { category, itemId, accessToken, isReply: true }),
+        ),
       );
       for (const row of protocolRows) {
         if (row?._id) foundById.set(row._id, row);
@@ -87,6 +93,9 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   const { authenticated, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds } = useViewerSession();
 
+  const isPrivateBoard = isPrivateHeadlineBoard(undefined, pathPrefix);
+  const resolvedCategory = pathPrefix ? categoryKeyForPathPrefix(pathPrefix) : undefined;
+
   useEffect(() => {
     setCollapsedIds(new Set());
     setReplyingToId(null);
@@ -104,7 +113,13 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
       if (replies && replies.length > 0) {
         setLoading(true);
         const token = authenticated ? await getAccessToken().catch(() => null) : null;
-        const fetchedReplies = await fetchReplies(replies, itemId, token);
+        const fetchedReplies = await fetchReplies(
+          replies,
+          resolvedCategory,
+          itemId,
+          token,
+          isPrivateBoard,
+        );
         if (cancelled) return;
         setNestedReplies(fetchedReplies);
       } else {
@@ -117,7 +132,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [replies, replyNodes, itemId, authenticated, getAccessToken]);
+  }, [replies, replyNodes, resolvedCategory, itemId, authenticated, getAccessToken, isPrivateBoard]);
 
   const toggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
@@ -134,7 +149,11 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     );
   }, []);
 
-  const { handleVoteComment } = useCommentVote({ onAdjustPoints: adjustPoints });
+  const { handleVoteComment } = useCommentVote({
+    onAdjustPoints: adjustPoints,
+    categoryKey: resolvedCategory,
+    pathPrefix,
+  });
 
   const marginLeft = 10 + depth * 20;
 
@@ -157,9 +176,12 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
       {nestedReplies.map((reply) => {
         const replyPrefix =
           pathPrefix ?? pathPrefixForCategoryKey(reply.category ?? "Crypto");
+        const isPrivateReply =
+          isPrivateBoard || isPrivateHeadlineBoard(reply.category, replyPrefix);
         const resolvedItemId = itemId || reply.item || "";
         const isCollapsed = collapsedIds.has(reply._id);
-        const isUpvoted = !reply.isLegacy && upvotedSubmissionIds.has(reply._id);
+        const isUpvoted =
+          (!reply.isLegacy || isPrivateReply) && upvotedSubmissionIds.has(reply._id);
         const hiddenCount = 1 + countSubtreeReplies(reply);
 
         return (
@@ -218,7 +240,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                       </p>
                       {replyingToId === reply._id ? (
                         <InlineReplyBox
-                          parentId={reply.isLegacy ? null : reply._id}
+                          parentId={reply.isLegacy && !isPrivateReply ? null : reply._id}
                           parentAuthor={reply.author}
                           parentAuthorWallet={reply.authorOwnerWallet || reply.authorWallet}
                           itemId={resolvedItemId}

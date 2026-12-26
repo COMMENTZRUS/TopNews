@@ -30,11 +30,14 @@ import {
   fetchAuthorBadges,
   fetchItemThreadComments,
   fetchRecentComments,
+  fetchSingleComment,
+  isPrivateHeadlineBoard,
   postHeadlineComment,
   postItemComment,
   verifyLegacyCommentTreeLocally,
   voteComment,
   voteHeadlineComment,
+  votePrivateBoardComment,
   type ThreadReadMeta,
 } from "../adapter";
 
@@ -844,6 +847,484 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
 
       // Eviction works cleanly
       evictHeadlineProtocolCache("/crypto", "item-legacy-hijacked");
+    });
+
+    it("M-V3-6: fails closed in resolveHeadlineAnchorFromThread when headline nodeAuthor is empty", async () => {
+      clearHeadlineProtocolCache();
+      await createMockDelegatedSession("did:privy:empty-author-voter");
+
+      const votedUrls: string[] = [];
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/thread/")) {
+          return new Response(
+            JSON.stringify({
+              comments: [
+                {
+                  id: "anonymous_spoofed_headline_root",
+                  authorWallet: "So11111111111111111111111111111111111111112",
+                  authorUsername: "",
+                  authorUser: null,
+                  parentId: null,
+                  body: "Spoofed headline with empty author",
+                  cid: "bafyemptyauthor",
+                  client: "topnews-headline",
+                  score: 1,
+                  upvotes: 1,
+                  downvotes: 0,
+                  commitmentStatus: "pending",
+                  createdAt: "2026-12-26T00:00:00.000Z",
+                  replies: [],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/comment/") && url.endsWith("/vote")) {
+          votedUrls.push(url);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      await voteHeadlineComment({
+        itemId: "item-empty-node-author",
+        pathPrefix: "/crypto",
+        categoryKey: "Crypto",
+        isUpvote: true,
+        accessToken: "tok",
+        ownerId: "did:privy:empty-author-voter",
+        expectedAuthorUsername: "legit_author",
+      });
+
+      expect(votedUrls).toEqual([]);
+    });
+
+    it("L-V3-8: postItemComment preserves disconnected ownerWallet metadata while invoking ensureWallet() for direct signing fallback", async () => {
+      const embeddedKp = nacl.sign.keyPair();
+      const embeddedAddr = encodeBase58(embeddedKp.publicKey);
+      const linkedExternalAddr = encodeBase58(nacl.sign.keyPair().publicKey);
+      const postedId = "f".repeat(64);
+
+      const signedWithAddresses: string[] = [];
+      let postedCommentBody: Record<string, unknown> | null = null;
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/extension/session")) {
+          return new Response(JSON.stringify({ error: "session down" }), { status: 503 });
+        }
+        if (url.includes("/api/v1/comments")) {
+          postedCommentBody = JSON.parse(String(init?.body || "{}"));
+          return new Response(
+            JSON.stringify({
+              id: postedId,
+              cid: "bafylinkedfallback",
+              targetHash: (postedCommentBody?.comment as { target_hash?: string })?.target_hash,
+              contentAddressed: true,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      const ensureWallet = vi.fn(async () => embeddedAddr);
+      const created = await postItemComment({
+        body: "Fallback signing uses ensured embedded wallet",
+        pathPrefix: "/crypto",
+        itemId: "item-l-v3-8",
+        walletAddress: null,
+        ownerWallet: linkedExternalAddr,
+        ensureWallet,
+        authorLabel: "alice",
+        ownerId: "did:privy:linked-only-user",
+        accessToken: "tok-1",
+        signMessage: async (msg, address) => {
+          signedWithAddresses.push(address);
+          return encodeBase58(nacl.sign.detached(new TextEncoder().encode(msg), embeddedKp.secretKey));
+        },
+      });
+
+      expect(ensureWallet).toHaveBeenCalledTimes(1);
+      expect(signedWithAddresses).toEqual([embeddedAddr]);
+      const commentPayload = (postedCommentBody as { comment?: { author?: string; app_context?: { ownerWallet?: string } } } | null)?.comment;
+      expect(commentPayload?.author).toBe(embeddedAddr);
+      expect(commentPayload?.app_context?.ownerWallet).toBe(linkedExternalAddr);
+      expect(created.signerPubkey).toBe(embeddedAddr);
+      expect(created.authorOwnerWallet).toBe(linkedExternalAddr);
+    });
+  });
+
+  describe("H-V3-1: A Rich Man's News private board full isolation from Comment Protocol", () => {
+    it("recognizes a-rich-mans-news via either categoryKey or leading-slash pathPrefix", () => {
+      expect(isPrivateHeadlineBoard("a-rich-mans-news")).toBe(true);
+      expect(isPrivateHeadlineBoard("/a-rich-mans-news")).toBe(true);
+      expect(isPrivateHeadlineBoard(null, "/a-rich-mans-news")).toBe(true);
+      expect(isPrivateHeadlineBoard("A-RICH-MANS-NEWS")).toBe(true);
+      expect(isPrivateHeadlineBoard("Crypto", "/crypto")).toBe(false);
+    });
+
+    it("short-circuits fetchItemThreadComments, hydrates nested replies with Bearer auth, and makes ZERO Comment Protocol or custom indexer calls", async () => {
+      saveCustomIndexerOrigin("https://rogue-indexer.example.com");
+      const calledUrls: Array<{ url: string; method: string; auth: string }> = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        calledUrls.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: headers.Authorization ?? "",
+        });
+
+        if (url.includes("/items/priv-item-1")) {
+          return new Response(
+            JSON.stringify({ _id: "priv-item-1", comments: ["priv-c1"] }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/comments/comments/findbyIds")) {
+          return new Response(
+            JSON.stringify([
+              {
+                _id: "priv-c1",
+                id: "priv-c1",
+                category: "a-rich-mans-news",
+                comment: "Secret OG69 comment",
+                item: "priv-item-1",
+                points: 7,
+                createdAt: "2026-12-26T10:00:00.000Z",
+                author: "whale1",
+                replies: ["priv-r1"],
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/replies/replies/findbyIds")) {
+          return new Response(
+            JSON.stringify([
+              {
+                _id: "priv-r1",
+                id: "priv-r1",
+                reply: "Nested OG69 reply",
+                commentId: "priv-c1",
+                points: 3,
+                createdAt: "2026-12-26T10:05:00.000Z",
+                author: "whale2",
+                replies: [
+                  {
+                    _id: "priv-r2",
+                    id: "priv-r2",
+                    reply: "Deep nested reply",
+                    parentReply: "priv-r1",
+                    points: 1,
+                    createdAt: "2026-12-26T10:06:00.000Z",
+                    author: "whale1",
+                    replies: [],
+                  },
+                ],
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/wallets/author-badges")) {
+          return new Response(JSON.stringify({}), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      }) as typeof fetch;
+
+      let readMeta: ThreadReadMeta | null = null;
+      const thread = await fetchItemThreadComments(
+        "/a-rich-mans-news",
+        "priv-item-1",
+        "a-rich-mans-news",
+        {
+          onReadMeta: (m) => {
+            readMeta = m;
+          },
+        },
+        ["priv-c1"],
+        "og69-bearer-tok",
+      );
+
+      // Zero Comment Protocol or custom indexer calls
+      expect(
+        calledUrls.some(
+          (c) =>
+            c.url.includes("commentprotocol.com") ||
+            c.url.includes("/api/comment-protocol") ||
+            c.url.includes("rogue-indexer.example.com") ||
+            c.url.includes("/api/v1/"),
+        ),
+      ).toBe(false);
+
+      expect(readMeta).toEqual({
+        customIndexerOrigin: null,
+        readError: null,
+        usedFallbackToCanonical: false,
+      });
+
+      const commentCall = calledUrls.find((c) => c.url.includes("/comments/comments/findbyIds"));
+      const replyCall = calledUrls.find((c) => c.url.includes("/replies/replies/findbyIds"));
+      expect(commentCall?.auth).toBe("Bearer og69-bearer-tok");
+      expect(replyCall?.auth).toBe("Bearer og69-bearer-tok");
+
+      expect(thread).toHaveLength(1);
+      expect(thread[0]._id).toBe("priv-c1");
+      expect(thread[0].isLegacy).toBe(true);
+      expect(thread[0].isReply).toBeUndefined();
+      expect(thread[0].category).toBe("a-rich-mans-news");
+      expect(thread[0].replyNodes).toHaveLength(1);
+      expect(thread[0].replyNodes?.[0]._id).toBe("priv-r1");
+      expect(thread[0].replyNodes?.[0].isLegacy).toBe(true);
+      expect(thread[0].replyNodes?.[0].isReply).toBe(true);
+      expect(thread[0].replyNodes?.[0].category).toBe("a-rich-mans-news");
+      expect(thread[0].replyNodes?.[0].replyNodes?.[0]._id).toBe("priv-r2");
+      expect(thread[0].replyNodes?.[0].replyNodes?.[0].isReply).toBe(true);
+      expect(thread[0].replyNodes?.[0].replyNodes?.[0].category).toBe("a-rich-mans-news");
+    });
+
+    it("short-circuits fetchRecentComments and fetchSingleComment for a-rich-mans-news with zero Comment Protocol calls", async () => {
+      saveCustomIndexerOrigin("https://rogue-indexer.example.com");
+      const calls: Array<{ url: string; method: string; auth: string; body: unknown }> = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const parsedBody =
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        calls.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: headers.Authorization ?? "",
+          body: parsedBody,
+        });
+
+        if (url.includes("/comments/comments/newest/pages/cat")) {
+          return new Response(
+            JSON.stringify([
+              {
+                _id: "priv-recent-1",
+                id: "priv-recent-1",
+                category: "a-rich-mans-news",
+                comment: "Private recent comment",
+                item: "priv-item-9",
+                points: 4,
+                createdAt: "2026-12-26T11:00:00.000Z",
+                author: "whale1",
+                replies: [],
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/replies/replies/findbyIds")) {
+          return new Response(
+            JSON.stringify([
+              {
+                _id: "priv-single-reply",
+                id: "priv-single-reply",
+                reply: "Private single reply",
+                commentId: "priv-recent-1",
+                points: 2,
+                createdAt: "2026-12-26T11:05:00.000Z",
+                author: "whale2",
+                replies: [],
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      let meta: { protocolCount: number; legacyCount: number; hasMore: boolean } | null = null;
+      const recent = await fetchRecentComments("a-rich-mans-news", 1, "og69-tok", {
+        onMeta: (m) => {
+          meta = m;
+        },
+      });
+      const single = await fetchSingleComment("priv-single-reply", {
+        category: "a-rich-mans-news",
+        itemId: "priv-item-9",
+        accessToken: "og69-tok",
+        isReply: true,
+      });
+
+      expect(
+        calls.some(
+          (c) =>
+            c.url.includes("commentprotocol.com") ||
+            c.url.includes("/api/comment-protocol") ||
+            c.url.includes("rogue-indexer.example.com") ||
+            c.url.includes("/api/v1/"),
+        ),
+      ).toBe(false);
+
+      const recentCall = calls.find((c) => c.url.includes("/comments/comments/newest/pages/cat"));
+      expect(recentCall?.method).toBe("PUT");
+      expect(recentCall?.auth).toBe("Bearer og69-tok");
+      expect(recentCall?.body).toEqual({ pageNumber: 1, cat: "a-rich-mans-news" });
+      expect(meta).toEqual({ protocolCount: 0, legacyCount: 1, hasMore: false });
+      expect(recent).toHaveLength(1);
+      expect(recent[0].isLegacy).toBe(true);
+      expect(recent[0].category).toBe("a-rich-mans-news");
+
+      expect(single?._id).toBe("priv-single-reply");
+      expect(single?.isLegacy).toBe(true);
+      expect(single?.isReply).toBe(true);
+      expect(single?.category).toBe("a-rich-mans-news");
+    });
+
+    it("routes postItemComment and votePrivateBoardComment on a-rich-mans-news directly to TopNews-API with zero wallet signing or protocol calls", async () => {
+      const calls: Array<{ url: string; method: string; auth: string; body: unknown }> = [];
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        calls.push({ url, method: init?.method ?? "GET", auth: headers.Authorization ?? "", body });
+
+        if (url.endsWith("/comments") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              _id: "new-priv-c1",
+              id: "new-priv-c1",
+              category: "a-rich-mans-news",
+              comment: (body as { comment?: string })?.comment,
+              item: (body as { itemId?: string })?.itemId,
+              points: 1,
+              createdAt: "2026-12-26T12:00:00.000Z",
+              author: "whale1",
+              replies: [],
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/replies") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              _id: "new-priv-r1",
+              id: "new-priv-r1",
+              reply: (body as { reply?: string })?.reply,
+              commentId: (body as { parentId?: string })?.parentId,
+              parentReply: null,
+              points: 1,
+              createdAt: "2026-12-26T12:01:00.000Z",
+              author: "whale2",
+              replies: [],
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      const signMessage = vi.fn();
+      const ensureWallet = vi.fn();
+
+      // Missing accessToken throws cleanly without any network call
+      await expect(
+        postItemComment({
+          body: "Should fail without token",
+          pathPrefix: "/a-rich-mans-news",
+          itemId: "priv-item-1",
+          accessToken: null,
+          signMessage,
+          ensureWallet,
+        }),
+      ).rejects.toThrow(/Sign in/i);
+      expect(calls).toHaveLength(0);
+
+      // Top-level private comment -> POST /comments
+      const createdComment = await postItemComment({
+        body: "Private board top comment",
+        pathPrefix: "/a-rich-mans-news",
+        itemId: "priv-item-1",
+        authorLabel: "whale1",
+        accessToken: "og69-tok",
+        signMessage,
+        ensureWallet,
+      });
+      expect(createdComment._id).toBe("new-priv-c1");
+      expect(createdComment.isLegacy).toBe(true);
+      expect(createdComment.isReply).toBeUndefined();
+      expect(createdComment.category).toBe("a-rich-mans-news");
+      expect(createdComment.comment).toBe("Private board top comment");
+
+      // Private nested reply -> POST /replies
+      const createdReply = await postItemComment({
+        body: "Private board nested reply",
+        pathPrefix: "/a-rich-mans-news",
+        itemId: "priv-item-1",
+        parentId: "new-priv-c1",
+        authorLabel: "whale2",
+        accessToken: "og69-tok",
+        signMessage,
+        ensureWallet,
+      });
+      expect(createdReply._id).toBe("new-priv-r1");
+      expect(createdReply.isLegacy).toBe(true);
+      expect(createdReply.isReply).toBe(true);
+      expect(createdReply.parentId).toBe("new-priv-c1");
+      expect(createdReply.category).toBe("a-rich-mans-news");
+
+      // Private comment & reply voting (upvote + retract)
+      await votePrivateBoardComment("new-priv-c1", true, "og69-tok", { isReply: false });
+      await votePrivateBoardComment("new-priv-c1", false, "og69-tok", { isReply: false });
+      await votePrivateBoardComment("new-priv-r1", true, "og69-tok", { isReply: true });
+      await votePrivateBoardComment("new-priv-r1", false, "og69-tok", { isReply: true });
+
+      expect(signMessage).not.toHaveBeenCalled();
+      expect(ensureWallet).not.toHaveBeenCalled();
+      expect(
+        calls.some(
+          (c) =>
+            c.url.includes("commentprotocol.com") ||
+            c.url.includes("/api/comment-protocol") ||
+            c.url.includes("/api/v1/"),
+        ),
+      ).toBe(false);
+
+      expect(calls[0]).toMatchObject({
+        method: "POST",
+        auth: "Bearer og69-tok",
+        body: { itemId: "priv-item-1", comment: "Private board top comment" },
+      });
+      expect(calls[0].url.endsWith("/comments")).toBe(true);
+
+      expect(calls[1]).toMatchObject({
+        method: "POST",
+        auth: "Bearer og69-tok",
+        body: { parentId: "new-priv-c1", reply: "Private board nested reply" },
+      });
+      expect(calls[1].url.endsWith("/replies")).toBe(true);
+
+      expect(calls[2].method).toBe("PUT");
+      expect(calls[2].url.endsWith("/comments/upVote/new-priv-c1")).toBe(true);
+      expect(calls[3].url.endsWith("/comments/downVote/new-priv-c1")).toBe(true);
+      expect(calls[4].url.endsWith("/replies/upVote/new-priv-r1")).toBe(true);
+      expect(calls[5].url.endsWith("/replies/downVote/new-priv-r1")).toBe(true);
     });
   });
 });
