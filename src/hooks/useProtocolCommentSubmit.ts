@@ -30,21 +30,23 @@ function getSolanaWallets(wallets: WalletLike[]): WalletLike[] {
 
 /**
  * Selects the best Solana wallet for direct `signMessage` fallback:
- * prefers a connected `solanaWallets` entry (especially a connected embedded wallet, which
- * always lives in `solanaWallets` and has `signTransaction` attached by `privyMount`) over a
- * disconnected external wallet synthesized from `user.linkedAccounts`.
+ * prefers a live connected `solanaWallets` entry (`signerSource === "live"`, e.g. embedded
+ * or actively connected external wallet) over a disconnected external wallet synthesized
+ * from `user.linkedAccounts` (`signerSource === "linked"`).
  */
 function selectConnectedSolanaFallbackWallet(wallets: WalletLike[]): WalletLike | null {
   const solWallets = getSolanaWallets(wallets);
   if (solWallets.length === 0) return null;
   const connectedEmbedded = solWallets.find(
-    (w) => w.isEmbedded && typeof w.signTransaction === "function",
+    (w) => w.isEmbedded && w.signerSource === "live",
   );
   // In privyMount, live `solanaWallets` entries are pushed before `linkedAccounts` entries.
-  // If an external wallet appears before any embedded wallet, it came from live `solanaWallets`.
-  const firstWallet = solWallets[0];
-  if (firstWallet && !firstWallet.isEmbedded && typeof firstWallet.signTransaction === "function") {
-    return firstWallet;
+  // Require `signerSource === "live"` so disconnected linked wallets with wrapper signers aren't preferred.
+  const firstLiveExternal = solWallets.find(
+    (w) => !w.isEmbedded && w.signerSource === "live",
+  );
+  if (firstLiveExternal) {
+    return firstLiveExternal;
   }
   return connectedEmbedded ?? selectSolanaWallet(wallets);
 }
@@ -112,7 +114,7 @@ export function useProtocolCommentSubmit() {
 
         const connectedEmbeddedAddress =
           getSolanaWallets(wallets).find(
-            (w) => w.isEmbedded && typeof w.signTransaction === "function",
+            (w) => w.isEmbedded && w.signerSource === "live",
           )?.address ?? null;
 
         const token = await getAccessToken();

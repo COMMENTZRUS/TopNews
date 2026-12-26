@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
+import { usePrivy, useViewerSession, useWallets } from "../assets/providers/authBridge";
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, extractApiError } from "../lib/apiClient";
@@ -11,8 +11,9 @@ import {
   pathPrefixForCategoryKey,
 } from "../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
-import { postHeadlineComment } from "../lib/commentProtocol/adapter";
+import { isPrivateHeadlineBoard, postHeadlineComment } from "../lib/commentProtocol/adapter";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
+import { selectSolanaWallet } from "../lib/usdcTransfers";
 
 const CategoryJobSubmitForm = lazy(() => import("../components/category/CategoryJobSubmitForm"));
 const CategoryJobsFeed = lazy(() => import("../components/category/CategoryJobsFeed"));
@@ -32,6 +33,7 @@ type DuplicateItemHit = {
 export default function CategoryInstancePage() {
   const { login, authenticated, getAccessToken, user } = usePrivy();
   const { resolveUsername } = useViewerSession();
+  const { wallets } = useWallets();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
@@ -272,18 +274,26 @@ export default function CategoryInstancePage() {
         _id?: string;
       } | null;
       const createdItemId = String(createdItem?._id ?? createdItem?.id ?? "").trim();
-      if (createdItemId && user?.id) {
-        void postHeadlineComment({
-          itemId: createdItemId,
-          pathPrefix,
-          categoryKey,
-          title: submitTitle,
-          url: submitUrl,
-          text: submitText,
-          ownerId: user.id,
-          accessToken: token,
-          getAccessToken,
-        });
+      if (createdItemId && user?.id && !isPrivateHeadlineBoard(categoryKey, pathPrefix)) {
+        const primarySolanaWallet = selectSolanaWallet(wallets);
+        const ownerWallet =
+          primarySolanaWallet?.address || primarySolanaWallet?.walletAddress || null;
+        await Promise.race([
+          postHeadlineComment({
+            itemId: createdItemId,
+            pathPrefix,
+            categoryKey,
+            title: submitTitle,
+            url: submitUrl,
+            text: submitText,
+            authorUsername: username,
+            ownerWallet,
+            ownerId: user.id,
+            accessToken: token,
+            getAccessToken,
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
       }
 
       setSubmitTitleDraft("");

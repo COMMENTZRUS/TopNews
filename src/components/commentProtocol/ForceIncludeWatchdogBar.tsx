@@ -7,10 +7,12 @@ import {
 } from "@solana/web3.js";
 import {
   DEFAULT_WATCHDOG_GRACE_MS,
+  TOPNEWS_APP_ID,
   base64ToBytes,
   buildSafeSolscanTxUrl,
   computeTargetHashAsync,
   detectMissingWatchdogPosts,
+  isValidArweaveTxId,
   isValidSolanaTxSig,
   itemThreadTargetUrl as sdkItemThreadTargetUrl,
   loadWatchdogPosts,
@@ -24,6 +26,7 @@ import {
   type LegacyComment,
 } from "../../lib/commentProtocol/adapter";
 import {
+  CANONICAL_FORCE_INCLUDE_INBOX,
   itemThreadTargetUrl,
   type ForceIncludeIngestResponse,
   type ForceIncludePrepareResponse,
@@ -44,6 +47,8 @@ export const FORCE_INCLUDE_COMPUTE_BUDGET_PROGRAM_ID =
 export const MAX_FORCE_INCLUDE_COMPUTE_BUDGET_IX = 2;
 export const MAX_FORCE_INCLUDE_CU_LIMIT = 400_000;
 export const MAX_FORCE_INCLUDE_CU_PRICE_MICROLAMPORTS = 5_000_000n;
+export const MAX_SPL_MEMO_BYTES = 566;
+export { CANONICAL_FORCE_INCLUDE_INBOX };
 const WATCHDOG_GRACE_MS = DEFAULT_WATCHDOG_GRACE_MS;
 
 const utf8Encoder = new TextEncoder();
@@ -250,7 +255,52 @@ export function buildClientForceIncludeTransaction(opts: {
   return tx;
 }
 
-function ingestVerifiedRecord(
+/**
+ * L-7: Validates the prepared Force-Include response before displaying or signing:
+ * - Pins `inboxAddress` to the canonical Comment Protocol Solana inbox.
+ * - Enforces SPL Memo v2 size cap (`<= 566` UTF-8 bytes).
+ * - Parses and validates the memo JSON envelope (`p`, `v`, `t`, `app`, `id`, optional `ar`).
+ */
+export function validatePreparedForceInclude(
+  prep: ForceIncludePrepareResponse,
+  record: Pick<WatchdogPostRecord, "id">,
+): void {
+  const inbox = typeof prep.inboxAddress === "string" ? prep.inboxAddress.trim() : "";
+  if (inbox !== CANONICAL_FORCE_INCLUDE_INBOX) {
+    throw new Error("Force-include inbox address does not match canonical protocol inbox");
+  }
+  const memoText = typeof prep.memoText === "string" ? prep.memoText : "";
+  const byteLen = utf8Encoder.encode(memoText).length;
+  if (byteLen === 0 || byteLen > MAX_SPL_MEMO_BYTES) {
+    throw new Error(`Force-include memo payload must be 1..${MAX_SPL_MEMO_BYTES} UTF-8 bytes`);
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    const raw = JSON.parse(memoText) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("not an object");
+    }
+    parsed = raw as Record<string, unknown>;
+  } catch {
+    throw new Error("Force-include memo payload is not valid JSON");
+  }
+  if (
+    parsed.p !== "comment-protocol" ||
+    parsed.v !== 1 ||
+    parsed.t !== "fc" ||
+    parsed.app !== TOPNEWS_APP_ID ||
+    parsed.id !== record.id
+  ) {
+    throw new Error("Force-include memo payload does not match expected comment record");
+  }
+  if (parsed.ar !== undefined && parsed.ar !== null) {
+    if (typeof parsed.ar !== "string" || !isValidArweaveTxId(parsed.ar)) {
+      throw new Error("Force-include memo contains an invalid Arweave TX ID");
+    }
+  }
+}
+
+export function ingestVerifiedRecord(
   res: ForceIncludeIngestResponse,
   recordId: string,
 ): boolean {
@@ -258,6 +308,8 @@ function ingestVerifiedRecord(
   if (typeof res.id === "string" && res.id === recordId) return true;
   if (Array.isArray(res.commentIds) && res.commentIds.includes(recordId)) return true;
   if (Array.isArray(res.ingestedIds) && res.ingestedIds.includes(recordId)) return true;
+  if (Array.isArray(res.ingestedComments) && res.ingestedComments.includes(recordId)) return true;
+  if (typeof res.ingestedComments === "number" && res.ingestedComments > 0) return true;
   return false;
 }
 
@@ -427,6 +479,7 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
         comment: record.signedComment,
         feePayer,
       });
+      validatePreparedForceInclude(prep, record);
       setPrepared(prep);
 
       // Attempt direct 1-click broadcast if we have a connected feePayer and Solana wallet signer.
@@ -484,13 +537,22 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
             setStatusMsg("Confirming Solana L1 transaction...");
             await confirmSolanaSignatureHttp(connection, txSig, "confirmed");
             setStatusMsg("Ingesting force-included comment from Solana L1...");
-            await ingestForceIncludeTx(txSig);
-            const remaining = await removeWatchdogPost(record.id);
-            setWatchdogPosts(remaining);
-            setPrepared(null);
-            setManualTxSig("");
+            const ingestRes = await ingestForceIncludeTx(txSig);
+            if (ingestVerifiedRecord(ingestRes, record.id)) {
+              const remaining = await removeWatchdogPost(record.id);
+              setWatchdogPosts(remaining);
+              setPrepared(null);
+              setManualTxSig("");
+              setIngestedTxSig(txSig);
+              setStatusMsg(null);
+              onIngested();
+              return;
+            }
+            setWatchdogPosts(await loadWatchdogPosts());
             setIngestedTxSig(txSig);
-            setStatusMsg(null);
+            setStatusMsg(
+              "Solana TX confirmed, but the indexer has not confirmed this comment ID yet. Keeping your local backup — paste the TX signature below to retry ingestion.",
+            );
             onIngested();
             return;
           }

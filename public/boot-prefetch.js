@@ -1,0 +1,80 @@
+(function () {
+  try {
+    var p = (location.pathname || "/").replace(/\/+$/, "") || "/";
+    var map = {
+      "/crypto": "Crypto",
+      "/ai": "AI",
+      "/memecoins": "Memecoins",
+      "/podcasts": "Podcasts",
+      "/depin": "Podcasts",
+      "/nft": "NFT",
+      "/desci": "DeSci",
+      "/film": "Film",
+      "/gaming": "Gaming",
+      "/awesome-news": "awesome-news",
+      "/brutal-news": "brutal-news",
+      "/denizen/good-books": "good-books",
+      "/denizen/open-source-ai": "open-source-ai",
+      "/denizen/cool-hardware": "cool-hardware",
+      "/denizen/nature": "nature",
+      "/denizen/health-and-fitness": "health-and-fitness",
+      "/denizen/longevity": "health-and-fitness",
+      "/denizen/ai-agriculture": "ai-agriculture",
+      "/denizen/online-courses": "online-courses",
+      "/denizen/travel-destinations": "travel-destinations",
+      "/denizen/ai-hollywood": "travel-destinations",
+      "/degen/dark-ai": "dark-ai",
+      "/degen/robotics": "robotics",
+      "/degen/cyberhacks": "cyberhacks",
+      "/degen/psychedelia": "psychedelia",
+      "/degen/gangsta-rap": "gangsta-rap",
+      "/degen/politics": "politics",
+      "/degen/sportsbetting": "sportsbetting",
+      "/degen/degen": "degen"
+    };
+    var mode = "main";
+    var cat = map[p];
+    if (!cat) {
+      var m = p.match(/^(.+)\/(new|ask|show)$/);
+      if (m && map[m[1]]) {
+        cat = map[m[1]];
+        mode = m[2] === "new" ? "newest" : m[2];
+      }
+    }
+    if (!cat) return;
+    var key = mode + ":" + cat + ":0";
+    var isLocal =
+      location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    var dirtyUntil = 0;
+    try {
+      dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
+    } catch (e) {}
+    var isDirty = dirtyUntil > Date.now();
+    var feedUrl =
+      (isLocal || isDirty ? "/api/topnews/items/feed?mode=" : "/api/edge-feed?mode=") +
+      encodeURIComponent(mode) +
+      "&cat=" +
+      encodeURIComponent(cat) +
+      "&page=0&limit=60" +
+      (isDirty ? "&fresh=1" : "");
+    window.__tnPrefetchFeed = {
+      key: key,
+      fresh: isDirty,
+      promise: fetch(feedUrl, {
+        credentials: "same-origin",
+        cache: isDirty ? "no-store" : "default"
+      })
+        .then(function (r) {
+          return r.ok && r.headers.get("x-feed-counts-complete") !== "0"
+            ? r.json()
+            : null;
+        })
+        .then(function (d) {
+          return Array.isArray(d) ? d : null;
+        })
+        .catch(function () {
+          return null;
+        })
+    };
+  } catch (e) {}
+})();

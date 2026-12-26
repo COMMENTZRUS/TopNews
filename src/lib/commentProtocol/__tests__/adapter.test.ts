@@ -24,12 +24,17 @@ import {
   type ProtocolCommentNode,
 } from "../constants";
 import {
+  clearHeadlineProtocolCache,
+  deleteHeadlineComment,
+  evictHeadlineProtocolCache,
   fetchAuthorBadges,
   fetchItemThreadComments,
   fetchRecentComments,
+  postHeadlineComment,
   postItemComment,
   verifyLegacyCommentTreeLocally,
   voteComment,
+  voteHeadlineComment,
   type ThreadReadMeta,
 } from "../adapter";
 
@@ -228,11 +233,12 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
         [commentWithoutLeafHash],
         signed.target_hash,
       );
-      expect(resNoLeaf.localVerification?.status).toBe("verified");
+      // protocol-sdk@2.0.3 fails closed when an indexer supplies merkleRoot/merkleProof without leafHash
+      // (and never aliases cidHash onto leafHash to claim a valid Merkle proof).
+      expect(resNoLeaf.localVerification?.status).toBe("tampered");
       expect(resNoLeaf.localVerification?.sigValid).toBe(true);
-      // Must NOT alias cidHash onto leafHash to claim a valid Merkle proof!
-      expect(resNoLeaf.localVerification?.merkleValid).toBeNull();
-      expect(resNoLeaf.localVerification?.leafHashValid).toBeNull();
+      expect(resNoLeaf.localVerification?.merkleValid).toBe(false);
+      expect(resNoLeaf.localVerification?.leafHashValid).toBe(false);
 
       // Now supply the real RFC-6962 leafHash and verify both leafHashValid and merkleValid are true
       const realLeafHash = await computeCommentLeafHash({
@@ -656,6 +662,188 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
       expect(mapped.signerPubkey).toBe(pubkey);
       expect(mapped.authorOwnerWallet).toBe(ownerWallet);
       expect(mapped.hasCanonicalAuthor).toBe(true);
+    });
+
+    it("blocks private a-rich-mans-news headlines from mirroring, voting, or deleting publicly (C-1)", async () => {
+      clearHeadlineProtocolCache();
+      const fetchSpy = vi.fn();
+      globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+      const posted = await postHeadlineComment({
+        itemId: "secret-og69-item",
+        pathPrefix: "/a-rich-mans-news",
+        categoryKey: "a-rich-mans-news",
+        title: "Private OG69 alpha",
+        ownerId: "did:privy:og69-user",
+        accessToken: "token-1",
+      });
+      expect(posted).toBeNull();
+
+      await voteHeadlineComment({
+        itemId: "secret-og69-item",
+        pathPrefix: "/a-rich-mans-news",
+        categoryKey: "a-rich-mans-news",
+        isUpvote: true,
+        accessToken: "token-1",
+        ownerId: "did:privy:og69-user",
+      });
+
+      await deleteHeadlineComment({
+        itemId: "secret-og69-item",
+        pathPrefix: "/a-rich-mans-news",
+        categoryKey: "a-rich-mans-news",
+        ownerId: "did:privy:og69-user",
+        accessToken: "token-1",
+      });
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("sends voteType=retract & signed value=0 on unvote (C-4) and passes 1-indexed page to /recent (M-1)", async () => {
+      clearHeadlineProtocolCache();
+      clearWebDelegatedSession();
+      const futureIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+      const voteBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
+      let recentUrl = "";
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/extension/session")) {
+          return new Response(
+            JSON.stringify({ sessionToken: "delegated-retract-tok", expiresAt: futureIso }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/comment/") && url.endsWith("/vote")) {
+          const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+          voteBodies.push({ url, body: parsed });
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/comments/recent")) {
+          recentUrl = url;
+          return new Response(JSON.stringify({ comments: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      await voteComment("c".repeat(64), false, "privy-tok", {
+        cid: "bafyretract1",
+        ownerId: "did:privy:retract-user",
+      });
+
+      expect(voteBodies).toHaveLength(1);
+      expect(voteBodies[0].body.voteType).toBe("retract");
+      expect((voteBodies[0].body.signedVote as { value?: number })?.value).toBe(0);
+
+      await fetchRecentComments("Crypto", 0, null);
+      expect(recentUrl).toContain("page=1");
+      await fetchRecentComments("Crypto", 1, null);
+      expect(recentUrl).toContain("page=2");
+    });
+
+    it("prefers author-attested protocolCommentId, rejects spoofed non-headline/wrong-author roots on fallback (C-2, M-6)", async () => {
+      clearHeadlineProtocolCache();
+      await createMockDelegatedSession("did:privy:headline-voter");
+
+      const votedCommentIds: string[] = [];
+      const threadUrls: string[] = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/thread/")) {
+          threadUrls.push(url);
+          return new Response(
+            JSON.stringify({
+              comments: [
+                {
+                  id: "attacker_non_headline_comment",
+                  authorWallet: "So11111111111111111111111111111111111111112",
+                  authorUsername: "attacker",
+                  parentId: null,
+                  body: "Spoofed root",
+                  cid: "bafyattacker",
+                  client: "topnews-web",
+                  score: 99,
+                  upvotes: 99,
+                  downvotes: 0,
+                  commitmentStatus: "pending",
+                  createdAt: "2026-12-25T00:00:00.000Z",
+                  replies: [],
+                },
+                {
+                  id: "spoofed_wrong_author_headline",
+                  authorWallet: "So11111111111111111111111111111111111111112",
+                  authorUsername: "evil_impersonator",
+                  parentId: null,
+                  body: "Hijacked headline",
+                  cid: "bafyevil",
+                  client: "topnews-headline",
+                  score: 50,
+                  upvotes: 50,
+                  downvotes: 0,
+                  commitmentStatus: "pending",
+                  createdAt: "2026-12-25T00:00:01.000Z",
+                  replies: [],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/comment/") && url.endsWith("/vote")) {
+          const match = /\/api\/v1\/comment\/([^/]+)\/vote/.exec(url);
+          if (match) votedCommentIds.push(match[1]);
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      // 1. Author-attested protocolCommentId + protocolCommentCid bypasses thread lookup completely
+      await voteHeadlineComment({
+        itemId: "item-attested",
+        pathPrefix: "/crypto",
+        categoryKey: "Crypto",
+        isUpvote: true,
+        accessToken: "tok",
+        ownerId: "did:privy:headline-voter",
+        protocolCommentId: "e".repeat(64),
+        protocolCommentCid: "bafyattested",
+        expectedAuthorUsername: "real_author",
+      });
+      expect(votedCommentIds).toEqual(["e".repeat(64)]);
+      expect(threadUrls).toHaveLength(0);
+
+      // 2. Fallback queries sort=oldest and refuses non-headline / wrong-author nodes
+      await voteHeadlineComment({
+        itemId: "item-legacy-hijacked",
+        pathPrefix: "/crypto",
+        categoryKey: "Crypto",
+        isUpvote: true,
+        accessToken: "tok",
+        ownerId: "did:privy:headline-voter",
+        expectedAuthorUsername: "real_author",
+      });
+      expect(threadUrls).toHaveLength(1);
+      expect(threadUrls[0]).toContain("sort=oldest");
+      expect(votedCommentIds).toEqual(["e".repeat(64)]);
+
+      // Eviction works cleanly
+      evictHeadlineProtocolCache("/crypto", "item-legacy-hijacked");
     });
   });
 });

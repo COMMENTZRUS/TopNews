@@ -17,7 +17,15 @@ interface UseItemVoteOptions<T> {
  * automatic rollback on failure, feed cache invalidation, and non-blocking signed
  * Comment Protocol `vote.v1` mirroring for ZK-verified daily board tallies.
  */
-export function useItemVote<T extends { points?: number; category?: string }>({
+export function useItemVote<
+  T extends {
+    points?: number;
+    category?: string;
+    author?: string;
+    protocolCommentId?: string | null;
+    protocolCommentCid?: string | null;
+  },
+>({
   pathPrefix,
   onOptimisticPoints,
   onServerItem,
@@ -60,18 +68,25 @@ export function useItemVote<T extends { points?: number; category?: string }>({
         }
         invalidateAllCachedFeeds();
 
+        // M-9 / L-13: Prefer server-authoritative item.category over current route pathPrefix,
+        // defaulting legacy items with null category to "/crypto".
+        const serverCategory =
+          typeof updated?.category === "string" ? updated.category.trim() : "";
         const resolvedPathPrefix =
+          (serverCategory ? pathPrefixForCategoryKey(serverCategory) : "") ||
           pathPrefix ||
-          (typeof updated?.category === "string" && updated.category.trim()
-            ? pathPrefixForCategoryKey(updated.category.trim())
-            : "");
+          "/crypto";
         if (resolvedPathPrefix) {
           void voteHeadlineComment({
             itemId,
             pathPrefix: resolvedPathPrefix,
+            categoryKey: serverCategory || null,
             isUpvote,
             accessToken: token,
             ownerId: user?.id ?? null,
+            protocolCommentId: updated?.protocolCommentId ?? null,
+            protocolCommentCid: updated?.protocolCommentCid ?? null,
+            expectedAuthorUsername: updated?.author ?? null,
             getAccessToken,
           });
         }

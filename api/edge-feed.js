@@ -31,14 +31,19 @@ function resolveApiOrigin() {
 const API_ORIGIN = resolveApiOrigin();
 
 const ALLOWED_MODES = new Set(["main", "newest", "ask", "show"]);
+const JSON_SECURITY_HEADERS = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "X-Content-Type-Options": "nosniff",
+};
 
 export default async function handler(req) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response(JSON.stringify({ error: "Method not allowed" }), {
       status: 405,
       headers: {
+        ...JSON_SECURITY_HEADERS,
         Allow: "GET, HEAD",
-        "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
       },
     });
@@ -59,7 +64,7 @@ export default async function handler(req) {
     return new Response(JSON.stringify({ error: "Gated category requires authentication" }), {
       status: 403,
       headers: {
-        "Content-Type": "application/json; charset=utf-8",
+        ...JSON_SECURITY_HEADERS,
         "Cache-Control": "private, no-store",
       },
     });
@@ -69,7 +74,7 @@ export default async function handler(req) {
     return new Response(JSON.stringify({ error: "Invalid category" }), {
       status: 400,
       headers: {
-        "Content-Type": "application/json; charset=utf-8",
+        ...JSON_SECURITY_HEADERS,
         "Cache-Control": "no-store",
       },
     });
@@ -94,7 +99,7 @@ export default async function handler(req) {
       return new Response(JSON.stringify({ error: "Upstream feed error" }), {
         status: upstream.status,
         headers: {
-          "Content-Type": "application/json; charset=utf-8",
+          ...JSON_SECURITY_HEADERS,
           "Cache-Control": "no-store",
         },
       });
@@ -110,11 +115,9 @@ export default async function handler(req) {
       return new Response(body, {
         status: 200,
         headers: {
-          "Content-Type": "application/json; charset=utf-8",
+          ...JSON_SECURITY_HEADERS,
           "Cache-Control": "no-store",
           "X-Feed-Counts-Complete": "0",
-          "Content-Security-Policy": "default-src 'none'; sandbox",
-          "X-Content-Type-Options": "nosniff",
         },
       });
     }
@@ -122,20 +125,18 @@ export default async function handler(req) {
     return new Response(body, {
       status: 200,
       headers: {
-        "Content-Type": "application/json; charset=utf-8",
+        ...JSON_SECURITY_HEADERS,
         "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=20",
         "CDN-Cache-Control": "public, s-maxage=5, stale-while-revalidate=20",
         "Vercel-CDN-Cache-Control": "public, s-maxage=5, stale-while-revalidate=20",
         "X-Feed-Counts-Complete": "1",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch {
     return new Response(JSON.stringify({ error: "Feed temporarily unavailable" }), {
       status: 504,
       headers: {
-        "Content-Type": "application/json; charset=utf-8",
+        ...JSON_SECURITY_HEADERS,
         "Cache-Control": "no-store",
       },
     });

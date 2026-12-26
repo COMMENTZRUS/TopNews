@@ -9,6 +9,8 @@ import { invalidateAllCachedFeeds } from "../../lib/feedPrefetch";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
+import { deleteHeadlineComment } from "../../lib/commentProtocol/adapter";
+import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 
 interface Item {
   _id: string;
@@ -28,6 +30,8 @@ interface Item {
   bountyMint?: string | null;
   bountyWinnerCommentId?: string | null;
   bountyAwardedTx?: string | null;
+  protocolCommentId?: string | null;
+  protocolCommentCid?: string | null;
 }
 
 const CryptoSelectedItem: React.FC<{
@@ -43,7 +47,7 @@ const CryptoSelectedItem: React.FC<{
 }) => {
   const [item, setItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
-  const { login, authenticated, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken, user } = usePrivy();
   const { username, upvotedSubmissionIds } = useViewerSession();
   const { setItemComments, activeItemBounty, setActiveItemBounty } = usePopup();
   const { id: routeId } = useParams<{ id: string }>();
@@ -136,6 +140,12 @@ const CryptoSelectedItem: React.FC<{
         ? {
             ...prev,
             ...(typeof updated.points === "number" ? { points: updated.points } : {}),
+            ...(updated.protocolCommentId !== undefined
+              ? { protocolCommentId: updated.protocolCommentId }
+              : {}),
+            ...(updated.protocolCommentCid !== undefined
+              ? { protocolCommentCid: updated.protocolCommentCid }
+              : {}),
           }
         : updated,
     );
@@ -160,6 +170,20 @@ const CryptoSelectedItem: React.FC<{
         token,
       });
       if (response.ok) {
+        const deletedItem = item;
+        const resolvedDeletePrefix =
+          (deletedItem?.category ? pathPrefixForCategoryKey(deletedItem.category) : "") ||
+          pathPrefix;
+        void deleteHeadlineComment({
+          itemId: targetItemId,
+          pathPrefix: resolvedDeletePrefix,
+          categoryKey: deletedItem?.category ?? feedKey,
+          protocolCommentId: deletedItem?.protocolCommentId ?? null,
+          protocolCommentCid: deletedItem?.protocolCommentCid ?? null,
+          ownerId: user?.id ?? null,
+          accessToken: token,
+          getAccessToken,
+        });
         invalidateAllCachedFeeds();
         setItem(null);
       }

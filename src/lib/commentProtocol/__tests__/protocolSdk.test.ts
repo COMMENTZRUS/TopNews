@@ -31,6 +31,7 @@ import {
 } from "@commentzrus/protocol-sdk/browser";
 import {
   CUSTOM_INDEXER_STORAGE_KEY,
+  headlineTargetUrl,
   isValidCommentId,
   itemThreadTargetUrl,
   loadCustomIndexerOrigin,
@@ -42,9 +43,12 @@ import {
   verifyPreparedProfileTransaction,
 } from "../profile";
 import {
+  CANONICAL_FORCE_INCLUDE_INBOX,
   SPL_MEMO_V2_PROGRAM_ID,
   buildClientForceIncludeTransaction,
+  ingestVerifiedRecord,
   validateForceIncludeTransaction,
+  validatePreparedForceInclude,
 } from "../../../components/commentProtocol/ForceIncludeWatchdogBar";
 
 async function createMockDelegatedSession(ownerId = "did:privy:test-user-1") {
@@ -430,8 +434,6 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         "https://*.quiknode.pro",
         "wss://*.quiknode.pro",
         "wss://*.helius-rpc.com",
-        "http://localhost:*",
-        "http://127.0.0.1:*",
         "child-src https://auth.privy.io https://verify.walletconnect.com https://verify.walletconnect.org",
         "https://fairtradedata.org",
         "https://arweave.net",
@@ -445,6 +447,11 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       ]) {
         expect(csp).toContain(requiredToken);
       }
+      // M-15: Production CSP must NOT allow unsafe-inline scripts or localhost SSRF in connect-src
+      const scriptSrc = csp.match(/script-src\s+[^;]+/)?.[0] ?? "";
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(csp).not.toContain("http://localhost:*");
+      expect(csp).not.toContain("http://127.0.0.1:*");
 
       // M13: /assets/(.*) immutable Cache-Control rule must appear AFTER the generic static extension rule
       const headerRules = vercelConfig.headers ?? [];
@@ -510,10 +517,20 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
     });
   });
 
-  describe("index.html FTDP zero-PII autoCapture privacy configuration", () => {
-    it("disables form and cookie capture while preserving anonymous telemetry", () => {
+  describe("index.html CSP + FTDP zero-PII autoCapture privacy configuration", () => {
+    it("externalizes all boot scripts with SRI on ftdp-snippet.js and preserves zero-PII autoCapture", () => {
       const indexHtml = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
-      const autoCaptureMatch = indexHtml.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
+      // M-15: No inline executable <script> bodies in index.html
+      const scriptBodies = Array.from(indexHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))
+        .map((m) => m[1].trim())
+        .filter((body) => body.length > 0);
+      expect(scriptBodies).toEqual([]);
+      expect(indexHtml).toMatch(
+        /ftdp-snippet\.js"[^>]*integrity="sha384-[A-Za-z0-9+/=]+"[^>]*crossorigin="anonymous"/,
+      );
+
+      const bootFtdp = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
+      const autoCaptureMatch = bootFtdp.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
       expect(autoCaptureMatch).not.toBeNull();
       const block = autoCaptureMatch![1];
       expect(block).toMatch(/pageViews\s*:\s*true/);
@@ -796,6 +813,101 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
           expectedInboxAddress: inbox.toBase58(),
         }),
       ).toThrow(/Compute unit limit exceeds/i);
+    });
+
+    it("pins canonical inbox, validates memo envelope, recognizes ingestedComments[], and rejects dot itemIds (M-8, L-7, L-9)", () => {
+      const validMemo = JSON.stringify({
+        p: "comment-protocol",
+        v: 1,
+        t: "fc",
+        app: TOPNEWS_APP_ID,
+        id: "a".repeat(64),
+        ar: "b".repeat(43),
+      });
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: validMemo,
+            memoBytes: validMemo.length,
+            inboxAddress: CANONICAL_FORCE_INCLUDE_INBOX,
+          },
+          { id: "a".repeat(64) },
+        ),
+      ).not.toThrow();
+
+      // Reject spoofed inbox address
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: validMemo,
+            memoBytes: validMemo.length,
+            inboxAddress: Keypair.generate().publicKey.toBase58(),
+          },
+          { id: "a".repeat(64) },
+        ),
+      ).toThrow(/canonical protocol inbox/i);
+
+      // Reject mismatched record ID in memo
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: validMemo,
+            memoBytes: validMemo.length,
+            inboxAddress: CANONICAL_FORCE_INCLUDE_INBOX,
+          },
+          { id: "c".repeat(64) },
+        ),
+      ).toThrow(/does not match expected comment record/i);
+
+      // Reject invalid Arweave TX ID
+      const badArMemo = JSON.stringify({
+        p: "comment-protocol",
+        v: 1,
+        t: "fc",
+        app: TOPNEWS_APP_ID,
+        id: "a".repeat(64),
+        ar: "not-valid-arweave",
+      });
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: badArMemo,
+            memoBytes: badArMemo.length,
+            inboxAddress: CANONICAL_FORCE_INCLUDE_INBOX,
+          },
+          { id: "a".repeat(64) },
+        ),
+      ).toThrow(/invalid Arweave TX ID/i);
+
+      // M-8: ingestVerifiedRecord matches ingestedComments string[]
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: ["a".repeat(64)] },
+          "a".repeat(64),
+        ),
+      ).toBe(true);
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: ["d".repeat(64)] },
+          "a".repeat(64),
+        ),
+      ).toBe(false);
+
+      // L-9: headlineTargetUrl rejects empty, ".", and ".." itemIds
+      expect(() => headlineTargetUrl("/crypto", "")).toThrow(/Invalid itemId/i);
+      expect(() => headlineTargetUrl("/crypto", ".")).toThrow(/Invalid itemId/i);
+      expect(() => headlineTargetUrl("/crypto", "..")).toThrow(/Invalid itemId/i);
+      expect(headlineTargetUrl("/crypto", "story-42").id).toBe(
+        "https://topnews.network/crypto/headline/story-42",
+      );
     });
   });
 });

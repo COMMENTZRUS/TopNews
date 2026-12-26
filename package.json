@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@commentzrus/protocol-sdk": "https://github.com/COMMENTZRUS/comment-protocol/releases/download/sdk-v2.0.0/commentzrus-protocol-sdk-2.0.0.tgz",
+    "@commentzrus/protocol-sdk": "https://github.com/COMMENTZRUS/comment-protocol/releases/download/sdk-v2.0.3/commentzrus-protocol-sdk-2.0.3.tgz",
     "@privy-io/react-auth": "^3.52.1",
     "@solana-program/memo": "^0.11.1",
     "@solana-program/system": "^0.12.2",
@@ -45,24 +45,24 @@
     "anymatch": {
       "picomatch": "^2.3.2"
     },
-    "es-toolkit": "^1.53.1",
+    "es-toolkit": "^1.54.0",
     "jayson": {
-      "ws": "^7.5.14"
+      "ws": "^7.5.16"
     },
     "@walletconnect/jsonrpc-ws-connection": {
-      "ws": "^7.5.14"
+      "ws": "^7.5.16"
     },
     "viem": {
-      "ws": "^8.23.0"
+      "ws": "^8.23.4"
     },
     "isows": {
-      "ws": "^8.23.0"
+      "ws": "^8.23.4"
     },
     "@solana/rpc-subscriptions-channel-websocket": {
-      "ws": "^8.23.0"
+      "ws": "^8.23.4"
     },
     "rpc-websockets": {
-      "ws": "^8.23.0"
+      "ws": "^8.23.4"
     }
   }
 }

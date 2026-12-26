@@ -14,6 +14,7 @@ import {
   clearWatchdogPosts,
   clearWebDelegatedSession,
 } from "@commentzrus/protocol-sdk/browser";
+import { clearHeadlineProtocolCache } from "../../lib/commentProtocol/adapter";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
@@ -455,6 +456,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
     clearWebDelegatedSession();
     clearWatchdogPosts();
+    clearHeadlineProtocolCache();
     clearAllStoredUpvotedComments();
     try {
       localStorage.removeItem("username");
@@ -639,6 +641,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setUpvotedSubmissionIds(new Set());
       clearWebDelegatedSession();
       clearWatchdogPosts();
+      clearHeadlineProtocolCache();
       try {
         localStorage.removeItem("username");
       } catch {

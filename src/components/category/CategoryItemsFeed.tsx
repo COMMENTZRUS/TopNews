@@ -18,6 +18,7 @@ import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from ".
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { displayItemEmoji } from "../../lib/submitEmojis";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
+import { deleteHeadlineComment } from "../../lib/commentProtocol/adapter";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
@@ -80,7 +81,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   const [loading, setLoading] = useState<boolean>(() => items.length === 0);
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_COUNT);
 
-  const { login, authenticated, getAccessToken } = usePrivy();
+  const { login, authenticated, getAccessToken, user } = usePrivy();
   const { upvotedSubmissionIds } = useViewerSession();
   const getAccessTokenRef = useRef(getAccessToken);
   useEffect(() => {
@@ -163,11 +164,20 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   }, []);
 
   const handleServerItem = useCallback((id: string, updated: FeedItem) => {
-    if (typeof updated.points !== "number") return;
     setItems((prev) =>
       prev.map((it) => {
         const rowId = String(it._id ?? it.id ?? "");
-        return rowId === id ? { ...it, points: updated.points } : it;
+        if (rowId !== id) return it;
+        return {
+          ...it,
+          ...(typeof updated.points === "number" ? { points: updated.points } : {}),
+          ...(updated.protocolCommentId !== undefined
+            ? { protocolCommentId: updated.protocolCommentId }
+            : {}),
+          ...(updated.protocolCommentCid !== undefined
+            ? { protocolCommentCid: updated.protocolCommentCid }
+            : {}),
+        };
       }),
     );
   }, []);
@@ -191,6 +201,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     }
     mutatingCountRef.current += 1;
     const prevSnapshot = items;
+    const deletedRow = items.find((it) => String(it._id ?? it.id ?? "") === id);
     setItems((prev) => prev.filter((it) => String(it._id ?? it.id ?? "") !== id));
     invalidateAllCachedFeeds();
     try {
@@ -199,6 +210,18 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         token,
       });
       if (!response.ok) throw new Error("Delete failed");
+      void deleteHeadlineComment({
+        itemId: id,
+        pathPrefix: deletedRow?.category
+          ? pathPrefixForCategoryKey(deletedRow.category)
+          : itemPathPrefix,
+        categoryKey: deletedRow?.category ?? feedKey,
+        protocolCommentId: deletedRow?.protocolCommentId ?? null,
+        protocolCommentCid: deletedRow?.protocolCommentCid ?? null,
+        ownerId: user?.id ?? null,
+        accessToken: token,
+        getAccessToken,
+      });
     } catch (error) {
       console.error("Delete error:", error);
       setItems(prevSnapshot);

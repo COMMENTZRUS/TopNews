@@ -10,6 +10,7 @@ export type FeedItem = {
   url?: string;
   title?: string;
   author?: string;
+  category?: string;
   points?: number;
   createdAt?: string;
   emoji?: string;
@@ -18,6 +19,8 @@ export type FeedItem = {
   bountyAmount?: number | null;
   bountyMint?: string | null;
   bountyAwardedTx?: string | null;
+  protocolCommentId?: string | null;
+  protocolCommentCid?: string | null;
 };
 
 export const FEED_PAGE_SIZE = 60;
