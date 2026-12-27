@@ -1,13 +1,30 @@
 import { getApiBase } from "./apiBase";
 
+const RPC_SECRET_QUERY_RE = /[?&](?:api[-_]?key|apikey|token|secret)=/i;
+
+export function redactRpcUrlQuery(input: string): string {
+  return input
+    .replace(/(https?:\/\/[^\s"'<>?]+)\?[^\s"'<>)]*/gi, "$1?[redacted]")
+    .replace(/([?&](?:api[-_]?key|apikey|token|secret)=)[^&\s"'<>)]+/gi, "$1[redacted]");
+}
+
 /**
  * Returns an absolute HTTP(S) Solana JSON-RPC endpoint safe for browser requests.
  * Defaults to TopNews-API's server-side proxy (`/api/topnews/wallets/solana-rpc`)
- * so browser Origin headers never trigger HTTP 403 from public Solana RPCs.
+ * so browser Origin headers never trigger HTTP 403 and paid Helius/QuickNode API keys
+ * stay strictly server-side on `TopNews-API`'s `SOLANA_RPC_URL` (never in `VITE_*`).
  */
 export function getSolanaRpcEndpoint(): string {
   const custom = (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim();
-  if (custom) return custom;
+  if (custom) {
+    if (RPC_SECRET_QUERY_RE.test(custom) && typeof console !== "undefined") {
+      console.warn(
+        "[solanaRpc] VITE_SOLANA_RPC_URL appears to contain an API key query parameter. " +
+          "Move paid Helius/RPC credentials to TopNews-API SOLANA_RPC_URL so browser requests proxy via /wallets/solana-rpc.",
+      );
+    }
+    return custom;
+  }
   const apiBase = getApiBase().replace(/\/+$/, "");
   const path = `${apiBase}/wallets/solana-rpc`;
   if (/^https?:\/\//i.test(path)) return path;
@@ -59,7 +76,7 @@ export async function confirmSolanaSignatureHttp(
               "Insufficient USDC balance in your Solana wallet for this donation amount.",
             );
           }
-          throw new Error(`Solana transaction failed on-chain: ${rawErr}`);
+          throw new Error(`Solana transaction failed on-chain: ${redactRpcUrlQuery(rawErr)}`);
         }
         if (
           status.confirmationStatus === "finalized" ||
