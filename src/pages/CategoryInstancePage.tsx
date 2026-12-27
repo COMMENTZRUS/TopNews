@@ -12,6 +12,7 @@ import {
 } from "../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
 import { postHeadlineComment } from "../lib/commentProtocol/adapter";
+import { isGatedRichMansCategoryOrPath } from "../lib/commentProtocol/constants";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
 
 const CategoryJobSubmitForm = lazy(() => import("../components/category/CategoryJobSubmitForm"));
@@ -272,7 +273,7 @@ export default function CategoryInstancePage() {
         _id?: string;
       } | null;
       const createdItemId = String(createdItem?._id ?? createdItem?.id ?? "").trim();
-      if (createdItemId && user?.id) {
+      if (createdItemId && user?.id && !isGatedRichMansCategoryOrPath(categoryKey, pathPrefix)) {
         void postHeadlineComment({
           itemId: createdItemId,
           pathPrefix,
@@ -280,6 +281,7 @@ export default function CategoryInstancePage() {
           title: submitTitle,
           url: submitUrl,
           text: submitText,
+          authorLabel: username,
           ownerId: user.id,
           accessToken: token,
           getAccessToken,

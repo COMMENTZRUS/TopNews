@@ -9,6 +9,13 @@ import {
 export const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111";
 export const CANONICAL_COMMENT_PROTOCOL_PROGRAM_ID =
   "3ft8KQ6hA98SdfH3j8RDVpfpFCHpzoZn4zsVRUzVaPdY";
+/**
+ * Exact 8-byte Anchor instruction discriminator for `global:create_profile`:
+ * `sha256("global:create_profile").slice(0, 8)` = `0xe1cdea8f11ba32dc`.
+ */
+export const CREATE_PROFILE_DISCRIMINATOR = new Uint8Array([
+  0xe1, 0xcd, 0xea, 0x8f, 0x11, 0xba, 0x32, 0xdc,
+]);
 
 const DEFAULT_CONFIG_IDS = ["commentzrus-mainnet", "commentzrus-prod"] as const;
 const MAX_COMPUTE_BUDGET_INSTRUCTIONS = 2;
@@ -244,6 +251,17 @@ export function verifyPreparedProfileTransaction(
       throw new Error("Multiple Comment Protocol instructions are not permitted in profile creation");
     }
 
+    if (!ix.data || ix.data.length < CREATE_PROFILE_DISCRIMINATOR.length) {
+      throw new Error("Profile creation instruction data is missing Anchor discriminator");
+    }
+    for (let i = 0; i < CREATE_PROFILE_DISCRIMINATOR.length; i++) {
+      if (ix.data[i] !== CREATE_PROFILE_DISCRIMINATOR[i]) {
+        throw new Error(
+          "Disallowed Comment Protocol instruction discriminator (expected create_profile)",
+        );
+      }
+    }
+
     for (const key of ix.keys) {
       if (key.isSigner && !key.pubkey.equals(walletPk)) {
         throw new Error("Unexpected extra signer account in profile creation instruction");
@@ -287,13 +305,19 @@ export async function ensureOnChainProfile(input: {
   signTransaction: (tx: Transaction) => Promise<Transaction>;
   accessToken?: string | null;
 }): Promise<void> {
+  const accessToken = typeof input.accessToken === "string" ? input.accessToken.trim() : "";
+  if (!accessToken) return;
+
   const status = await fetchProfileStatus(input.wallet);
   if (status.onChainProfileExists) return;
 
   const base = getCommentProtocolApiBase();
   const prepRes = await fetch(`${base}/api/v1/profile/prepare`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
     body: JSON.stringify({ wallet: input.wallet }),
   });
   if (!prepRes.ok) return;
@@ -323,25 +347,23 @@ export async function ensureOnChainProfile(input: {
   const signed = await input.signTransaction(tx);
   const connection = new Connection(
     getSolanaRpcEndpoint(),
-    getSolanaConnectionConfig(input.accessToken),
+    getSolanaConnectionConfig(accessToken),
   );
   const sig = await connection.sendRawTransaction(signed.serialize());
   await confirmSolanaSignatureHttp(connection, sig, "confirmed");
 
-  if (input.accessToken) {
-    await fetch(`${base}/api/v1/profile/prepare`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${input.accessToken}`,
-      },
-      body: JSON.stringify({
-        wallet: input.wallet,
-        action: "confirm",
-        txSignature: sig,
-        profilePda: prepared.profilePda,
-        profileCidHash: prepared.profileCidHash,
-      }),
-    });
-  }
+  await fetch(`${base}/api/v1/profile/prepare`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      wallet: input.wallet,
+      action: "confirm",
+      txSignature: sig,
+      profilePda: prepared.profilePda,
+      profileCidHash: prepared.profileCidHash,
+    }),
+  });
 }

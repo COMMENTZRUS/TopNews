@@ -175,7 +175,10 @@ export function AwardBountyButton({
           {needsFunding ? (
             <>
               {" · "}
-              <Link to="/profile" style={{ color: "#053eff", textDecoration: "underline" }}>
+              <Link
+                to="/profile?fund=topnews_tip_jar#usdc-wallets"
+                style={{ color: "#053eff", textDecoration: "underline" }}
+              >
                 Fund Tip Jar
               </Link>
             </>

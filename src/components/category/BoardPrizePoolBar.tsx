@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, extractErrorMessage, isAbortError } from "../../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
+import { safeArweaveUrl } from "../../lib/commentProtocol/constants";
 import {
   cpMoneyFetch,
   isUnifiedL1MoneyEnabled,
@@ -13,6 +14,7 @@ import {
 } from "../../lib/commentProtocol/l1Money";
 import { solanaSignTransactionFromWallet } from "../../lib/commentProtocol/wallet";
 import { safeBigInt } from "../../lib/pohClient";
+import { safeSolscanTxHref, truncateRoot } from "../reputation/ReputationSnapshotBanner";
 import {
   confirmSolanaSignatureHttp,
   connectInjectedSolanaProvider,
@@ -129,6 +131,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   );
   const [modalTab, setModalTab] = useState<"donate" | "leaderboard">("donate");
   const [showManualVerify, setShowManualVerify] = useState(false);
+  const [showTallyProofs, setShowTallyProofs] = useState(false);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const lastLoadAtRef = useRef(0);
   const copiedAddrTimerRef = useRef<number | null>(null);
@@ -294,7 +297,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             }).catch(() => null),
           ]);
           if (signal?.aborted) return;
-          if (isGated && (legacyRes?.status === 401 || legacyRes?.status === 403)) {
+          if (isGated && (!legacyRes || !legacyRes.ok)) {
             setForbidden(true);
             return;
           }
@@ -318,7 +321,8 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             const totalBal = solBal + ethBal;
             const bps = p.dailyDistributionBps || 100;
             const dailyPayout = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
-            const l1Leaderboard: LeaderboardRow[] =
+            const topN = Math.max(1, Number(p.topN) || Number(legP?.topN) || 30);
+            const rawLeaderboard: LeaderboardRow[] =
               l1Json.leaderboard.length > 0
                 ? l1Json.leaderboard.map((r) => ({
                     rank: r.rank,
@@ -334,6 +338,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                   }))
                 : (legacyJson?.leaderboard ?? []);
 
+            // Recalculate each leaderboard row's Est. Daily from the combined L1 + legacy dailyPayout & topN (M-10).
+            const slots = BigInt(topN);
+            const perSlot = dailyPayout > 0n ? dailyPayout / slots : 0n;
+            const eligibleCount = Math.min(rawLeaderboard.length, topN);
+            const dust =
+              eligibleCount === topN && perSlot > 0n ? dailyPayout - perSlot * slots : 0n;
+            const l1Leaderboard: LeaderboardRow[] = rawLeaderboard.map((entry, idx) => ({
+              ...entry,
+              projectedDailyMicroUsdc:
+                idx < topN && perSlot > 0n
+                  ? (idx === 0 ? perSlot + dust : perSlot).toString()
+                  : "0",
+            }));
+
             const combinedDonations: DonationRow[] = l1Json.recentDonations.map((d) => ({
               id: d.id,
               chain: d.chain,
@@ -346,6 +364,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               createdAt: d.createdAt,
             }));
 
+            const combinedDistributions: L1PoolDistributionRow[] =
+              l1Json.recentDistributions && l1Json.recentDistributions.length > 0
+                ? l1Json.recentDistributions
+                : (legacyJson?.recentDistributions ?? []);
+
             const normalized: PoolDetailResponse = {
               pool: {
                 id: p.id,
@@ -353,7 +376,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                 label: p.label || boardTitle,
                 pathPrefix: boardInst?.pathPrefix ?? `/${categoryKey.toLowerCase()}`,
                 dailyDistributionBps: bps,
-                topN: p.topN || 30,
+                topN,
                 poolShareBps: p.poolShareBps ?? 9650,
                 protocolFeeBps: p.protocolFeeBps ?? 350,
                 solanaBalanceMicroUsdc: solBal.toString(),
@@ -384,7 +407,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               epochDate: l1Json.epochDate ?? legacyJson?.epochDate ?? "",
               leaderboard: l1Leaderboard,
               recentDonations: combinedDonations,
-              recentDistributions: l1Json.recentDistributions ?? [],
+              recentDistributions: combinedDistributions,
               me: l1Json.me
                 ? {
                     userId: l1Json.me.userId,
@@ -419,7 +442,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           signal,
         });
         if (signal?.aborted) return;
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401 || res.status === 403 || (isGated && !res.ok)) {
           setForbidden(true);
           return;
         }
@@ -432,6 +455,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         }
       } catch (err) {
         if (isAbortError(err)) return;
+        if (categoryKey === "a-rich-mans-news" && !signal?.aborted) {
+          setForbidden(true);
+        }
         /* non-blocking: never disrupt feed rendering */
       }
     },
@@ -698,6 +724,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const pool = data?.pool ?? null;
   const leaderboard = data?.leaderboard ?? [];
   const recentDonations = data?.recentDonations ?? [];
+  const recentDistributions = data?.recentDistributions ?? [];
   const me = data?.me ?? null;
 
   const totalMicro = safeBigInt(pool?.totalBalanceMicroUsdc, 0n);
@@ -1393,6 +1420,157 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                     </Link>
                     .
                   </div>
+
+                  {recentDistributions.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        borderTop: "1px solid #e0e0d4",
+                        paddingTop: "8px",
+                        fontSize: "10px",
+                        color: "#555",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setShowTallyProofs((v) => !v)}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          padding: 0,
+                          fontSize: "10.5px",
+                          fontWeight: 700,
+                          color: "#222",
+                          cursor: "pointer",
+                          textDecoration: "underline",
+                          fontFamily: "Verdana, Geneva, sans-serif",
+                        }}
+                      >
+                        {showTallyProofs
+                          ? `Hide Recent Payouts & Tally Proofs (${recentDistributions.length})`
+                          : `Recent Payouts & Tally Proofs (${recentDistributions.length}) ▸`}
+                      </button>
+
+                      {showTallyProofs && (
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            backgroundColor: "#fff",
+                            border: "1px solid #e0e0d4",
+                            borderRadius: "3px",
+                            padding: "6px 8px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                            maxHeight: "170px",
+                            overflowY: "auto",
+                          }}
+                        >
+                          {recentDistributions.slice(0, 8).map((dist) => {
+                            const payoutHref = safeSolscanTxHref(dist.solanaTxSig);
+                            const tallyHref = safeSolscanTxHref(dist.tallyTxSignature);
+                            const receiptArweaveHref = safeArweaveUrl(dist.tallyReceiptCid, null);
+                            return (
+                              <div
+                                key={dist.id}
+                                style={{
+                                  borderBottom: "1px solid #f2f2ec",
+                                  paddingBottom: "5px",
+                                  lineHeight: 1.45,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <span>
+                                    <strong>{dist.epochDate}</strong> ·{" "}
+                                    <span style={{ color: "#0d7a4f", fontWeight: 700 }}>
+                                      {fmtMicroUsdc(dist.distributedMicroUsdc)} USDC
+                                    </span>{" "}
+                                    ({dist.recipientCount}{" "}
+                                    {dist.recipientCount === 1 ? "winner" : "winners"})
+                                  </span>
+                                  <span style={{ display: "inline-flex", gap: "7px", flexWrap: "wrap" }}>
+                                    {payoutHref && (
+                                      <a
+                                        href={payoutHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{
+                                          color: "#053eff",
+                                          textDecoration: "underline",
+                                          fontWeight: 600,
+                                        }}
+                                      >
+                                        Payout Tx ↗
+                                      </a>
+                                    )}
+                                    {tallyHref && (
+                                      <a
+                                        href={tallyHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{
+                                          color: "#0d7a4f",
+                                          textDecoration: "underline",
+                                          fontWeight: 600,
+                                        }}
+                                      >
+                                        Tally Tx ↗
+                                      </a>
+                                    )}
+                                    {receiptArweaveHref && (
+                                      <a
+                                        href={receiptArweaveHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{
+                                          color: "#053eff",
+                                          textDecoration: "underline",
+                                          fontWeight: 600,
+                                        }}
+                                      >
+                                        Receipt DA ↗
+                                      </a>
+                                    )}
+                                  </span>
+                                </div>
+                                {(dist.dailyVoteRoot || (dist.tallyReceiptCid && !receiptArweaveHref)) && (
+                                  <div
+                                    style={{
+                                      marginTop: "2px",
+                                      fontSize: "9.5px",
+                                      color: "#666",
+                                      display: "flex",
+                                      flexWrap: "wrap",
+                                      gap: "8px",
+                                    }}
+                                  >
+                                    {dist.dailyVoteRoot && (
+                                      <span title={dist.dailyVoteRoot}>
+                                        vote root: <code>{truncateRoot(dist.dailyVoteRoot, 8, 6)}</code>
+                                      </span>
+                                    )}
+                                    {dist.tallyReceiptCid && !receiptArweaveHref && (
+                                      <span title={dist.tallyReceiptCid}>
+                                        receipt CID: <code>{truncateRoot(dist.tallyReceiptCid, 10, 6)}</code>
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

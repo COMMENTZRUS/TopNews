@@ -8,27 +8,15 @@ import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
 import {
   cpMoneyFetch,
   isUnifiedL1MoneyEnabled,
+  mergeGlobalLeaderboards,
   topNewsBoardTopicKey,
+  type GlobalLeaderboardPayload,
   type L1RawPoolsListResponse,
 } from "../lib/commentProtocol/l1Money";
 import { safeBigInt } from "../lib/pohClient";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 import { Og69Badge } from "../components/Og69Badge";
-
-interface LeaderRow {
-  username: string;
-  reputationUsdc: number;
-  karma: number;
-  totalTipsEarnedUsdc: number;
-  og69Verified: boolean;
-  createdAt: string;
-}
-
-interface LeaderboardPayload {
-  byReputation: LeaderRow[];
-  byKarma: LeaderRow[];
-  byTipsEarned: LeaderRow[];
-}
+import { ReputationSnapshotBanner } from "../components/reputation/ReputationSnapshotBanner";
 
 interface BoardLeaderEntry {
   rank: number;
@@ -83,7 +71,7 @@ export default function LeaderboardPage() {
   const [selectedBoardKey, setSelectedBoardKey] = useState<string>(boardParam || "all");
   const [boardWindow, setBoardWindow] = useState<"all" | "today">(windowParam);
 
-  const [globalData, setGlobalData] = useState<LeaderboardPayload | null>(null);
+  const [globalData, setGlobalData] = useState<GlobalLeaderboardPayload | null>(null);
   const [globalLoading, setGlobalLoading] = useState(true);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -108,17 +96,47 @@ export default function LeaderboardPage() {
     setGlobalError(null);
     void (async () => {
       try {
-        const res = await apiFetch("/wallets/leaderboard", {
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          if (!controller.signal.aborted) {
-            setGlobalError(await extractApiError(res, `Failed to load leaderboard (${res.status})`));
+        const fetchL1Global = async (): Promise<unknown | null> => {
+          if (!isUnifiedL1MoneyEnabled()) return null;
+          const poolLbRes = await cpMoneyFetch("/api/pools/leaderboard", {
+            signal: controller.signal,
+          }).catch(() => null);
+          if (poolLbRes?.ok) {
+            return poolLbRes.json().catch(() => null);
           }
+          if (controller.signal.aborted) return null;
+          const walletLbRes = await cpMoneyFetch("/api/wallets/leaderboard", {
+            signal: controller.signal,
+          }).catch(() => null);
+          if (walletLbRes?.ok) {
+            return walletLbRes.json().catch(() => null);
+          }
+          return null;
+        };
+
+        const [res, l1Raw] = await Promise.all([
+          apiFetch("/wallets/leaderboard", {
+            signal: controller.signal,
+          }).catch(() => null),
+          fetchL1Global(),
+        ]);
+        if (controller.signal.aborted) return;
+
+        const legacyJson = res?.ok
+          ? ((await res.json().catch(() => null)) as GlobalLeaderboardPayload | null)
+          : null;
+        if (controller.signal.aborted) return;
+
+        if (!legacyJson && !l1Raw) {
+          setGlobalError(
+            res
+              ? await extractApiError(res, `Failed to load leaderboard (${res.status})`)
+              : "Network error loading leaderboard.",
+          );
           return;
         }
-        const json = (await res.json()) as LeaderboardPayload;
-        if (!controller.signal.aborted) setGlobalData(json);
+
+        setGlobalData(mergeGlobalLeaderboards(legacyJson, l1Raw));
       } catch (err) {
         if (isAbortError(err)) return;
         if (!controller.signal.aborted) {
@@ -285,6 +303,8 @@ export default function LeaderboardPage() {
       }
       contentStyle={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}
     >
+              <ReputationSnapshotBanner />
+
               {/* Primary Leaderboard Tabs */}
               <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap", alignItems: "center" }}>
                 {(

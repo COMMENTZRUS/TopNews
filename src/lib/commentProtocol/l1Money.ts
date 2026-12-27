@@ -203,3 +203,201 @@ export interface L1RawWalletsMeResponse {
     createdAt: string;
   }>;
 }
+
+export interface GlobalLeaderRow {
+  username: string;
+  reputationUsdc: number;
+  karma: number;
+  totalTipsEarnedUsdc: number;
+  og69Verified: boolean;
+  createdAt: string;
+}
+
+export interface GlobalLeaderboardPayload {
+  byReputation: GlobalLeaderRow[];
+  byKarma: GlobalLeaderRow[];
+  byTipsEarned: GlobalLeaderRow[];
+}
+
+function roundUsdc6(val: number): number {
+  return Math.round(Math.max(0, Number.isFinite(val) ? val : 0) * 1_000_000) / 1_000_000;
+}
+
+function parseL1LeaderRow(raw: unknown): GlobalLeaderRow | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const username = typeof r.username === "string" ? r.username.trim() : "";
+  if (!username) return null;
+
+  const repUsdc =
+    typeof r.reputationMicroUsdc === "string"
+      ? microUsdcStringToNumber(r.reputationMicroUsdc)
+      : typeof r.reputationUsdc === "number" && Number.isFinite(r.reputationUsdc)
+        ? r.reputationUsdc
+        : 0;
+
+  const tipsMicroStr =
+    typeof r.totalTipsEarnedMicroUsdc === "string"
+      ? r.totalTipsEarnedMicroUsdc
+      : typeof r.tipsEarnedMicroUsdc === "string"
+        ? r.tipsEarnedMicroUsdc
+        : typeof r.tipsReceivedMicroUsdc === "string"
+          ? r.tipsReceivedMicroUsdc
+          : null;
+  const tipsUsdc =
+    tipsMicroStr !== null
+      ? microUsdcStringToNumber(tipsMicroStr)
+      : typeof r.totalTipsEarnedUsdc === "number" && Number.isFinite(r.totalTipsEarnedUsdc)
+        ? r.totalTipsEarnedUsdc
+        : typeof r.tipsEarnedUsdc === "number" && Number.isFinite(r.tipsEarnedUsdc)
+          ? r.tipsEarnedUsdc
+          : 0;
+
+  const karmaRaw = typeof r.karma === "number" ? r.karma : typeof r.score === "number" ? r.score : 0;
+  const karma = Number.isFinite(karmaRaw) ? Math.max(0, Math.trunc(karmaRaw)) : 0;
+
+  return {
+    username,
+    reputationUsdc: roundUsdc6(repUsdc),
+    karma,
+    totalTipsEarnedUsdc: roundUsdc6(tipsUsdc),
+    og69Verified: Boolean(r.og69Verified),
+    createdAt: typeof r.createdAt === "string" ? r.createdAt : "",
+  };
+}
+
+function extractL1LeaderRows(l1Raw: unknown): GlobalLeaderRow[] {
+  if (!l1Raw || typeof l1Raw !== "object") return [];
+  const root = l1Raw as Record<string, unknown>;
+  const lists: unknown[] = [
+    root.byReputation,
+    root.byKarma,
+    root.byTipsEarned,
+    root.leaderboard,
+    root.leaders,
+    root.users,
+  ];
+  const byKey = new Map<string, GlobalLeaderRow>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const parsed = parseL1LeaderRow(item);
+      if (!parsed) continue;
+      const key = parsed.username.toLowerCase();
+      const prev = byKey.get(key);
+      if (!prev) {
+        byKey.set(key, parsed);
+      } else {
+        byKey.set(key, {
+          username: prev.username,
+          reputationUsdc: Math.max(prev.reputationUsdc, parsed.reputationUsdc),
+          karma: Math.max(prev.karma, parsed.karma),
+          totalTipsEarnedUsdc: Math.max(prev.totalTipsEarnedUsdc, parsed.totalTipsEarnedUsdc),
+          og69Verified: prev.og69Verified || parsed.og69Verified,
+          createdAt: prev.createdAt || parsed.createdAt,
+        });
+      }
+    }
+  }
+  return Array.from(byKey.values());
+}
+
+/**
+ * Merges Comment Protocol L1 reputation & tip totals into TopNews-API's global leaderboard
+ * while gracefully preserving legacy rankings if L1 has no global leaderboard data (M-9).
+ */
+export function mergeGlobalLeaderboards(
+  legacy: GlobalLeaderboardPayload | null,
+  l1Raw: unknown,
+): GlobalLeaderboardPayload {
+  const l1Rows = extractL1LeaderRows(l1Raw);
+  if (l1Rows.length === 0) {
+    return (
+      legacy ?? {
+        byReputation: [],
+        byKarma: [],
+        byTipsEarned: [],
+      }
+    );
+  }
+
+  const merged = new Map<string, GlobalLeaderRow>();
+  const addLegacy = (rows: GlobalLeaderRow[] | undefined) => {
+    for (const row of rows ?? []) {
+      const cleanName = (row.username || "").trim();
+      if (!cleanName) continue;
+      const key = cleanName.toLowerCase();
+      const prev = merged.get(key);
+      if (!prev) {
+        merged.set(key, { ...row, username: cleanName });
+      } else {
+        merged.set(key, {
+          username: prev.username,
+          reputationUsdc: Math.max(prev.reputationUsdc, row.reputationUsdc),
+          karma: Math.max(prev.karma, row.karma),
+          totalTipsEarnedUsdc: Math.max(prev.totalTipsEarnedUsdc, row.totalTipsEarnedUsdc),
+          og69Verified: prev.og69Verified || row.og69Verified,
+          createdAt: prev.createdAt || row.createdAt,
+        });
+      }
+    }
+  };
+  addLegacy(legacy?.byReputation);
+  addLegacy(legacy?.byKarma);
+  addLegacy(legacy?.byTipsEarned);
+
+  for (const l1 of l1Rows) {
+    const key = l1.username.toLowerCase();
+    const prev = merged.get(key);
+    if (!prev) {
+      merged.set(key, l1);
+    } else {
+      const bothOg69 = Boolean(prev.og69Verified || l1.og69Verified);
+      const rawCombinedRep = prev.reputationUsdc + l1.reputationUsdc;
+      // Avoid double-counting the $100,000 OG69 bonus if both backends already included it.
+      const combinedRep =
+        bothOg69 && prev.reputationUsdc >= 100_000 && l1.reputationUsdc >= 100_000
+          ? rawCombinedRep - 100_000
+          : rawCombinedRep;
+      merged.set(key, {
+        username: prev.username,
+        reputationUsdc: roundUsdc6(combinedRep),
+        karma: Math.max(prev.karma, l1.karma),
+        totalTipsEarnedUsdc: roundUsdc6(prev.totalTipsEarnedUsdc + l1.totalTipsEarnedUsdc),
+        og69Verified: bothOg69,
+        createdAt: prev.createdAt || l1.createdAt,
+      });
+    }
+  }
+
+  const all = Array.from(merged.values());
+  const byReputation = [...all]
+    .sort((a, b) => {
+      if (b.reputationUsdc !== a.reputationUsdc) return b.reputationUsdc - a.reputationUsdc;
+      return b.karma - a.karma;
+    })
+    .slice(0, 30);
+
+  const byKarma = [...all]
+    .sort((a, b) => {
+      if (b.karma !== a.karma) return b.karma - a.karma;
+      return b.reputationUsdc - a.reputationUsdc;
+    })
+    .slice(0, 30);
+
+  const tipped = all
+    .filter((u) => u.totalTipsEarnedUsdc > 0)
+    .sort((a, b) => {
+      if (b.totalTipsEarnedUsdc !== a.totalTipsEarnedUsdc) {
+        return b.totalTipsEarnedUsdc - a.totalTipsEarnedUsdc;
+      }
+      return b.reputationUsdc - a.reputationUsdc;
+    })
+    .slice(0, 30);
+
+  return {
+    byReputation,
+    byKarma,
+    byTipsEarned: tipped.length > 0 ? tipped : byReputation.slice(0, 15),
+  };
+}

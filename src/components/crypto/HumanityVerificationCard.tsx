@@ -13,6 +13,7 @@ import {
   runGitcoinPassportVerify,
   runHumanityHandScanStart,
   setCachedHumanityStatus,
+  shouldShowGitcoinPassportLink,
   useResetOnPageShow,
 } from "../../lib/pohClient";
 import { HumanityMobileQrPanel } from "../commentProtocol/HumanityMobileQrPanel";
@@ -421,20 +422,27 @@ export const HumanityVerificationCard: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={!status.humanityConfigured}
                 onClick={() => setShowMobileQr((prev) => !prev)}
+                title={
+                  status.humanityConfigured
+                    ? "Open QR code to scan on your phone"
+                    : "Humanity Protocol client credentials not configured on server yet"
+                }
                 style={{
                   backgroundColor: "#f0f4f4",
-                  color: "#222",
+                  color: status.humanityConfigured ? "#222" : "#888",
                   border: "1px solid #cfd8d8",
                   borderRadius: "4px",
                   padding: "5px 9px",
                   fontSize: "11px",
-                  cursor: "pointer",
+                  cursor: status.humanityConfigured ? "pointer" : "not-allowed",
+                  opacity: status.humanityConfigured ? 1 : 0.6,
                   fontFamily: "Verdana, Geneva, sans-serif",
                   whiteSpace: "nowrap",
                 }}
               >
-                {showMobileQr ? "Hide QR" : "📱 Scan on Phone"}
+                {showMobileQr && status.humanityConfigured ? "Hide QR" : "📱 Scan on Phone"}
               </button>
             </>
           )}
@@ -494,7 +502,7 @@ export const HumanityVerificationCard: React.FC = () => {
         </div>
       </div>
 
-      {!humanityDone && showMobileQr ? (
+      {!humanityDone && showMobileQr && status.humanityConfigured ? (
         <HumanityMobileQrPanel
           checking={checking}
           onCheckStatus={() => void loadStatus(undefined, true)}
@@ -510,7 +518,7 @@ export const HumanityVerificationCard: React.FC = () => {
       {error ? (
         <div style={{ marginTop: "8px", fontSize: "11px", color: "#c00", lineHeight: 1.45 }}>
           {error}
-          {gitcoinErrorCode === "GITCOIN_SCORE_TOO_LOW" ? (
+          {shouldShowGitcoinPassportLink(gitcoinErrorCode) ? (
             <>
               {" "}
               <a

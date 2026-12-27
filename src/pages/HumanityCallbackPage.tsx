@@ -34,9 +34,15 @@ export default function HumanityCallbackPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const submittedRef = useRef(false);
+  const submittedRef = useRef<string | null>(null);
   const redirectTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const userIdRef = useRef<string | undefined>(user?.id);
+  userIdRef.current = user?.id;
+  const getAccessTokenRef = useRef(getAccessToken);
+  getAccessTokenRef.current = getAccessToken;
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   useResetOnPageShow(useCallback(() => setRetrying(false), []));
 
@@ -75,33 +81,37 @@ export default function HumanityCallbackPage() {
       return;
     }
 
-    if (submittedRef.current) return;
-    submittedRef.current = true;
+    const callbackKey = `${code}:${state}`;
+    if (submittedRef.current === callbackKey) return;
+    submittedRef.current = callbackKey;
     setStatus("loading");
+    setErrorMessage(null);
+    setErrorCode(null);
 
-    let cancelled = false;
-    const statusController = new AbortController();
+    if (redirectTimerRef.current !== null) {
+      window.clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
 
     void (async () => {
       try {
-        const token = await getAccessToken();
-        if (cancelled) return;
+        const token = await getAccessTokenRef.current();
+        if (!mountedRef.current || submittedRef.current !== callbackKey) return;
         if (!token) {
-          submittedRef.current = false;
+          submittedRef.current = null;
           setStatus("auth_required");
           return;
         }
         const data = await completeHumanityCallback(token, code, state);
-        if (cancelled) return;
+        if (!mountedRef.current || submittedRef.current !== callbackKey) return;
 
         // Bust the 30s HumanityPayoutPrompt cache immediately and broadcast fresh status.
         invalidateHumanityStatusCache();
-        const freshStatus = await fetchHumanityStatus(token, statusController.signal).catch(
-          () => null,
-        );
-        if (cancelled) return;
+        const freshStatus = await fetchHumanityStatus(token).catch(() => null);
+        if (!mountedRef.current || submittedRef.current !== callbackKey) return;
         if (freshStatus) {
-          if (user?.id) setCachedHumanityStatus(user.id, freshStatus);
+          const activeUserId = userIdRef.current;
+          if (activeUserId) setCachedHumanityStatus(activeUserId, freshStatus);
           emitHumanityStatusUpdate(freshStatus);
         }
 
@@ -115,12 +125,12 @@ export default function HumanityCallbackPage() {
         }
         redirectTimerRef.current = window.setTimeout(() => {
           redirectTimerRef.current = null;
-          if (!cancelled && mountedRef.current) {
-            navigate(dest, { replace: true });
+          if (mountedRef.current && submittedRef.current === callbackKey) {
+            navigateRef.current(dest, { replace: true });
           }
         }, 1800);
       } catch (err: unknown) {
-        if (cancelled) return;
+        if (!mountedRef.current || submittedRef.current !== callbackKey) return;
         setStatus("error");
         setErrorCode(extractPohErrorCode(err));
         setErrorMessage(
@@ -130,16 +140,7 @@ export default function HumanityCallbackPage() {
         );
       }
     })();
-
-    return () => {
-      cancelled = true;
-      statusController.abort();
-      if (redirectTimerRef.current !== null) {
-        window.clearTimeout(redirectTimerRef.current);
-        redirectTimerRef.current = null;
-      }
-    };
-  }, [ready, authenticated, user?.id, code, state, oauthError, oauthErrorDesc, getAccessToken, navigate]);
+  }, [ready, authenticated, code, state, oauthError, oauthErrorDesc]);
 
   const safeDest = isSafeRelativeReturnTo(result?.returnTo)
     ? result.returnTo

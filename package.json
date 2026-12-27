@@ -45,12 +45,12 @@
     "anymatch": {
       "picomatch": "^2.3.2"
     },
-    "es-toolkit": "^1.53.1",
+    "es-toolkit": "^1.54.0",
     "jayson": {
-      "ws": "^7.5.14"
+      "ws": "^7.5.16"
     },
     "@walletconnect/jsonrpc-ws-connection": {
-      "ws": "^7.5.14"
+      "ws": "^7.5.16"
     },
     "viem": {
       "ws": "^8.23.0"

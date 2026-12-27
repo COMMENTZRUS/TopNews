@@ -80,6 +80,12 @@ function HeaderMain() {
     };
   }, [authenticated, user?.id, getAccessToken]);
 
+  const profileLabel =
+    username ||
+    (usernameLoading || !usernameMissing
+      ? "profile"
+      : user?.email?.address || user?.wallet?.address || "profile");
+
   return (
     <>
       {isPopupOpen && <Popup />}{" "}
@@ -135,11 +141,8 @@ function HeaderMain() {
             )}
           </Link>{" "}
           |{" "}
-          <Link style={{ color: "white" }} to="/profile">
-            {username ||
-              (usernameLoading || !usernameMissing
-                ? "profile"
-                : user?.email?.address || user?.wallet?.address || "profile")}
+          <Link style={{ color: "white" }} to="/profile" title={profileLabel}>
+            {profileLabel}
           </Link>
         </>
       ) : (

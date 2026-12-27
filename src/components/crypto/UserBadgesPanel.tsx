@@ -208,7 +208,6 @@ export const UserBadgesPanel: React.FC<Props> = ({
         const data = (text ? JSON.parse(text) : null) as UserBadgesPayload | null;
         if (!signal?.aborted) {
           setPayload(data);
-          if (data && onBadgesLoadedRef.current) onBadgesLoadedRef.current(data);
         }
       } catch (err) {
         if (isAbortError(err)) return;
@@ -295,6 +294,12 @@ export const UserBadgesPanel: React.FC<Props> = ({
       badges,
     };
   }, [payload, mode, privyUser, wallets]);
+
+  useEffect(() => {
+    if (effectivePayload && onBadgesLoadedRef.current) {
+      onBadgesLoadedRef.current(effectivePayload);
+    }
+  }, [effectivePayload]);
 
   const handleBadgeAction = (action?: BadgeActionType) => {
     if (!action || mode !== "self") return;
@@ -685,7 +690,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
           }}
         >
           {earnedBadges.map((b) => {
-            const rs = RARITY_STYLES[b.rarity];
+            const rs = RARITY_STYLES[b.rarity] ?? RARITY_STYLES.common;
             return (
               <span
                 key={`pill-${b.id}`}
@@ -812,7 +817,7 @@ export const UserBadgesPanel: React.FC<Props> = ({
               }}
             >
               {displayedBadges.map((b) => {
-                const rs = RARITY_STYLES[b.rarity];
+                const rs = RARITY_STYLES[b.rarity] ?? RARITY_STYLES.common;
                 const pct =
                   b.progress && b.progress.target > 0
                     ? Math.min(100, Math.round((b.progress.current / b.progress.target) * 100))

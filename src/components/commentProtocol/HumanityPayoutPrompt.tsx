@@ -14,6 +14,7 @@ import {
   runGitcoinPassportVerify,
   runHumanityHandScanStart,
   setCachedHumanityStatus,
+  shouldShowGitcoinPassportLink,
   useResetOnPageShow,
 } from "../../lib/pohClient";
 import { HumanityMobileQrPanel } from "./HumanityMobileQrPanel";
@@ -244,24 +245,31 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
           </button>
           <button
             type="button"
+            disabled={!status.humanityConfigured}
             onClick={() => setShowMobileQr((prev) => !prev)}
+            title={
+              status.humanityConfigured
+                ? "Open QR code to scan on your phone"
+                : "Humanity Protocol client credentials not configured on server yet"
+            }
             style={{
               padding: "4px 9px",
               backgroundColor: "#ffffff",
-              color: "#4a3500",
+              color: status.humanityConfigured ? "#4a3500" : "#999",
               border: "1px solid #d9b86c",
               borderRadius: "4px",
               fontSize: "10.5px",
-              cursor: "pointer",
+              cursor: status.humanityConfigured ? "pointer" : "not-allowed",
+              opacity: status.humanityConfigured ? 1 : 0.6,
               fontFamily: "Verdana, Geneva, sans-serif",
               whiteSpace: "nowrap",
             }}
           >
-            {showMobileQr ? "Hide QR" : "📱 Scan on Phone"}
+            {showMobileQr && status.humanityConfigured ? "Hide QR" : "📱 Scan on Phone"}
           </button>
         </div>
       </div>
-      {showMobileQr ? (
+      {showMobileQr && status.humanityConfigured ? (
         <HumanityMobileQrPanel
           checking={checking}
           onCheckStatus={() => void refreshStatus()}
@@ -270,7 +278,7 @@ export function HumanityPayoutPrompt({ compact = false }: { compact?: boolean })
       {error ? (
         <div style={{ color: "#c00", marginTop: "4px" }}>
           {error}
-          {gitcoinErrorCode === "GITCOIN_SCORE_TOO_LOW" ? (
+          {shouldShowGitcoinPassportLink(gitcoinErrorCode) ? (
             <>
               {" "}
               <a

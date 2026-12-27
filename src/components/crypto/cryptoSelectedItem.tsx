@@ -28,6 +28,8 @@ interface Item {
   bountyMint?: string | null;
   bountyWinnerCommentId?: string | null;
   bountyAwardedTx?: string | null;
+  protocolCommentId?: string | null;
+  protocolCommentCid?: string | null;
 }
 
 const CryptoSelectedItem: React.FC<{
@@ -136,6 +138,12 @@ const CryptoSelectedItem: React.FC<{
         ? {
             ...prev,
             ...(typeof updated.points === "number" ? { points: updated.points } : {}),
+            ...(updated.protocolCommentId !== undefined
+              ? { protocolCommentId: updated.protocolCommentId }
+              : {}),
+            ...(updated.protocolCommentCid !== undefined
+              ? { protocolCommentCid: updated.protocolCommentCid }
+              : {}),
           }
         : updated,
     );
@@ -232,7 +240,12 @@ const CryptoSelectedItem: React.FC<{
                   </span>
                   <span style={{ fontSize: "11px", color: "black" }}>
                     <img
-                      onClick={() => void handleVote(rowId, true)}
+                      onClick={() =>
+                        void handleVote(rowId, true, {
+                          protocolCommentId: item?.protocolCommentId,
+                          protocolCommentCid: item?.protocolCommentCid,
+                        })
+                      }
                       style={{
                         cursor: "pointer",
                         marginRight: "8px",
@@ -310,7 +323,12 @@ const CryptoSelectedItem: React.FC<{
                   <a
                     id={`${rowId}$`}
                     className="cnDownVote"
-                    onClick={() => void handleVote(rowId, false)}
+                    onClick={() =>
+                      void handleVote(rowId, false, {
+                        protocolCommentId: item?.protocolCommentId,
+                        protocolCommentCid: item?.protocolCommentCid,
+                      })
+                    }
                     style={{
                       cursor: "pointer",
                       visibility: isUpvoted ? "visible" : "hidden",

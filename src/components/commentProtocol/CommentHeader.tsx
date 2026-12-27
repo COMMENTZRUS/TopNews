@@ -52,6 +52,12 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
   const isWinner =
     Boolean(bounty?.bountyAwardedTx) && bounty?.bountyWinnerCommentId === comment._id;
   const authorText = (comment.author ?? "").trim();
+  const hasStreakPill =
+    typeof comment.streakDays === "number" &&
+    Number.isFinite(comment.streakDays) &&
+    Math.floor(comment.streakDays) >= 2;
+  const hasHumanityPill = !comment.isLegacy && Boolean(comment.humanityVerified);
+  const hasOg69Pill = Boolean(comment.og69Verified);
 
   return (
     <span className="comhead">
@@ -98,7 +104,13 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
       )}
       <Og69Badge verified={comment.og69Verified} />
       <StreakBadge days={comment.streakDays} />
-      <CommenterEmojiBadges badges={comment.authorBadges} username={authorText} />{" "}
+      <CommenterEmojiBadges
+        badges={comment.authorBadges}
+        username={authorText}
+        excludeHumanityBadge={hasHumanityPill}
+        excludeOg69Badge={hasOg69Pill}
+        excludeStreakBadges={hasStreakPill}
+      />{" "}
       <span
         className="age"
         title={comment.createdAt}

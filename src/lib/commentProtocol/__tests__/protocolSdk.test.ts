@@ -38,7 +38,9 @@ import {
 } from "../constants";
 import {
   CANONICAL_COMMENT_PROTOCOL_PROGRAM_ID,
+  CREATE_PROFILE_DISCRIMINATOR,
   deriveCanonicalProfilePdas,
+  ensureOnChainProfile,
   verifyPreparedProfileTransaction,
 } from "../profile";
 import {
@@ -405,6 +407,21 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(cspHeader).toBeDefined();
 
       const csp = cspHeader!.value;
+      const directives = Object.fromEntries(
+        csp
+          .split(";")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => {
+            const idx = part.indexOf(" ");
+            return idx === -1 ? [part, ""] : [part.slice(0, idx), part.slice(idx + 1)];
+          }),
+      );
+      expect(directives["script-src"]).not.toContain("'unsafe-inline'");
+      expect(directives["style-src"]).toContain("'unsafe-inline'");
+      expect(directives["connect-src"]).not.toContain("http://localhost:*");
+      expect(directives["connect-src"]).not.toContain("http://127.0.0.1:*");
+
       for (const requiredToken of [
         "default-src 'self'",
         "https://auth.privy.io",
@@ -422,6 +439,7 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         "https://secure-mobile.walletconnect.org",
         "https://challenges.cloudflare.com",
         "https://js.hcaptcha.com",
+        "https://hcaptcha.com",
         "https://*.hcaptcha.com",
         "https://js.stripe.com",
         "https://www.clarity.ms",
@@ -430,9 +448,7 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         "https://*.quiknode.pro",
         "wss://*.quiknode.pro",
         "wss://*.helius-rpc.com",
-        "http://localhost:*",
-        "http://127.0.0.1:*",
-        "child-src https://auth.privy.io https://verify.walletconnect.com https://verify.walletconnect.org",
+        "child-src 'self' blob: https://auth.privy.io https://*.privy.io https://challenges.cloudflare.com https://hcaptcha.com https://*.hcaptcha.com https://verify.walletconnect.com https://verify.walletconnect.org https://secure.walletconnect.com https://secure.walletconnect.org",
         "https://fairtradedata.org",
         "https://arweave.net",
         "https://upload.ardrive.io",
@@ -510,10 +526,24 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
     });
   });
 
-  describe("index.html FTDP zero-PII autoCapture privacy configuration", () => {
-    it("disables form and cookie capture while preserving anonymous telemetry", () => {
+  describe("index.html externalized scripts & FTDP zero-PII sensitive-route gating (M-4)", () => {
+    it("contains zero inline <script> blocks and loads externalized boot scripts", () => {
       const indexHtml = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
-      const autoCaptureMatch = indexHtml.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
+      const scriptTags = Array.from(indexHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi));
+      expect(scriptTags.length).toBeGreaterThanOrEqual(4);
+      for (const [, attrs, body] of scriptTags) {
+        expect(attrs).toMatch(/\bsrc\s*=/i);
+        expect(body.trim()).toBe("");
+      }
+      expect(indexHtml).toContain('src="/tn-prefetch.js"');
+      expect(indexHtml).toContain('src="/tn-analytics.js"');
+      expect(indexHtml).toContain('src="/tn-ftdp.js"');
+      expect(indexHtml).not.toContain("fairtradedata.org/sdk/ftdp-snippet.js");
+    });
+
+    it("disables form/cookie capture and skips FTDP SDK on wallet/admin routes in public/tn-ftdp.js", () => {
+      const ftdpJs = readFileSync(resolve(process.cwd(), "public/tn-ftdp.js"), "utf8");
+      const autoCaptureMatch = ftdpJs.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
       expect(autoCaptureMatch).not.toBeNull();
       const block = autoCaptureMatch![1];
       expect(block).toMatch(/pageViews\s*:\s*true/);
@@ -521,14 +551,24 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(block).toMatch(/scrollDepth\s*:\s*true/);
       expect(block).toMatch(/forms\s*:\s*false/);
       expect(block).toMatch(/cookies\s*:\s*false/);
+      expect(ftdpJs).toMatch(/profile\|admin\|humanity/);
     });
   });
 
-  describe("On-chain profile TX strict program allowlist (C2)", () => {
+  describe("On-chain profile TX strict program allowlist & Anchor discriminator pinning (C2 + M-2)", () => {
     const dummyBlockhash = "11111111111111111111111111111111";
     const programId = new PublicKey(CANONICAL_COMMENT_PROTOCOL_PROGRAM_ID);
+    const validCreateProfileData = Buffer.concat([
+      Buffer.from(CREATE_PROFILE_DISCRIMINATOR),
+      Buffer.from([1, 2, 3, 4]),
+    ]);
 
-    it("accepts valid allowlisted Comment Protocol profile TXs with bounded ComputeBudget", () => {
+    it("pins CREATE_PROFILE_DISCRIMINATOR to sha256('global:create_profile')[0..8]", async () => {
+      const hash = await sha256BytesAsync(new TextEncoder().encode("global:create_profile"));
+      expect(Array.from(CREATE_PROFILE_DISCRIMINATOR)).toEqual(Array.from(hash.slice(0, 8)));
+    });
+
+    it("accepts valid allowlisted Comment Protocol create_profile TXs with bounded ComputeBudget", () => {
       const wallet = Keypair.generate().publicKey;
       const [canonicalPda] = deriveCanonicalProfilePdas(wallet, programId);
 
@@ -542,13 +582,89 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
             { pubkey: wallet, isSigner: true, isWritable: true },
             { pubkey: canonicalPda, isSigner: false, isWritable: true },
           ],
-          data: Buffer.from([1, 2, 3, 4]),
+          data: validCreateProfileData,
         }),
       );
 
       expect(() =>
         verifyPreparedProfileTransaction(tx, wallet.toBase58(), canonicalPda),
       ).not.toThrow();
+    });
+
+    it("rejects wrong or truncated Anchor instruction discriminators on the canonical program", async () => {
+      const wallet = Keypair.generate().publicKey;
+      const [canonicalPda] = deriveCanonicalProfilePdas(wallet, programId);
+
+      const truncatedTx = new Transaction({ feePayer: wallet, recentBlockhash: dummyBlockhash }).add(
+        new TransactionInstruction({
+          programId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: true },
+            { pubkey: canonicalPda, isSigner: false, isWritable: true },
+          ],
+          data: Buffer.from([1, 2, 3, 4]),
+        }),
+      );
+      expect(() =>
+        verifyPreparedProfileTransaction(truncatedTx, wallet.toBase58(), canonicalPda),
+      ).toThrow(/missing Anchor discriminator/i);
+
+      const wrongDisc = (
+        await sha256BytesAsync(new TextEncoder().encode("global:update_config"))
+      ).slice(0, 8);
+      const wrongDiscTx = new Transaction({ feePayer: wallet, recentBlockhash: dummyBlockhash }).add(
+        new TransactionInstruction({
+          programId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: true },
+            { pubkey: canonicalPda, isSigner: false, isWritable: true },
+          ],
+          data: Buffer.from(wrongDisc),
+        }),
+      );
+      expect(() =>
+        verifyPreparedProfileTransaction(wrongDiscTx, wallet.toBase58(), canonicalPda),
+      ).toThrow(/Disallowed Comment Protocol instruction discriminator/i);
+    });
+
+    it("ensureOnChainProfile early-returns without accessToken and sends Bearer auth on /prepare", async () => {
+      const originalFetch = globalThis.fetch;
+      const calls: Array<{ url: string; method?: string; auth?: string }> = [];
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = init?.headers as Record<string, string> | undefined;
+        calls.push({ url, method: init?.method, auth: headers?.Authorization });
+        if (url.includes("/api/v1/profile/prepare")) {
+          return new Response(JSON.stringify({ error: "stop-here" }), { status: 400 });
+        }
+        return new Response(JSON.stringify({ onChainProfileExists: false, profilePda: null }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      try {
+        const signTransaction = async (tx: Transaction) => tx;
+        await ensureOnChainProfile({
+          wallet: Keypair.generate().publicKey.toBase58(),
+          signTransaction,
+          accessToken: null,
+        });
+        expect(calls).toHaveLength(0);
+
+        await ensureOnChainProfile({
+          wallet: Keypair.generate().publicKey.toBase58(),
+          signTransaction,
+          accessToken: "privy-profile-token-123",
+        });
+        const prepCall = calls.find((c) => c.url.includes("/api/v1/profile/prepare"));
+        expect(prepCall).toBeDefined();
+        expect(prepCall?.method).toBe("POST");
+        expect(prepCall?.auth).toBe("Bearer privy-profile-token-123");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
 
     it("rejects arbitrary non-allowlisted programs (Stake / custom drainer) even when expectedProfilePda is passed", () => {
@@ -600,7 +716,7 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
           { pubkey: wallet, isSigner: true, isWritable: true },
           { pubkey: canonicalPda, isSigner: false, isWritable: true },
         ],
-        data: Buffer.from([1]),
+        data: validCreateProfileData,
       });
 
       const wrongFeePayerTx = new Transaction({

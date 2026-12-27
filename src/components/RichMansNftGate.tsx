@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
 import { apiFetch, isAbortError } from "../lib/apiClient";
@@ -131,6 +131,7 @@ const RICH_MANS_FAQ: RichMansFaqItem[] = [
 ];
 
 export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const navigate = useNavigate();
   const { ready, authenticated, user, login, linkWallet, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
   const { username, usernameMissing, emailMissing } = useViewerSession();
@@ -199,7 +200,10 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         const token = await getAccessToken();
         if (!token || signal?.aborted) {
           if (!signal?.aborted) {
-            setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
+            if (user?.id) {
+              sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+            }
+            setStatus("denied");
             setReason("verification_failed");
           }
           return;
@@ -213,6 +217,14 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         });
         if (signal?.aborted) return;
         if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            if (user?.id) {
+              sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+            }
+            setStatus("denied");
+            setReason("verification_failed");
+            return;
+          }
           setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
           setReason("verification_failed");
           return;
@@ -263,6 +275,19 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     void verifyAccess(controller.signal);
     return () => controller.abort();
   }, [authenticated, ready, user?.id, walletKey, verifyAccess]);
+
+  // Allow Escape key to exit the blocking modal cleanly back to TopNews.
+  useEffect(() => {
+    if (status === "granted" || isPopupOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        navigate("/");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [status, isPopupOpen, navigate]);
 
   if (status === "granted") {
     return <>{children}</>;
@@ -347,6 +372,46 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             color: "#222",
           }}
         >
+          {choseRich && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                marginBottom: "10px",
+                fontSize: "11px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setChoseRich(false)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  color: "#555",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  fontFamily: "Verdana, Geneva, sans-serif",
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                }}
+              >
+                ← Back
+              </button>
+              <Link
+                to="/"
+                style={{
+                  color: "#053eff",
+                  fontWeight: 700,
+                  textDecoration: "underline",
+                }}
+              >
+                ← Back to TopNews
+              </Link>
+            </div>
+          )}
           <div style={{ fontSize: "40px", lineHeight: 1, marginBottom: "8px" }}>🤑</div>
           <h2
             id="rich-mans-gate-title"
@@ -640,18 +705,27 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     >
                       {reason === "server_privy_secret_required"
                         ? "NFT ownership verification is temporarily unavailable while the server completes wallet verification setup. Please try again shortly."
-                        : reason === "verification_failed"
-                          ? "Could not verify your wallet right now. Please try again shortly."
-                          : reason === "no_matching_chain_wallet"
-                            ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
-                            : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
+                        : reason === "rpc_unavailable"
+                          ? "Ethereum RPC nodes are temporarily unavailable, so we could not verify Original Sixty Nine NFT ownership right now. Please try again in a moment."
+                          : reason === "verification_failed"
+                            ? "Could not verify your wallet right now. Please try again shortly."
+                            : reason === "no_matching_chain_wallet"
+                              ? "Link your Ethereum wallet holding an Original Sixty Nine NFT to unlock this page, or pick one up on OpenSea."
+                              : "No Original Sixty Nine NFT was found in your connected Ethereum wallet. Link a wallet holding the NFT or get one on OpenSea to enter."}
                     </p>
-                    {(reason === "verification_failed" ||
+                    {(reason === "rpc_unavailable" ||
+                      reason === "nft_not_found" ||
+                      reason === "verification_failed" ||
                       reason === "server_privy_secret_required") && (
                       <div style={{ marginBottom: "10px" }}>
                         <button
                           type="button"
-                          onClick={() => void verifyAccess()}
+                          onClick={() => {
+                            if (user?.id) {
+                              sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+                            }
+                            void verifyAccess();
+                          }}
                           style={{
                             backgroundColor: "#f0f4f4",
                             color: "#222",
@@ -664,7 +738,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                             cursor: "pointer",
                           }}
                         >
-                          Retry Verification
+                          Re-check Wallet / Retry
                         </button>
                       </div>
                     )}
@@ -689,6 +763,20 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                     )}
                   </>
                 )}
+
+                <div style={{ marginTop: "14px", paddingTop: "10px", borderTop: "1px solid #ececec" }}>
+                  <Link
+                    to="/"
+                    style={{
+                      fontSize: "11.5px",
+                      color: "#053eff",
+                      fontWeight: 700,
+                      textDecoration: "underline",
+                    }}
+                  >
+                    ← Back to TopNews
+                  </Link>
+                </div>
               </div>
             </>
           )}

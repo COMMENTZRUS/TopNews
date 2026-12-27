@@ -7,6 +7,10 @@ import { HumanityPayoutPrompt } from "../components/commentProtocol/HumanityPayo
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
 import { fetchSingleComment, type LegacyComment } from "../lib/commentProtocol/adapter";
+import {
+  isGatedRichMansCategoryOrPath,
+  isGatedRichMansComment,
+} from "../lib/commentProtocol/constants";
 import { CATEGORY_INSTANCES, matchCategoryByPathname } from "../lib/categoryInstances";
 import { itemThreadHref } from "../lib/itemThreadPath";
 
@@ -29,6 +33,7 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
   const { posting, postError, setPostError, submitComment } = useProtocolCommentSubmit();
 
   const queryItemId = (searchParams.get("item") || "").trim();
+  const rawSearch = searchParams.toString();
 
   useEffect(() => {
     localStorage.setItem("tnItemPathPrefix", pathPrefix);
@@ -54,6 +59,18 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
         isReply,
       });
       if (cancelled) return;
+      if (
+        fetched &&
+        isGatedRichMansComment(fetched) &&
+        !isGatedRichMansCategoryOrPath(null, pathname)
+      ) {
+        const modeSegment = isReply ? "reply" : "selected";
+        navigate(
+          `/a-rich-mans-news/comments/${modeSegment}/${encodeURIComponent(id)}${rawSearch ? `?${rawSearch}` : ""}`,
+          { replace: true },
+        );
+        return;
+      }
       setComment(fetched);
       if (fetched?.item) {
         localStorage.setItem("selectedItem", fetched.item);
@@ -63,7 +80,18 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
     return () => {
       cancelled = true;
     };
-  }, [id, authenticated, getAccessToken, categoryKey, queryItemId, isReply, setPostError]);
+  }, [
+    id,
+    authenticated,
+    getAccessToken,
+    categoryKey,
+    queryItemId,
+    rawSearch,
+    pathname,
+    navigate,
+    isReply,
+    setPostError,
+  ]);
 
   const handleAdjustPoints = useCallback((delta: number) => {
     setComment((prev) => (prev ? { ...prev, points: prev.points + delta } : prev));

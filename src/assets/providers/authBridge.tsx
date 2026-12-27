@@ -205,18 +205,23 @@ const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
 
 export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const privyAppId = getResolvedPrivyAppId();
-  const [hasStoredSession] = useState<boolean>(
+  const [hasStoredSession, setHasStoredSession] = useState<boolean>(
     () => Boolean(privyAppId) && hasStoredPrivySession(),
   );
   const [privyEnabled, setPrivyEnabled] = useState<boolean>(
     () => hasStoredSession && isImmediateAuthRoute(),
   );
+  const pendingLogoutRef = useRef(false);
+  const deferredHydrateCancelRef = useRef<(() => void) | null>(null);
 
   // On public read feeds (e.g. /crypto), defer hydrating the heavy Privy + Solana SDK (~2.6 MB)
   // until after first paint + idle (~1.8s) or first user interaction, so mobile renders headlines
   // immediately with zero main-thread or bandwidth contention.
   useEffect(() => {
-    if (!hasStoredSession || privyEnabled) return;
+    if (!hasStoredSession || privyEnabled) {
+      deferredHydrateCancelRef.current = null;
+      return;
+    }
     let cancelled = false;
     let idleId: number | null = null;
     let timerId: number | null = null;
@@ -228,17 +233,28 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       window.removeEventListener("pointerdown", enableNow);
       window.removeEventListener("keydown", enableNow);
     };
-    const enableNow = () => {
-      if (cancelled) return;
+    const cancelPendingHydration = () => {
       cancelled = true;
       cleanupListeners();
-      if (idleId !== null) w.cancelIdleCallback?.(idleId);
-      if (timerId !== null) window.clearTimeout(timerId);
+      if (idleId !== null) {
+        w.cancelIdleCallback?.(idleId);
+        idleId = null;
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+    const enableNow = () => {
+      if (cancelled || pendingLogoutRef.current) return;
+      cancelPendingHydration();
       setPrivyEnabled(true);
     };
+    deferredHydrateCancelRef.current = cancelPendingHydration;
     window.addEventListener("pointerdown", enableNow, { passive: true, once: true });
     window.addEventListener("keydown", enableNow, { passive: true, once: true });
     timerId = window.setTimeout(() => {
+      if (cancelled || pendingLogoutRef.current) return;
       if (typeof w.requestIdleCallback === "function") {
         idleId = w.requestIdleCallback(enableNow, { timeout: 1200 });
       } else {
@@ -246,10 +262,10 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     }, 1800);
     return () => {
-      cancelled = true;
-      cleanupListeners();
-      if (idleId !== null) w.cancelIdleCallback?.(idleId);
-      if (timerId !== null) window.clearTimeout(timerId);
+      cancelPendingHydration();
+      if (deferredHydrateCancelRef.current === cancelPendingHydration) {
+        deferredHydrateCancelRef.current = null;
+      }
     };
   }, [hasStoredSession, privyEnabled]);
   const [privyReady, setPrivyReady] = useState(false);
@@ -271,7 +287,6 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   ownerIdRef.current = user?.id ?? null;
 
   const pendingLoginRef = useRef(false);
-  const pendingLogoutRef = useRef(false);
   const pendingLinkActionRef = useRef<
     | { type: "wallet"; chainType?: LinkWalletChainFilter | unknown }
     | { type: "twitter" }
@@ -304,6 +319,8 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const upvotedFetchPromiseRef = useRef<Promise<Set<string>> | null>(null);
   const usernameFetchPromiseRef = useRef<Promise<string | null> | null>(null);
+  const authGenRef = useRef(0);
+  const prevUserIdRef = useRef<string | null>(null);
   const upvotedRef = useRef<Set<string>>(upvotedSubmissionIds);
   upvotedRef.current = upvotedSubmissionIds;
 
@@ -320,8 +337,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
     setPrivyReady(snapshot.ready);
 
-    // If logout() was invoked while Privy was still hydrating, complete Privy logout as soon
-    // as Privy becomes ready and never let cookie/IndexedDB state re-hydrate into React state.
+    // If logout() was invoked while Privy was still hydrating (or before Privy mounted),
+    // complete Privy logout as soon as Privy becomes ready and never let cookie/IndexedDB
+    // state re-hydrate into React state.
     if (pendingLogoutRef.current) {
       if (!snapshot.ready) {
         return;
@@ -329,11 +347,41 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       pendingLogoutRef.current = false;
       pendingLoginRef.current = false;
       pendingLinkActionRef.current = null;
+      authGenRef.current += 1;
+      prevUserIdRef.current = null;
+      usernameFetchPromiseRef.current = null;
+      upvotedFetchPromiseRef.current = null;
       if (snapshot.authenticated) {
         void snapshot.logout().catch(() => {
           /* ignore deferred logout error */
         });
         return;
+      }
+    }
+
+    const nextUserId = snapshot.authenticated ? (snapshot.user?.id ?? null) : null;
+    if (nextUserId !== prevUserIdRef.current) {
+      const switchedAccounts = Boolean(
+        prevUserIdRef.current && nextUserId && prevUserIdRef.current !== nextUserId,
+      );
+      prevUserIdRef.current = nextUserId;
+      authGenRef.current += 1;
+      usernameFetchPromiseRef.current = null;
+      upvotedFetchPromiseRef.current = null;
+      if (switchedAccounts) {
+        clearWebDelegatedSession();
+        clearWatchdogPosts();
+        try {
+          localStorage.removeItem("username");
+        } catch {
+          /* ignore */
+        }
+        setUsername(null);
+        setUserId(null);
+        setUsernameLoading(false);
+        setUsernameMissing(false);
+        setEmailMissing(false);
+        setUpvotedSubmissionIds(new Set());
       }
     }
 
@@ -431,15 +479,26 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [privyAppId, privyEnabled, privyReady]);
 
   const logout = useCallback(async () => {
+    authGenRef.current += 1;
+    prevUserIdRef.current = null;
+    usernameFetchPromiseRef.current = null;
+    upvotedFetchPromiseRef.current = null;
     pendingLoginRef.current = false;
     pendingLinkActionRef.current = null;
-    if (privyEnabled && privyReady) {
-      pendingLogoutRef.current = false;
-      await actionsRef.current.logout();
+    deferredHydrateCancelRef.current?.();
+    setHasStoredSession(false);
+
+    if (!privyReady) {
+      pendingLogoutRef.current = true;
     } else {
-      if (privyEnabled && !privyReady) {
-        pendingLogoutRef.current = true;
+      pendingLogoutRef.current = false;
+    }
+
+    try {
+      if (privyEnabled && privyReady) {
+        await actionsRef.current.logout();
       }
+    } finally {
       try {
         const privyKeys: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
@@ -452,30 +511,31 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       } catch {
         /* ignore */
       }
+      clearWebDelegatedSession();
+      clearWatchdogPosts();
+      clearAllStoredUpvotedComments();
+      try {
+        localStorage.removeItem("username");
+        localStorage.removeItem("SelectedUser");
+        localStorage.removeItem("selectedItem");
+        localStorage.removeItem("selectedJob");
+        localStorage.removeItem("selectedCommentIn");
+        localStorage.removeItem("tnCommentCategory");
+        localStorage.removeItem("tnItemPathPrefix");
+        sessionStorage.removeItem("hasReloaded");
+      } catch {
+        /* ignore */
+      }
+      setUsername(null);
+      setUserId(null);
+      setUsernameLoading(false);
+      setUsernameMissing(false);
+      setEmailMissing(false);
+      setUpvotedSubmissionIds(new Set());
+      setAuthenticated(false);
+      setUser(null);
+      setWallets([]);
     }
-    clearWebDelegatedSession();
-    clearWatchdogPosts();
-    clearAllStoredUpvotedComments();
-    try {
-      localStorage.removeItem("username");
-      localStorage.removeItem("SelectedUser");
-      localStorage.removeItem("selectedItem");
-      localStorage.removeItem("selectedJob");
-      localStorage.removeItem("selectedCommentIn");
-      localStorage.removeItem("tnCommentCategory");
-      localStorage.removeItem("tnItemPathPrefix");
-      sessionStorage.removeItem("hasReloaded");
-    } catch {
-      /* ignore */
-    }
-    setUsername(null);
-    setUserId(null);
-    setUsernameMissing(false);
-    setEmailMissing(false);
-    setUpvotedSubmissionIds(new Set());
-    setAuthenticated(false);
-    setUser(null);
-    setWallets([]);
   }, [privyEnabled, privyReady]);
 
   const linkWallet = useCallback(
@@ -568,14 +628,19 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (usernameFetchPromiseRef.current) {
         return usernameFetchPromiseRef.current;
       }
-      const p = (async () => {
+      const gen = authGenRef.current;
+      let p: Promise<string | null> | null = null;
+      p = (async () => {
         setUsernameLoading(true);
         try {
           const token = await actionsRef.current.getAccessToken();
+          if (authGenRef.current !== gen) return null;
           if (!token) return readCachedUsername();
           const res = await apiFetch("/users/me", { token });
+          if (authGenRef.current !== gen) return null;
           if (res.ok) {
             const rawText = await res.text();
+            if (authGenRef.current !== gen) return null;
             const doc = (rawText ? JSON.parse(rawText) : null) as {
               id?: string;
               username?: string;
@@ -605,12 +670,16 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             return null;
           }
           // Transient error (5xx / 429 / 401): do NOT force account creation popup for existing users.
-          return readCachedUsername();
+          return authGenRef.current === gen ? readCachedUsername() : null;
         } catch {
-          return readCachedUsername();
+          return authGenRef.current === gen ? readCachedUsername() : null;
         } finally {
-          setUsernameLoading(false);
-          usernameFetchPromiseRef.current = null;
+          if (authGenRef.current === gen) {
+            setUsernameLoading(false);
+          }
+          if (usernameFetchPromiseRef.current === p) {
+            usernameFetchPromiseRef.current = null;
+          }
         }
       })();
       usernameFetchPromiseRef.current = p;
@@ -621,6 +690,13 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   // Fetch self profile + upvoted IDs once whenever authenticated user changes.
   useEffect(() => {
+    const currentUserId = authenticated ? (user?.id ?? null) : null;
+    if (currentUserId !== prevUserIdRef.current) {
+      prevUserIdRef.current = currentUserId;
+      authGenRef.current += 1;
+      usernameFetchPromiseRef.current = null;
+      upvotedFetchPromiseRef.current = null;
+    }
     if (authenticated && user?.id) {
       const storedComments = readStoredUpvotedComments(user.id);
       if (storedComments.length > 0) {
@@ -634,6 +710,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     } else if (!authenticated && privyReady) {
       setUsername(null);
       setUserId(null);
+      setUsernameLoading(false);
       setUsernameMissing(false);
       setEmailMissing(false);
       setUpvotedSubmissionIds(new Set());
@@ -656,26 +733,34 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (upvotedFetchPromiseRef.current) {
       return upvotedFetchPromiseRef.current;
     }
-    const p = (async () => {
+    const gen = authGenRef.current;
+    const ownerIdAtStart = ownerIdRef.current;
+    let p: Promise<Set<string>> | null = null;
+    p = (async () => {
       try {
         const token = await actionsRef.current.getAccessToken();
+        if (authGenRef.current !== gen) return new Set<string>();
         if (!token) return upvotedRef.current;
         const res = await apiFetch("/users/me", { method: "GET", token });
+        if (authGenRef.current !== gen) return new Set<string>();
         if (!res.ok) throw new Error(`Error: ${res.status}`);
         const data = (await res.json()) as { upvotedSubmissions?: unknown[] } | null;
+        if (authGenRef.current !== gen) return new Set<string>();
         const ids = Array.isArray(data?.upvotedSubmissions)
           ? data.upvotedSubmissions.map((id) => String(id))
           : [];
         const next = new Set(ids);
-        for (const cid of readStoredUpvotedComments(ownerIdRef.current)) {
+        for (const cid of readStoredUpvotedComments(ownerIdAtStart)) {
           next.add(cid);
         }
         setUpvotedSubmissionIds(next);
         return next;
       } catch {
-        return upvotedRef.current;
+        return authGenRef.current === gen ? upvotedRef.current : new Set<string>();
       } finally {
-        upvotedFetchPromiseRef.current = null;
+        if (upvotedFetchPromiseRef.current === p) {
+          upvotedFetchPromiseRef.current = null;
+        }
       }
     })();
     upvotedFetchPromiseRef.current = p;

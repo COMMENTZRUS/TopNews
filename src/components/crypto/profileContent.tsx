@@ -50,6 +50,24 @@ interface InboxThreadPreview {
   unreadCount: number;
 }
 
+const PRODUCTION_CSP_INDEXER_ORIGINS = new Set([
+  "https://commentprotocol.com",
+  "https://www.commentprotocol.com",
+  "https://api.market.commentprotocol.com",
+]);
+
+function isCspAllowlistedIndexerOrigin(origin: string): boolean {
+  const clean = origin.trim().toLowerCase().replace(/\/+$/, "");
+  if (PRODUCTION_CSP_INDEXER_ORIGINS.has(clean)) return true;
+  if (typeof window !== "undefined" && window.location?.origin?.toLowerCase() === clean) {
+    return true;
+  }
+  if (import.meta.env.DEV && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
 const sectionCardStyle: React.CSSProperties = {
   margin: "14px 0",
   padding: "14px",
@@ -77,10 +95,18 @@ const IndexCurrentUser: React.FC = () => {
         ? "messages"
         : "overview";
   const [badgeCounts, setBadgeCounts] = useState<{ unlocked: number; total: number } | null>(null);
+  const streakLoadedRef = useRef(false);
+  const handleStreakLoaded = useCallback((days: number) => {
+    streakLoadedRef.current = true;
+    setStreakDays(days);
+  }, []);
   const handleBadgesLoaded = useCallback((p: UserBadgesPayload) => {
     setBadgeCounts({ unlocked: p.unlockedCount, total: p.totalCount });
-    if (typeof p.streakDays === "number" && p.streakDays > 0) {
-      setStreakDays(p.streakDays);
+    if (typeof p.streakDays === "number") {
+      streakLoadedRef.current = true;
+      if (p.streakDays > 0) {
+        setStreakDays(p.streakDays);
+      }
     }
   }, []);
 
@@ -234,6 +260,12 @@ const IndexCurrentUser: React.FC = () => {
       };
     }
     const pageOrigin = typeof window !== "undefined" ? window.location.origin : "this origin";
+    if (!isCspAllowlistedIndexerOrigin(origin)) {
+      return {
+        ok: false,
+        reason: `Blocked by browser Content Security Policy (CSP), CORS, or network error reaching ${origin}. Enforced production CSP restricts connect-src to allowlisted indexer origins (such as https://www.commentprotocol.com), so arbitrary remote https:// nodes will fail in production unless their origin is added to TopNews's CSP allowlist and sends Access-Control-Allow-Origin for ${pageOrigin}. Custom indexer was not saved.`,
+      };
+    }
     return {
       ok: false,
       reason: `Could not reach ${origin}/health or /api/v1/health (network, CORS, or CSP blocked). Ensure the indexer is online and sends Access-Control-Allow-Origin for ${pageOrigin}. Custom indexer was not saved.`,
@@ -253,9 +285,21 @@ const IndexCurrentUser: React.FC = () => {
       return;
     }
 
-    const cleanOrigin = validateCustomIndexerOrigin(trimmed, { allowDevLocalhost: true });
+    const isDevBuild = Boolean(import.meta.env.DEV);
+    if (!isDevBuild && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(trimmed)) {
+      setIndexerError(
+        "Local http://localhost:* indexers are only permitted in local development builds. Production CSP restricts browser connections to allowlisted HTTPS indexers.",
+      );
+      return;
+    }
+
+    const cleanOrigin = validateCustomIndexerOrigin(trimmed, { allowDevLocalhost: isDevBuild });
     if (!cleanOrigin) {
-      setIndexerError("Indexer URL must use https:// (or http://localhost for local nodes).");
+      setIndexerError(
+        isDevBuild
+          ? "Indexer URL must use https:// (or http://localhost for local dev nodes)."
+          : "Indexer URL must use an allowlisted https:// origin (http://localhost is only supported in local dev builds).",
+      );
       return;
     }
 
@@ -397,6 +441,37 @@ const IndexCurrentUser: React.FC = () => {
     void loadProfile(controller.signal);
     return () => controller.abort();
   }, [loadProfile, username]);
+
+  // Ensure <StreakBadge> in the profile header loads even on direct visits to `/profile/messages` (L-6).
+  useEffect(() => {
+    if (!authenticated || !user || activeTab !== "messages" || streakLoadedRef.current) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || controller.signal.aborted) return;
+        const res = await apiFetch("/pools/me/history", {
+          token,
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok || controller.signal.aborted) return;
+        const json = (await res.json().catch(() => null)) as {
+          streak?: { currentStreak?: number };
+        } | null;
+        if (!controller.signal.aborted && json?.streak) {
+          streakLoadedRef.current = true;
+          const days = Number(json.streak.currentStreak ?? 0);
+          if (Number.isFinite(days) && days > 0) {
+            setStreakDays(days);
+          }
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+      }
+    })();
+    return () => controller.abort();
+  }, [authenticated, user, activeTab, getAccessToken]);
 
   const toggleEmailChange = () => {
     setEmailError(null);
@@ -847,7 +922,7 @@ const IndexCurrentUser: React.FC = () => {
           <UsdcWalletsPanel karma={user.points ?? 0} />
 
           {/* 3b. Daily Prize Pool Earnings History & Commenting Streak */}
-          <EarningsHistoryPanel onStreakLoaded={setStreakDays} />
+          <EarningsHistoryPanel onStreakLoaded={handleStreakLoaded} />
         </>
       )}
 
@@ -1219,17 +1294,24 @@ const IndexCurrentUser: React.FC = () => {
         {showIndexerSettings && (
           <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px", maxWidth: "560px" }}>
             <div style={{ fontSize: "11px", color: "#555", lineHeight: 1.5 }}>
-              Optional read-only override for thread and cryptographic proof lookups. Point TopNews at
-              your own self-hosted indexer node (<code>https://...</code> or{" "}
-              <code>http://localhost:8787</code>). Every comment signature and Merkle proof is still
-              verified locally in your browser.
+              Optional read-only override for thread and cryptographic proof lookups. Enforced
+              production Content Security Policy (CSP) restricts browser connections to allowlisted
+              indexers (such as <code>https://www.commentprotocol.com</code>); local{" "}
+              <code>http://localhost:*</code> nodes are supported only in local development builds.
+              Arbitrary unallowlisted remote <code>https://</code> origins will be blocked by CSP
+              in production. Every comment signature and Merkle proof is still verified locally in
+              your browser.
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               <input
                 type="url"
                 value={customIndexerInput}
                 onChange={(e) => setCustomIndexerInput(e.target.value)}
-                placeholder="https://indexer.example.com or http://localhost:8787"
+                placeholder={
+                  import.meta.env.DEV
+                    ? "https://www.commentprotocol.com or http://localhost:8787"
+                    : "https://www.commentprotocol.com (allowlisted HTTPS indexer)"
+                }
                 style={{ flex: 1, minWidth: "240px", padding: "4px 6px", fontSize: "12px" }}
               />
               <button

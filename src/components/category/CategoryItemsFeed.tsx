@@ -163,11 +163,20 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   }, []);
 
   const handleServerItem = useCallback((id: string, updated: FeedItem) => {
-    if (typeof updated.points !== "number") return;
     setItems((prev) =>
       prev.map((it) => {
         const rowId = String(it._id ?? it.id ?? "");
-        return rowId === id ? { ...it, points: updated.points } : it;
+        if (rowId !== id) return it;
+        return {
+          ...it,
+          ...(typeof updated.points === "number" ? { points: updated.points } : {}),
+          ...(updated.protocolCommentId !== undefined
+            ? { protocolCommentId: updated.protocolCommentId }
+            : {}),
+          ...(updated.protocolCommentCid !== undefined
+            ? { protocolCommentCid: updated.protocolCommentCid }
+            : {}),
+        };
       }),
     );
   }, []);
@@ -239,7 +248,12 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                       </span>
                       <span style={{ fontSize: "11px", color: "black" }}>
                         <img
-                          onClick={() => void handleVote(rowId, true)}
+                          onClick={() =>
+                            void handleVote(rowId, true, {
+                              protocolCommentId: item.protocolCommentId,
+                              protocolCommentCid: item.protocolCommentCid,
+                            })
+                          }
                           style={{
                             cursor: "pointer",
                             marginRight: "8px",
@@ -344,7 +358,12 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                       <a
                         id={`${rowId}$`}
                         className="cnDownVote"
-                        onClick={() => void handleVote(rowId, false)}
+                        onClick={() =>
+                          void handleVote(rowId, false, {
+                            protocolCommentId: item.protocolCommentId,
+                            protocolCommentCid: item.protocolCommentCid,
+                          })
+                        }
                         style={{
                           cursor: "pointer",
                           visibility: isUpvoted ? "visible" : "hidden",

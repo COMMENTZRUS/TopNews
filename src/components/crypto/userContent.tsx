@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { apiFetch, fetchByIdsChunked, isAbortError } from "../../lib/apiClient";
+import { microUsdcStringToNumber } from "../../lib/commentProtocol/l1Money";
 import { itemThreadHref, pathPrefixForCategoryKey } from "../../lib/itemThreadPath";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";
 import { StreakBadge } from "../StreakBadge";
 import { HumanityVerifiedBadge } from "../commentProtocol/HumanityVerifiedBadge";
 import { ConnectedWalletsPanel } from "./ConnectedWalletsPanel";
-import { UserBadgesPanel } from "./UserBadgesPanel";
+import { UserBadgesPanel, type UserBadgesPayload } from "./UserBadgesPanel";
 
 interface User {
   id?: string;
@@ -42,6 +43,8 @@ const IndexSelectedUser: React.FC = () => {
   const { username: viewerUsername } = useViewerSession();
   const [user, setUser] = useState<User | null>(null);
   const [streakDays, setStreakDays] = useState(0);
+  const [badgesReputationUsdc, setBadgesReputationUsdc] = useState(0);
+  const [l1ProofReputationUsdc, setL1ProofReputationUsdc] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showComments, setShowComments] = useState(false);
   const [userComments, setUserComments] = useState<UserCommentRow[]>([]);
@@ -49,6 +52,15 @@ const IndexSelectedUser: React.FC = () => {
   const [commentsError, setCommentsError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const { id } = useParams<{ id: string }>();
+
+  const handleBadgesLoaded = useCallback((payload: UserBadgesPayload) => {
+    if (typeof payload.reputationUsdc === "number" && Number.isFinite(payload.reputationUsdc)) {
+      setBadgesReputationUsdc(payload.reputationUsdc);
+    }
+    if (typeof payload.streakDays === "number" && payload.streakDays > 0) {
+      setStreakDays((prev) => Math.max(prev, payload.streakDays));
+    }
+  }, []);
 
   useEffect(() => {
     if (!id) {
@@ -58,6 +70,8 @@ const IndexSelectedUser: React.FC = () => {
     setLoading(true);
     setUser(null);
     setStreakDays(0);
+    setBadgesReputationUsdc(0);
+    setL1ProofReputationUsdc(0);
     setShowComments(false);
     setUserComments([]);
     setCommentsError(null);
@@ -81,9 +95,39 @@ const IndexSelectedUser: React.FC = () => {
               .then((r) => (r.ok ? r.json() : null))
               .then((badges: Record<string, { streakDays?: number }> | null) => {
                 if (!controller.signal.aborted && badges) {
-                  setStreakDays(Number(badges[data.username]?.streakDays ?? 0));
+                  const fetchedStreak = Number(badges[data.username]?.streakDays ?? 0);
+                  if (fetchedStreak > 0) {
+                    setStreakDays((prev) => Math.max(prev, fetchedStreak));
+                  }
                 }
               })
+              .catch(() => undefined);
+
+            void apiFetch(
+              `/users/reputation-proof/${encodeURIComponent(data.username)}`,
+              { signal: controller.signal },
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .then(
+                (
+                  proofRes: {
+                    localReputationUsdc?: number;
+                    entry?: { reputationMicroUsdc?: string } | null;
+                  } | null,
+                ) => {
+                  if (controller.signal.aborted || !proofRes) return;
+                  const l1Rep = microUsdcStringToNumber(proofRes.entry?.reputationMicroUsdc);
+                  const localRep =
+                    typeof proofRes.localReputationUsdc === "number" &&
+                    Number.isFinite(proofRes.localReputationUsdc)
+                      ? proofRes.localReputationUsdc
+                      : 0;
+                  const mergedRep = Math.max(l1Rep, localRep);
+                  if (mergedRep > 0) {
+                    setL1ProofReputationUsdc(mergedRep);
+                  }
+                },
+              )
               .catch(() => undefined);
           }
         }
@@ -128,6 +172,11 @@ const IndexSelectedUser: React.FC = () => {
 
   const submissionCount = Array.isArray(user.submissions) ? user.submissions.length : 0;
   const commentCount = Array.isArray(user.comments) ? user.comments.length : 0;
+  const effectiveReputationUsdc = Math.max(
+    user.reputationUsdc ?? 0,
+    badgesReputationUsdc,
+    l1ProofReputationUsdc,
+  );
   const isOwnProfile = Boolean(
     authenticated &&
       viewerUsername &&
@@ -202,7 +251,7 @@ const IndexSelectedUser: React.FC = () => {
           </tr>
           <tr>
             <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>reputation:</td>
-            <td>${(user.reputationUsdc ?? 0).toFixed(2)} USDC</td>
+            <td>${effectiveReputationUsdc.toFixed(2)} USDC</td>
           </tr>
           <tr>
             <td style={{ color: "#828282", paddingRight: "10px", verticalAlign: "top" }}>about:</td>
@@ -253,7 +302,11 @@ const IndexSelectedUser: React.FC = () => {
           </tr>
         </tbody>
       </table>
-      <UserBadgesPanel mode="public" username={user.username} />
+      <UserBadgesPanel
+        mode="public"
+        username={user.username}
+        onBadgesLoaded={handleBadgesLoaded}
+      />
       {isOwnProfile && (
         <ConnectedWalletsPanel
           og69Verified={user.og69Verified}

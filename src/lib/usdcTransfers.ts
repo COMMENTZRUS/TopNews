@@ -1,5 +1,5 @@
 import type { WalletLike } from "../assets/providers/authBridge";
-import { detectWalletChain } from "./walletNormalize";
+import { detectWalletChain, isEmbeddedWallet } from "./walletNormalize";
 
 export const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
@@ -20,16 +20,43 @@ export function getInjectedEthereumProvider(): EthereumProviderLike | null {
 }
 
 /**
+ * Returns all deduplicated linked Solana wallets, prioritizing external wallets over embedded.
+ * NEVER includes EVM wallets.
+ */
+export function selectAllSolanaWallets(wallets: WalletLike[]): WalletLike[] {
+  const byAddr = new Map<string, WalletLike>();
+  for (const w of wallets) {
+    const addr = (w.address || w.walletAddress || "").trim();
+    if (!addr) continue;
+    if (detectWalletChain(addr, w.chainType) !== "solana") continue;
+    const existing = byAddr.get(addr);
+    if (!existing) {
+      byAddr.set(addr, w);
+      continue;
+    }
+    const existingEmbedded = isEmbeddedWallet(existing);
+    const nextEmbedded = isEmbeddedWallet(w);
+    if (existingEmbedded && !nextEmbedded) {
+      byAddr.set(addr, w);
+    } else if (existingEmbedded === nextEmbedded && !existing.signTransaction && w.signTransaction) {
+      byAddr.set(addr, w);
+    }
+  }
+  const external: WalletLike[] = [];
+  const embedded: WalletLike[] = [];
+  for (const w of byAddr.values()) {
+    if (isEmbeddedWallet(w)) embedded.push(w);
+    else external.push(w);
+  }
+  return [...external, ...embedded];
+}
+
+/**
  * Strictly selects a Solana wallet, preferring external wallets (`!w.isEmbedded`) over embedded.
  * NEVER falls back to an EVM wallet (`wallets[0]`).
  */
 export function selectSolanaWallet(wallets: WalletLike[]): WalletLike | null {
-  const solWallets = wallets.filter((w) => {
-    const addr = (w.address || w.walletAddress || "").trim();
-    if (!addr) return false;
-    return detectWalletChain(addr, w.chainType) === "solana";
-  });
-  return solWallets.find((w) => !w.isEmbedded) ?? solWallets[0] ?? null;
+  return selectAllSolanaWallets(wallets)[0] ?? null;
 }
 
 export function selectEthereumWallet(wallets: WalletLike[]): WalletLike | null {

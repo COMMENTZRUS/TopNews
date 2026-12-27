@@ -322,6 +322,13 @@ and (max-width : 750px) {
   padding: 0 8px;
 }
 
+@media only screen and (max-width: 750px) {
+  .tn-header-bar-left {
+    width: auto;
+    white-space: normal;
+  }
+}
+
 .tn-pool-trigger {
   background: transparent;
   border: none;
@@ -608,6 +615,16 @@ and (max-width : 750px) {
   .tn-header-bar-right {
     width: auto;
     white-space: nowrap;
+  }
+
+  .tn-header-bar-right a[href="/profile"],
+  span.pagetop a[href="/profile"] {
+    display: inline-block;
+    max-width: 105px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
 
   .tn-messages-sidebar {

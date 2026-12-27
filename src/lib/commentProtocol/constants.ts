@@ -53,6 +53,56 @@ export type {
 };
 
 /** Accepts both 64-char content-addressed hex IDs and legacy CUIDs / Mongo ObjectIds. */
+export const RICH_MANS_CATEGORY_KEY = "a-rich-mans-news";
+export const RICH_MANS_PATH_PREFIX = "/a-rich-mans-news";
+
+function hasRichMansPathPrefix(rawPath: string): boolean {
+  const clean = rawPath.trim().toLowerCase().replace(/^\/+/, "");
+  return clean === RICH_MANS_CATEGORY_KEY || clean.startsWith(`${RICH_MANS_CATEGORY_KEY}/`);
+}
+
+export function isGatedRichMansTargetUrl(targetId?: string | null): boolean {
+  if (typeof targetId !== "string") return false;
+  const trimmed = targetId.trim();
+  if (!trimmed) return false;
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      return hasRichMansPathPrefix(new URL(trimmed).pathname);
+    }
+  } catch {
+    /* fall through to path inspection */
+  }
+  const pathOnly = trimmed.split(/[?#]/, 1)[0] ?? "";
+  return hasRichMansPathPrefix(pathOnly);
+}
+
+export function isGatedRichMansCategoryOrPath(
+  categoryKey?: string | null,
+  pathPrefix?: string | null,
+): boolean {
+  if (
+    typeof categoryKey === "string" &&
+    categoryKey.trim().toLowerCase() === RICH_MANS_CATEGORY_KEY
+  ) {
+    return true;
+  }
+  if (typeof pathPrefix === "string" && pathPrefix.trim() && hasRichMansPathPrefix(pathPrefix)) {
+    return true;
+  }
+  return false;
+}
+
+export function isGatedRichMansComment(
+  comment?: Pick<LegacyComment, "category" | "categoryTag" | "targetId"> | null,
+): boolean {
+  if (!comment) return false;
+  return (
+    isGatedRichMansCategoryOrPath(comment.category, null) ||
+    isGatedRichMansCategoryOrPath(comment.categoryTag, null) ||
+    isGatedRichMansTargetUrl(comment.targetId)
+  );
+}
+
 export const VALID_COMMENT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export function isValidCommentId(id?: string | null): boolean {
@@ -165,6 +215,7 @@ export type LegacyComment = {
   /** Canonical Comment Protocol CID (used to derive `comment_cid_hash` for Option 3 signed votes). */
   cid?: string;
   cidHash?: string;
+  targetId?: string;
   targetHash?: string;
   signature?: string;
   nonce?: string;
@@ -222,7 +273,7 @@ export function loadCustomIndexerOrigin(): string | null {
   try {
     const val = window.localStorage.getItem(CUSTOM_INDEXER_STORAGE_KEY);
     if (!val || !val.trim()) return null;
-    return validateCustomIndexerOrigin(val, { allowDevLocalhost: true });
+    return validateCustomIndexerOrigin(val, { allowDevLocalhost: import.meta.env.DEV });
   } catch {
     return null;
   }
@@ -234,9 +285,13 @@ export function saveCustomIndexerOrigin(origin: string | null): string | null {
     window.localStorage.removeItem(CUSTOM_INDEXER_STORAGE_KEY);
     return null;
   }
-  const clean = validateCustomIndexerOrigin(origin, { allowDevLocalhost: true });
+  const clean = validateCustomIndexerOrigin(origin, { allowDevLocalhost: import.meta.env.DEV });
   if (!clean) {
-    throw new Error("Indexer URL must use https:// (or http://localhost for local nodes).");
+    throw new Error(
+      import.meta.env.DEV
+        ? "Indexer URL must use https:// (or http://localhost for local nodes)."
+        : "Indexer URL must use https://.",
+    );
   }
   window.localStorage.setItem(CUSTOM_INDEXER_STORAGE_KEY, clean);
   return clean;
@@ -325,8 +380,10 @@ export function protocolNodeToLegacyComment(
   category?: string,
   itemId = "",
 ): LegacyComment {
-  const cat = category ?? n.categoryTag ?? "Crypto";
-  const resolvedItem = itemId || itemIdFromTargetUrl(n.targetId ?? "");
+  const cat = isGatedRichMansTargetUrl(n.targetId)
+    ? RICH_MANS_CATEGORY_KEY
+    : (category ?? n.categoryTag ?? "Crypto");
+  const resolvedItem = itemIdFromTargetUrl(n.targetId ?? "") || itemId;
   const childNodes = Array.isArray(n.replies)
     ? n.replies.map((r) => protocolNodeToLegacyComment(r, cat, resolvedItem))
     : [];
@@ -364,6 +421,7 @@ export function protocolNodeToLegacyComment(
     parentId: n.parentId ?? null,
     cid: n.cid,
     cidHash: n.cidHash ?? undefined,
+    targetId: n.targetId ?? undefined,
     targetHash: n.targetHash,
     signature: n.signature ?? undefined,
     nonce: n.nonce ?? undefined,

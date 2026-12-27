@@ -21,6 +21,7 @@ import {
   getCommentProtocolApiBase,
   HEADLINE_COMMENT_CLIENT,
   headlineTargetUrl,
+  isGatedRichMansCategoryOrPath,
   isValidCommentId,
   itemThreadTargetUrl,
   loadCustomIndexerOrigin,
@@ -1040,10 +1041,43 @@ export async function voteComment(
 }
 
 /**
- * In-memory cache mapping `<pathPrefix>::<itemId>` -> `{ id, cid }` (or `null` when a
- * legacy headline has no protocol comment yet) so headline upvotes avoid redundant lookups.
+ * Bounded LRU in-memory cache mapping `<pathPrefix>::<itemId>` -> server-attested `{ id, cid }`.
+ * Populated strictly from server-attested anchor fields or this user's own successfully anchored
+ * `postHeadlineComment` call — never caches `null` and never falls back to blind thread scans.
  */
-const headlineProtocolCache = new Map<string, { id: string; cid: string } | null>();
+export const MAX_HEADLINE_PROTOCOL_CACHE_ENTRIES = 500;
+const headlineProtocolCache = new Map<string, { id: string; cid: string }>();
+
+function getHeadlineProtocolCache(key: string): { id: string; cid: string } | undefined {
+  const existing = headlineProtocolCache.get(key);
+  if (!existing) return undefined;
+  headlineProtocolCache.delete(key);
+  headlineProtocolCache.set(key, existing);
+  return existing;
+}
+
+function setHeadlineProtocolCache(key: string, entry: { id: string; cid: string }): void {
+  const id = entry.id.trim();
+  const cid = entry.cid.trim();
+  if (!id || !cid || !isValidCommentId(id)) return;
+  if (headlineProtocolCache.has(key)) {
+    headlineProtocolCache.delete(key);
+  } else if (headlineProtocolCache.size >= MAX_HEADLINE_PROTOCOL_CACHE_ENTRIES) {
+    const oldestKey = headlineProtocolCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      headlineProtocolCache.delete(oldestKey);
+    }
+  }
+  headlineProtocolCache.set(key, { id, cid });
+}
+
+export function clearHeadlineProtocolCache(): void {
+  headlineProtocolCache.clear();
+}
+
+export function getHeadlineProtocolCacheSize(): number {
+  return headlineProtocolCache.size;
+}
 
 function buildHeadlineBody(title: string, url?: string | null, text?: string | null): string {
   const parts: string[] = [];
@@ -1060,7 +1094,11 @@ function buildHeadlineBody(title: string, url?: string | null, text?: string | n
 /**
  * Publishes a TopNews headline submission as a first-class signed `comment.v1` object on
  * Comment Protocol (`client: "topnews-headline"`, target `<origin><pathPrefix>/headline/<itemId>`)
- * using the silent ephemeral delegated session key (zero wallet popups).
+ * using the silent ephemeral delegated session key (zero wallet popups), then registers the
+ * server-attested `(id, cid)` anchor back to TopNews-API via `POST /items/:id/protocol-anchor`.
+ *
+ * Strictly skips private OG69 (`a-rich-mans-news`) headlines and never writes orphaned
+ * discussion-thread watchdog entries.
  *
  * Non-blocking / fail-open: returns `null` if signing or network fails so TopNews headline
  * creation UX never breaks.
@@ -1072,10 +1110,14 @@ export async function postHeadlineComment(input: {
   title: string;
   url?: string | null;
   text?: string | null;
+  authorLabel?: string | null;
   ownerId?: string | null;
   accessToken?: string | null;
   getAccessToken?: () => Promise<string | null>;
 }): Promise<{ id: string; cid: string; targetHash: string } | null> {
+  if (isGatedRichMansCategoryOrPath(input.categoryKey, input.pathPrefix)) {
+    return null;
+  }
   const cleanItemId = input.itemId.trim();
   const body = buildHeadlineBody(input.title, input.url, input.text);
   if (!cleanItemId || !body || !input.ownerId) return null;
@@ -1083,11 +1125,41 @@ export async function postHeadlineComment(input: {
   const target = headlineTargetUrl(input.pathPrefix, cleanItemId);
   const tokenProvider = input.getAccessToken ?? (async () => input.accessToken ?? null);
   const cleanUrl = (input.url ?? "").trim();
+  const cleanAuthorLabel = (input.authorLabel ?? "").trim();
   const appContext: Record<string, string> = {
     kind: "headline",
     category: input.categoryKey,
     itemId: cleanItemId,
+    ...(cleanAuthorLabel ? { authorUsername: cleanAuthorLabel } : {}),
     ...(cleanUrl ? { url: cleanUrl.slice(0, 512) } : {}),
+  };
+
+  const anchorHeadlineOnApi = async (commentId: string, commentCid: string): Promise<boolean> => {
+    const initialToken = (await tokenProvider().catch(() => null)) || input.accessToken || null;
+    if (!initialToken || !commentId || !commentCid) return false;
+    const postAnchor = (token: string) =>
+      apiFetch(`/items/${encodeURIComponent(cleanItemId)}/protocol-anchor`, {
+        method: "POST",
+        token,
+        json: {
+          protocolCommentId: commentId,
+          protocolCommentCid: commentCid,
+        },
+      });
+    try {
+      const res = await postAnchor(initialToken);
+      if (res.ok) return true;
+      if (res.status === 401 && input.getAccessToken) {
+        const refreshed = await tokenProvider().catch(() => null);
+        if (refreshed && refreshed !== initialToken) {
+          const retryRes = await postAnchor(refreshed);
+          return retryRes.ok;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
   };
 
   const attemptSessionPost = async () => {
@@ -1108,17 +1180,11 @@ export async function postHeadlineComment(input: {
       parentId: null,
       accessToken: session.sessionToken,
     });
-    const cacheKey = `${input.pathPrefix}::${cleanItemId}`;
-    headlineProtocolCache.set(cacheKey, { id: posted.id, cid: posted.cid });
-    void recordWatchdogPost({
-      id: posted.id,
-      targetHash: posted.targetHash || signed.target_hash,
-      pathPrefix: input.pathPrefix,
-      itemId: cleanItemId,
-      bodyPreview: signed.body.slice(0, 140),
-      postedAt: Date.now(),
-      signedComment: signed,
-    });
+    const anchored = await anchorHeadlineOnApi(posted.id, posted.cid);
+    if (anchored && posted.id && posted.cid) {
+      const cacheKey = `${input.pathPrefix}::${cleanItemId}`;
+      setHeadlineProtocolCache(cacheKey, { id: posted.id, cid: posted.cid });
+    }
     return posted;
   };
 
@@ -1139,39 +1205,39 @@ export async function postHeadlineComment(input: {
 }
 
 /**
- * Mirrors a TopNews headline upvote/unvote as a signed `vote.v1` action against the headline's
- * Comment Protocol root comment (`<origin><pathPrefix>/headline/<itemId>`), using the canonical
- * Comment Protocol client for CID resolution and zero wallet popups. Silently no-ops for legacy
- * headlines that predate protocol anchoring or self-votes.
+ * Mirrors a TopNews headline upvote/unvote as a signed `vote.v1` action strictly against a
+ * server-attested `(protocolCommentId, protocolCommentCid)` anchor (or an entry cached locally
+ * from this user's own anchored `postHeadlineComment` call). Never performs blind thread scans
+ * and strictly skips private OG69 (`a-rich-mans-news`) headlines.
  */
 export async function voteHeadlineComment(input: {
   itemId: string;
   pathPrefix: string;
+  categoryKey?: string | null;
   isUpvote: boolean;
   accessToken: string;
   ownerId?: string | null;
   getAccessToken?: () => Promise<string | null>;
+  protocolCommentId?: string | null;
+  protocolCommentCid?: string | null;
 }): Promise<void> {
+  if (isGatedRichMansCategoryOrPath(input.categoryKey, input.pathPrefix)) {
+    return;
+  }
   const cleanItemId = input.itemId.trim();
   if (!cleanItemId || !input.pathPrefix || !input.accessToken) return;
 
   const cacheKey = `${input.pathPrefix}::${cleanItemId}`;
-  let entry = headlineProtocolCache.get(cacheKey);
-  if (entry === undefined) {
-    try {
-      const target = headlineTargetUrl(input.pathPrefix, cleanItemId);
-      const hash = await computeTargetHashAsync(target.type, target.id);
-      const nodes = (await client.fetchThread(hash, TOPNEWS_APP_ID)) as ProtocolCommentNode[];
-      const headlineNode =
-        nodes.find((n) => n.client === HEADLINE_COMMENT_CLIENT) ?? nodes[0] ?? null;
-      entry =
-        headlineNode && headlineNode.id && headlineNode.cid
-          ? { id: headlineNode.id, cid: headlineNode.cid }
-          : null;
-      headlineProtocolCache.set(cacheKey, entry);
-    } catch {
-      return;
-    }
+  const attestedId = typeof input.protocolCommentId === "string" ? input.protocolCommentId.trim() : "";
+  const attestedCid =
+    typeof input.protocolCommentCid === "string" ? input.protocolCommentCid.trim() : "";
+
+  let entry: { id: string; cid: string } | undefined;
+  if (attestedId && attestedCid && isValidCommentId(attestedId)) {
+    entry = { id: attestedId, cid: attestedCid };
+    setHeadlineProtocolCache(cacheKey, entry);
+  } else {
+    entry = getHeadlineProtocolCache(cacheKey);
   }
 
   if (!entry) return;
@@ -1312,7 +1378,7 @@ export async function fetchSingleComment(
   if (!isValidCommentId(commentId)) return null;
   const cleanId = commentId.trim();
   const fallbackCategory = opts?.category ?? getCategoryKey();
-  const fallbackItemId = opts?.itemId ?? getItemId();
+  const fallbackItemId = opts?.itemId ?? "";
   try {
     const node = (await createReadClient().fetchComment(cleanId)) as ProtocolCommentNode;
     const mapped = protocolNodeToLegacyComment(

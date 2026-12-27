@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError } from "../../lib/apiClient";
@@ -24,6 +24,7 @@ export function CommentTipButton({
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("1");
   const [pending, setPending] = useState(false);
+  const sendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [needsFunding, setNeedsFunding] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
@@ -45,6 +46,7 @@ export function CommentTipButton({
   }
 
   async function onSend() {
+    if (sendingRef.current) return;
     if (!authenticated) {
       login();
       return;
@@ -56,6 +58,7 @@ export function CommentTipButton({
       return;
     }
 
+    sendingRef.current = true;
     setPending(true);
     setError(null);
     setNeedsFunding(false);
@@ -94,6 +97,7 @@ export function CommentTipButton({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Tip failed.");
     } finally {
+      sendingRef.current = false;
       setPending(false);
     }
   }

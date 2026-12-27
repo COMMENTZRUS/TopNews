@@ -74,6 +74,10 @@ export function extractPohErrorCode(err: unknown): string | null {
   return null;
 }
 
+export function shouldShowGitcoinPassportLink(code: string | null | undefined): boolean {
+  return code === "GITCOIN_SCORE_TOO_LOW" || code === "GITCOIN_CREDENTIAL_EXPIRED";
+}
+
 /**
  * Resets transient redirect/loading state when a user navigates back via browser bfcache.
  */
@@ -175,7 +179,7 @@ export async function runGitcoinPassportVerify(input: {
           ? err.message
           : "Unable to verify Gitcoin Passport right now.",
       code,
-      showPassportLink: code === "GITCOIN_SCORE_TOO_LOW",
+      showPassportLink: shouldShowGitcoinPassportLink(code),
     };
   }
 }

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets, type WalletLike } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, isAbortError } from "../../lib/apiClient";
 import {
@@ -17,15 +17,25 @@ import {
   getSolanaConnectionConfig,
   getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
+import {
+  getAllowedSplitterProgramIds,
+  validateSplitterClaimTransaction,
+} from "../../lib/solanaSplitterValidation";
 import { fmtMicroUsdc, formatUsdc, parseUsdcMicro, shortAddress } from "../../lib/usdcFormat";
 import {
   CANONICAL_ETHEREUM_USDC_CONTRACT,
   CANONICAL_SOLANA_USDC_MINT,
   createSplUsdcInstructionBuilders,
+  selectAllSolanaWallets,
   selectSolanaWallet,
   sendEthereumUsdcTransfer,
   txExplorerHref,
 } from "../../lib/usdcTransfers";
+import { collectLinkedWallets } from "../../lib/walletNormalize";
+import {
+  ReputationSnapshotBanner,
+  safeSolscanTxHref,
+} from "../reputation/ReputationSnapshotBanner";
 
 type WalletBucket = "comment_earnings" | "reputation" | "tip_jar";
 type FundableWallet = "reputation" | "tip_jar";
@@ -96,6 +106,62 @@ async function validateWithdrawDestination(
   }
 }
 
+interface PreparedSplitterClaim {
+  enabled?: boolean;
+  serializedTxBase64?: string | null;
+  claimablePools?: Array<{
+    categoryKey?: string;
+    topicKey?: string;
+    splitterPda: string;
+    availableMicroUsdc?: string;
+  }>;
+}
+
+interface PendingSplitterConfirmation {
+  txSignature: string;
+  walletAddress: string;
+  splitterPdas: string[];
+  splitterPath: string;
+  errorMessage: string;
+}
+
+class SplitterConfirmError extends Error {
+  readonly pending: PendingSplitterConfirmation;
+
+  constructor(
+    message: string,
+    pending: Omit<PendingSplitterConfirmation, "errorMessage">,
+  ) {
+    super(message);
+    this.name = "SplitterConfirmError";
+    this.pending = { ...pending, errorMessage: message };
+  }
+}
+
+interface ClaimableSplitterWalletInfo {
+  walletAddress: string;
+  poolCount: number;
+  availableMicroUsdc: bigint;
+}
+
+async function fetchPreparedSplitterClaim(input: {
+  token: string;
+  poolFetcher: typeof apiFetch;
+  splitterPath: string;
+  solAddr: string;
+  signal?: AbortSignal;
+}): Promise<PreparedSplitterClaim | null> {
+  if (!input.solAddr) return null;
+  const prepRes = await input
+    .poolFetcher(`${input.splitterPath}?wallet=${encodeURIComponent(input.solAddr)}`, {
+      token: input.token,
+      signal: input.signal,
+    })
+    .catch(() => null);
+  if (!prepRes?.ok) return null;
+  return (await prepRes.json().catch(() => null)) as PreparedSplitterClaim | null;
+}
+
 async function tryClaimSolanaSplitter(input: {
   token: string;
   poolFetcher: typeof apiFetch;
@@ -103,22 +169,23 @@ async function tryClaimSolanaSplitter(input: {
   solWallet: WalletLike | null;
   solAddr: string;
   confirmFailureFallback: string;
-}): Promise<{ claimed: true; claimedUsdc: number; poolCount: number } | { claimed: false }> {
+  preloadedPrep?: PreparedSplitterClaim | null;
+}): Promise<
+  | { claimed: true; claimedUsdc: number; poolCount: number; walletAddress: string }
+  | { claimed: false }
+> {
   if (!input.solAddr || typeof window === "undefined") {
     return { claimed: false };
   }
-  const prepRes = await input
-    .poolFetcher(`${input.splitterPath}?wallet=${encodeURIComponent(input.solAddr)}`, {
-      token: input.token,
-    })
-    .catch(() => null);
-  if (!prepRes?.ok) return { claimed: false };
-
-  const prep = (await prepRes.json().catch(() => null)) as {
-    enabled?: boolean;
-    serializedTxBase64?: string | null;
-    claimablePools?: Array<{ categoryKey?: string; topicKey?: string; splitterPda: string }>;
-  } | null;
+  const prep =
+    input.preloadedPrep !== undefined
+      ? input.preloadedPrep
+      : await fetchPreparedSplitterClaim({
+          token: input.token,
+          poolFetcher: input.poolFetcher,
+          splitterPath: input.splitterPath,
+          solAddr: input.solAddr,
+        });
 
   if (!prep?.enabled || !prep.serializedTxBase64 || !prep.claimablePools?.length) {
     return { claimed: false };
@@ -131,6 +198,14 @@ async function tryClaimSolanaSplitter(input: {
   );
   const raw = Uint8Array.from(atob(prep.serializedTxBase64), (c) => c.charCodeAt(0));
   const tx = Transaction.from(raw);
+
+  // Strictly validate server-prepared splitter claim tx BEFORE prompting wallet signature (H-1).
+  validateSplitterClaimTransaction(tx, {
+    expectedWallet: input.solAddr,
+    allowedSplitterProgramIds: getAllowedSplitterProgramIds(),
+    expectedUsdcMint: CANONICAL_SOLANA_USDC_MINT,
+  });
+
   const signTx = solanaSignTransactionFromWallet(input.solWallet);
 
   let sig: string;
@@ -163,18 +238,55 @@ async function tryClaimSolanaSplitter(input: {
     }
   }
 
-  await confirmSolanaSignatureHttp(connection, sig, "confirmed");
-  const confRes = await input.poolFetcher(input.splitterPath, {
-    method: "POST",
-    token: input.token,
-    json: {
-      txSignature: sig,
-      walletAddress: input.solAddr,
-      splitterPdas: prep.claimablePools.map((p) => p.splitterPda),
-    },
-  });
+  const splitterPdas = prep.claimablePools.map((p) => p.splitterPda);
+  const pendingPayload = {
+    txSignature: sig,
+    walletAddress: input.solAddr,
+    splitterPdas,
+    splitterPath: input.splitterPath,
+  };
+
+  try {
+    await confirmSolanaSignatureHttp(connection, sig, "finalized");
+  } catch (confirmErr) {
+    const msg =
+      confirmErr instanceof Error
+        ? confirmErr.message
+        : "Timed out waiting for Solana finalization.";
+    if (
+      msg.startsWith("Solana transaction failed on-chain:") ||
+      msg.startsWith("Insufficient USDC balance")
+    ) {
+      throw confirmErr;
+    }
+    throw new SplitterConfirmError(
+      `${msg} Your on-chain withdrawal may still finalize — inspect on Solscan or retry confirmation below.`,
+      pendingPayload,
+    );
+  }
+
+  let confRes: Response;
+  try {
+    confRes = await input.poolFetcher(input.splitterPath, {
+      method: "POST",
+      token: input.token,
+      json: {
+        txSignature: sig,
+        walletAddress: input.solAddr,
+        splitterPdas,
+      },
+    });
+  } catch (netErr) {
+    const msg =
+      netErr instanceof Error && netErr.message
+        ? netErr.message
+        : input.confirmFailureFallback;
+    throw new SplitterConfirmError(msg, pendingPayload);
+  }
+
   if (!confRes.ok) {
-    throw new Error(await extractApiError(confRes, input.confirmFailureFallback));
+    const msg = await extractApiError(confRes, input.confirmFailureFallback);
+    throw new SplitterConfirmError(msg, pendingPayload);
   }
   const conf = (await confRes.json().catch(() => null)) as {
     claimedMicroUsdc?: string;
@@ -184,6 +296,7 @@ async function tryClaimSolanaSplitter(input: {
     claimed: true,
     claimedUsdc,
     poolCount: prep.claimablePools.length,
+    walletAddress: input.solAddr,
   };
 }
 
@@ -252,7 +365,8 @@ function validateCheckoutRedirectUrl(
 }
 
 export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
-  const { authenticated, login, linkWallet, getAccessToken } = usePrivy();
+  const location = useLocation();
+  const { authenticated, user, login, linkWallet, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
   const { wallets } = useWallets();
 
@@ -268,6 +382,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
 
   // Funding panel state
   const [fundingWallet, setFundingWallet] = useState<FundableWallet | null>(null);
+  const [tipJarTarget, setTipJarTarget] = useState<"l1" | "topnews">("l1");
   const [fundAmount, setFundAmount] = useState<string>("10");
   const [fundChain, setFundChain] = useState<UsdcChain>("solana");
   const [showCardOption, setShowCardOption] = useState(false);
@@ -291,14 +406,55 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const [collectBusy, setCollectBusy] = useState(false);
   const [collectMsg, setCollectMsg] = useState<string | null>(null);
   const [collectErr, setCollectErr] = useState<string | null>(null);
+  const [pendingSplitterConfirm, setPendingSplitterConfirm] =
+    useState<PendingSplitterConfirmation | null>(null);
+  const [claimableSplitterWallets, setClaimableSplitterWallets] = useState<
+    ClaimableSplitterWalletInfo[]
+  >([]);
 
   // Legacy TopNews-API balance (shown ONLY if > $0 so pre-unification funds remain 100% claimable)
   const [legacyData, setLegacyData] = useState<WalletsMePayload | null>(null);
   const [legacyBusy, setLegacyBusy] = useState(false);
   const [legacyMsg, setLegacyMsg] = useState<string | null>(null);
   const [legacyErr, setLegacyErr] = useState<string | null>(null);
+  const [pendingLegacySplitterConfirm, setPendingLegacySplitterConfirm] =
+    useState<PendingSplitterConfirmation | null>(null);
+  const [legacyClaimableSplitterWallets, setLegacyClaimableSplitterWallets] = useState<
+    ClaimableSplitterWalletInfo[]
+  >([]);
   const [legacyWithdrawAddr, setLegacyWithdrawAddr] = useState("");
   const [legacyWithdrawChain, setLegacyWithdrawChain] = useState<UsdcChain>("solana");
+
+  // All deduplicated linked Solana wallets (external first, then embedded) for multi-wallet splitter claims (M-11).
+  const allSolanaWalletCandidates = useMemo(() => {
+    const out: Array<{ solWallet: WalletLike | null; solAddr: string }> = [];
+    const seen = new Set<string>();
+    for (const w of selectAllSolanaWallets(wallets)) {
+      const addr = (w.address || w.walletAddress || "").trim();
+      if (!addr || seen.has(addr)) continue;
+      seen.add(addr);
+      out.push({ solWallet: w, solAddr: addr });
+    }
+    for (const linked of collectLinkedWallets(user, wallets)) {
+      if (linked.chainType !== "solana" || !linked.address || seen.has(linked.address)) continue;
+      seen.add(linked.address);
+      out.push({ solWallet: null, solAddr: linked.address });
+    }
+    return out;
+  }, [user, wallets]);
+
+  // Honor `?fund=topnews_tip_jar` deep-link from Paid DMs & Story Bounties (H-17).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("fund") === "topnews_tip_jar") {
+      setShowWithdraw(false);
+      setShowCardOption(false);
+      setFundError(null);
+      setFundStatus(null);
+      setTipJarTarget("topnews");
+      setFundingWallet("tip_jar");
+    }
+  }, [location.search]);
 
   const destSavedTimerRef = useRef<number | null>(null);
   const copiedAddrTimerRef = useRef<number | null>(null);
@@ -460,6 +616,96 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
 
   const isL1FallbackToLegacy = isUnifiedL1MoneyEnabled() && dataSource === "legacy";
   const effectiveMinWithdrawUsdc = dataSource === "l1" ? 1 : 5;
+  const isFundingTopNewsTipJar =
+    fundingWallet === "tip_jar" && (dataSource === "legacy" || tipJarTarget === "topnews");
+  const activeFundingConfig: WalletConfig | null = isFundingTopNewsTipJar
+    ? (legacyData?.config ?? (dataSource === "legacy" ? data?.config ?? null : null))
+    : (data?.config ?? null);
+  const isFundingPausedByL1Outage = isL1FallbackToLegacy && !isFundingTopNewsTipJar;
+
+  const primaryAccruedMicroForProbe = safeBigInt(data?.accruedPrizePoolMicroUsdc, 0n);
+  const legacyAccruedMicroForProbe = safeBigInt(legacyData?.accruedPrizePoolMicroUsdc, 0n);
+
+  // Probe claimable on-chain splitter balances across ALL linked Solana wallets (M-11)
+  // so users can see exactly which linked wallet holds claimable shares.
+  useEffect(() => {
+    if (!authenticated || allSolanaWalletCandidates.length === 0) {
+      setClaimableSplitterWallets([]);
+      setLegacyClaimableSplitterWallets([]);
+      return;
+    }
+    const shouldCheckPrimary = primaryAccruedMicroForProbe >= 10_000n;
+    const shouldCheckLegacy =
+      dataSource === "l1" && legacyAccruedMicroForProbe >= 10_000n;
+    if (!shouldCheckPrimary && !shouldCheckLegacy) {
+      setClaimableSplitterWallets([]);
+      setLegacyClaimableSplitterWallets([]);
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || controller.signal.aborted) return;
+
+        const scanRail = async (
+          poolFetcher: typeof apiFetch,
+          splitterPath: string,
+        ): Promise<ClaimableSplitterWalletInfo[]> => {
+          const results = await Promise.all(
+            allSolanaWalletCandidates.map(async ({ solAddr }) => {
+              const prep = await fetchPreparedSplitterClaim({
+                token,
+                poolFetcher,
+                splitterPath,
+                solAddr,
+                signal: controller.signal,
+              });
+              if (!prep?.enabled || !prep.serializedTxBase64 || !prep.claimablePools?.length) {
+                return null;
+              }
+              const avail = prep.claimablePools.reduce(
+                (sum, p) => sum + safeBigInt(p.availableMicroUsdc, 0n),
+                0n,
+              );
+              return {
+                walletAddress: solAddr,
+                poolCount: prep.claimablePools.length,
+                availableMicroUsdc: avail,
+              };
+            }),
+          );
+          return results.filter((r): r is ClaimableSplitterWalletInfo => Boolean(r));
+        };
+
+        const [primaryHits, legacyHits] = await Promise.all([
+          shouldCheckPrimary
+            ? scanRail(
+                dataSource === "l1" ? cpMoneyFetch : apiFetch,
+                dataSource === "l1" ? "/api/pools/claim/splitter" : "/pools/claim/splitter",
+              )
+            : Promise.resolve([]),
+          shouldCheckLegacy
+            ? scanRail(apiFetch, "/pools/claim/splitter")
+            : Promise.resolve([]),
+        ]);
+        if (!controller.signal.aborted) {
+          setClaimableSplitterWallets(primaryHits);
+          setLegacyClaimableSplitterWallets(legacyHits);
+        }
+      } catch {
+        /* non-blocking */
+      }
+    })();
+    return () => controller.abort();
+  }, [
+    authenticated,
+    allSolanaWalletCandidates,
+    dataSource,
+    primaryAccruedMicroForProbe,
+    legacyAccruedMicroForProbe,
+    getAccessToken,
+  ]);
 
   // Auto-confirm Stripe Checkout return if `?stripe_session_id=...` is in URL
   useEffect(() => {
@@ -563,8 +809,10 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     wallet: FundableWallet,
     chain: UsdcChain,
     txHash: string,
+    routeToTopNewsTipJar = false,
   ) => {
-    if (isL1FallbackToLegacy) {
+    const useTopNewsApi = dataSource === "legacy" || (wallet === "tip_jar" && routeToTopNewsTipJar);
+    if (isL1FallbackToLegacy && !useTopNewsApi) {
       throw new Error(
         "Unified L1 wallet service is temporarily offline. Retry to reconnect before verifying deposits.",
       );
@@ -574,18 +822,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       login();
       return;
     }
-    const res =
-      dataSource === "l1"
-        ? await cpMoneyFetch("/api/wallets/me/fund/crypto", {
-            method: "POST",
-            token,
-            json: { wallet, chain, txHash: txHash.trim() },
-          })
-        : await apiFetch("/wallets/me/fund/crypto", {
-            method: "POST",
-            token,
-            json: { wallet, chain, txHash: txHash.trim() },
-          });
+    const res = useTopNewsApi
+      ? await apiFetch("/wallets/me/fund/crypto", {
+          method: "POST",
+          token,
+          json: { wallet, chain, txHash: txHash.trim() },
+        })
+      : await cpMoneyFetch("/api/wallets/me/fund/crypto", {
+          method: "POST",
+          token,
+          json: { wallet, chain, txHash: txHash.trim() },
+        });
     if (!res.ok) {
       throw new Error(await extractApiError(res, `Verification failed (${res.status})`));
     }
@@ -597,20 +844,30 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       typeof payload?.creditedUsdc === "number"
         ? payload.creditedUsdc
         : microUsdcStringToNumber(payload?.creditedMicroUsdc);
-    setFundStatus(
-      `Verified & credited ${formatUsdc(creditedDollars)} USDC to your ${
-        wallet === "reputation" ? "Reputation Wallet" : "Tip Jar"
-      }.`,
-    );
+    const destLabel =
+      wallet === "reputation"
+        ? "Reputation Wallet"
+        : useTopNewsApi
+          ? "TopNews Tip Jar (Paid DMs & Story Bounties)"
+          : "Unified L1 Tip Jar (1-click comment tips)";
+    setFundStatus(`Verified & credited ${formatUsdc(creditedDollars)} USDC to your ${destLabel}.`);
     setManualTxHash("");
     await loadWallets();
   };
 
   const handleSendUsdcFromWallet = async () => {
     if (!fundingWallet || !data || fundBusy) return;
-    if (isL1FallbackToLegacy) {
+    if (isFundingPausedByL1Outage) {
       setFundError(
         "Unified L1 wallet service is temporarily offline — funding is paused so deposits are never sent to a stale treasury. Click Retry above once L1 is back.",
+      );
+      return;
+    }
+    if (!activeFundingConfig) {
+      setFundError(
+        isFundingTopNewsTipJar
+          ? "TopNews Tip Jar treasury configuration is unavailable right now. Please retry."
+          : "USDC treasury configuration is unavailable right now.",
       );
       return;
     }
@@ -626,15 +883,15 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     setFundBusy(true);
     try {
       if (fundChain === "solana") {
-        // Reputation purchases go 100% to TopNews Revenue Privy Server Wallet; Tip Jar goes to Reserve wallet.
+        // Reputation purchases go 100% to Revenue wallet; Tip Jar goes to the chosen L1 or TopNews treasury.
         const treasury =
           fundingWallet === "reputation"
-            ? data.config.revenueSolanaTreasury || data.config.solanaTreasury
-            : data.config.solanaTreasury;
+            ? activeFundingConfig.revenueSolanaTreasury || activeFundingConfig.solanaTreasury
+            : activeFundingConfig.solanaTreasury;
         if (!treasury) {
           throw new Error("Solana USDC treasury address is not configured yet.");
         }
-        if (data.config.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
+        if (activeFundingConfig.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
           throw new Error("Invalid Solana USDC mint configured on server.");
         }
         const solWallet = selectSolanaWallet(wallets);
@@ -667,19 +924,20 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         const sig = await connection.sendRawTransaction(signed.serialize());
         // Persist signature immediately so transient confirmation/verify errors never lose it.
         setManualTxHash(sig);
-        setFundStatus(`Sent Solana tx ${sig.slice(0, 12)}… confirming on-chain...`);
-        await confirmSolanaSignatureHttp(connection, sig, "confirmed");
-        await verifyCryptoDeposit(fundingWallet, "solana", sig);
+        setFundStatus(`Sent Solana tx ${sig.slice(0, 12)}… waiting for finalization...`);
+        await confirmSolanaSignatureHttp(connection, sig, "finalized");
+        await verifyCryptoDeposit(fundingWallet, "solana", sig, isFundingTopNewsTipJar);
       } else {
         const treasury =
           fundingWallet === "reputation"
-            ? data.config.revenueEthereumTreasury || data.config.ethereumTreasury
-            : data.config.ethereumTreasury;
+            ? activeFundingConfig.revenueEthereumTreasury || activeFundingConfig.ethereumTreasury
+            : activeFundingConfig.ethereumTreasury;
         if (!treasury) {
           throw new Error("Ethereum USDC treasury address is not configured yet.");
         }
         if (
-          data.config.ethereumUsdcContract.toLowerCase() !== CANONICAL_ETHEREUM_USDC_CONTRACT
+          activeFundingConfig.ethereumUsdcContract.toLowerCase() !==
+          CANONICAL_ETHEREUM_USDC_CONTRACT
         ) {
           throw new Error("Invalid Ethereum USDC contract configured on server.");
         }
@@ -708,7 +966,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     setFundStatus(null);
     setFundBusy(true);
     try {
-      await verifyCryptoDeposit(fundingWallet, fundChain, manualTxHash);
+      await verifyCryptoDeposit(fundingWallet, fundChain, manualTxHash, isFundingTopNewsTipJar);
     } catch (err) {
       setFundError(err instanceof Error ? err.message : "Could not verify transaction.");
     } finally {
@@ -717,7 +975,9 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   };
 
   const handleCardCheckout = async () => {
-    if (!fundingWallet || fundBusy || !data?.config?.cardEnabled || isL1FallbackToLegacy) return;
+    if (!fundingWallet || fundBusy || !activeFundingConfig?.cardEnabled || isFundingPausedByL1Outage) {
+      return;
+    }
     setFundError(null);
     setFundStatus(null);
     const amount = Number(fundAmount.trim());
@@ -752,7 +1012,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       const safeCheckoutUrl = validateCheckoutRedirectUrl(
         payload.checkoutUrl,
         payload.mode,
-        data?.config?.cardOnrampUrl,
+        activeFundingConfig?.cardOnrampUrl,
       );
       window.location.href = safeCheckoutUrl;
     } catch (err) {
@@ -856,6 +1116,141 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     );
   }
 
+  const claimAcrossAllSolanaWallets = async (params: {
+    token: string;
+    poolFetcher: typeof apiFetch;
+    splitterPath: string;
+    confirmFailureFallback: string;
+  }): Promise<{
+    claimed: boolean;
+    claimedUsdc: number;
+    poolCount: number;
+    walletsClaimed: string[];
+  }> => {
+    if (allSolanaWalletCandidates.length === 0) {
+      return { claimed: false, claimedUsdc: 0, poolCount: 0, walletsClaimed: [] };
+    }
+    const preparedList = await Promise.all(
+      allSolanaWalletCandidates.map(async (candidate) => ({
+        candidate,
+        prep: await fetchPreparedSplitterClaim({
+          token: params.token,
+          poolFetcher: params.poolFetcher,
+          splitterPath: params.splitterPath,
+          solAddr: candidate.solAddr,
+        }),
+      })),
+    );
+    const claimable = preparedList.filter(
+      (item) =>
+        item.prep?.enabled &&
+        item.prep.serializedTxBase64 &&
+        item.prep.claimablePools &&
+        item.prep.claimablePools.length > 0,
+    );
+    if (claimable.length === 0) {
+      return { claimed: false, claimedUsdc: 0, poolCount: 0, walletsClaimed: [] };
+    }
+
+    let totalClaimedUsdc = 0;
+    let totalPoolCount = 0;
+    const walletsClaimed: string[] = [];
+    for (const item of claimable) {
+      const res = await tryClaimSolanaSplitter({
+        token: params.token,
+        poolFetcher: params.poolFetcher,
+        splitterPath: params.splitterPath,
+        solWallet: item.candidate.solWallet,
+        solAddr: item.candidate.solAddr,
+        confirmFailureFallback: params.confirmFailureFallback,
+        preloadedPrep: item.prep,
+      });
+      if (res.claimed) {
+        totalClaimedUsdc += res.claimedUsdc;
+        totalPoolCount += res.poolCount;
+        walletsClaimed.push(res.walletAddress);
+      }
+    }
+    return {
+      claimed: walletsClaimed.length > 0,
+      claimedUsdc: totalClaimedUsdc,
+      poolCount: totalPoolCount,
+      walletsClaimed,
+    };
+  };
+
+  const handleRetrySplitterConfirm = async (
+    pending: PendingSplitterConfirmation,
+    isLegacy: boolean,
+  ) => {
+    if (isLegacy ? legacyBusy : collectBusy) return;
+    if (isLegacy) {
+      setLegacyBusy(true);
+      setLegacyMsg(null);
+      setLegacyErr(null);
+    } else {
+      setCollectBusy(true);
+      setCollectMsg(null);
+      setCollectErr(null);
+    }
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        login();
+        return;
+      }
+      const poolFetcher = isLegacy || dataSource !== "l1" ? apiFetch : cpMoneyFetch;
+      const confRes = await poolFetcher(pending.splitterPath, {
+        method: "POST",
+        token,
+        json: {
+          txSignature: pending.txSignature,
+          walletAddress: pending.walletAddress,
+          splitterPdas: pending.splitterPdas,
+        },
+      });
+      if (!confRes.ok) {
+        const msg = await extractApiError(
+          confRes,
+          "Splitter confirmation retry failed. The transaction may still be finalizing.",
+        );
+        if (isLegacy) {
+          setPendingLegacySplitterConfirm({ ...pending, errorMessage: msg });
+          setLegacyErr(msg);
+        } else {
+          setPendingSplitterConfirm({ ...pending, errorMessage: msg });
+          setCollectErr(msg);
+        }
+        return;
+      }
+      const conf = (await confRes.json().catch(() => null)) as {
+        claimedMicroUsdc?: string;
+      } | null;
+      const claimedUsdc = Number(safeBigInt(conf?.claimedMicroUsdc, 0n)) / 1_000_000;
+      const msg = `Confirmed on-chain claim of ${formatUsdc(claimedUsdc)} USDC to ${shortAddress(pending.walletAddress, 4, 4)}!`;
+      if (isLegacy) {
+        setPendingLegacySplitterConfirm(null);
+        setLegacyMsg(msg);
+      } else {
+        setPendingSplitterConfirm(null);
+        setCollectMsg(msg);
+      }
+      await loadWallets();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Confirmation retry failed.";
+      if (isLegacy) {
+        setPendingLegacySplitterConfirm({ ...pending, errorMessage: msg });
+        setLegacyErr(msg);
+      } else {
+        setPendingSplitterConfirm({ ...pending, errorMessage: msg });
+        setCollectErr(msg);
+      }
+    } finally {
+      if (isLegacy) setLegacyBusy(false);
+      else setCollectBusy(false);
+    }
+  };
+
   const handleCollectPrizeRewards = async () => {
     if (collectBusy) return;
     setCollectBusy(true);
@@ -868,26 +1263,25 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         return;
       }
 
-      // If on-chain Solana Multi-Splitter vaults have accrued payouts for this user,
-      // prefer trustless self-claim directly from their pool splitter_vault PDAs.
+      // Check claimable on-chain Solana Multi-Splitter vaults across ALL linked Solana wallets (M-11).
       const useL1 = dataSource === "l1";
       const poolFetcher = useL1 ? cpMoneyFetch : apiFetch;
       const splitterPath = useL1 ? "/api/pools/claim/splitter" : "/pools/claim/splitter";
-      const solWallet = selectSolanaWallet(wallets);
-      const solAddr = solWallet?.address || solWallet?.walletAddress || "";
-      const splitterClaim = await tryClaimSolanaSplitter({
+      const splitterClaim = await claimAcrossAllSolanaWallets({
         token,
         poolFetcher,
         splitterPath,
-        solWallet,
-        solAddr,
         confirmFailureFallback: "On-chain withdraw succeeded, confirmation failed.",
       });
       if (splitterClaim.claimed) {
+        setPendingSplitterConfirm(null);
+        const walletLabel = splitterClaim.walletsClaimed
+          .map((w) => shortAddress(w, 4, 4))
+          .join(", ");
         setCollectMsg(
           `Withdrew ${formatUsdc(splitterClaim.claimedUsdc)} USDC directly from ${splitterClaim.poolCount} on-chain Solana splitter ${
             splitterClaim.poolCount === 1 ? "vault" : "vaults"
-          }!`,
+          } (${walletLabel})!`,
         );
         await loadWallets();
         return;
@@ -920,7 +1314,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       setCollectMsg(`Collected ${formatUsdc(collectedDollars)} USDC into Comment Earnings!`);
       await loadWallets();
     } catch (err) {
-      setCollectErr(err instanceof Error ? err.message : "Collection failed.");
+      if (err instanceof SplitterConfirmError) {
+        setPendingSplitterConfirm(err.pending);
+        setCollectErr(err.message);
+      } else {
+        setCollectErr(err instanceof Error ? err.message : "Collection failed.");
+      }
     } finally {
       setCollectBusy(false);
     }
@@ -945,20 +1344,20 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         login();
         return;
       }
-      // First check legacy TopNews Solana splitter (BMMHr7...) if user has a Solana wallet
-      const solWallet = selectSolanaWallet(wallets);
-      const solAddr = solWallet?.address || solWallet?.walletAddress || "";
-      const splitterClaim = await tryClaimSolanaSplitter({
+      // Check legacy TopNews Solana splitter across ALL linked Solana wallets (M-11).
+      const splitterClaim = await claimAcrossAllSolanaWallets({
         token,
         poolFetcher: apiFetch,
         splitterPath: "/pools/claim/splitter",
-        solWallet,
-        solAddr,
         confirmFailureFallback: "Legacy splitter confirm failed.",
       });
       if (splitterClaim.claimed) {
+        setPendingLegacySplitterConfirm(null);
+        const walletLabel = splitterClaim.walletsClaimed
+          .map((w) => shortAddress(w, 4, 4))
+          .join(", ");
         setLegacyMsg(
-          `Withdrew ${formatUsdc(splitterClaim.claimedUsdc)} USDC from legacy on-chain splitter rewards to your Solana wallet!`,
+          `Withdrew ${formatUsdc(splitterClaim.claimedUsdc)} USDC from legacy on-chain splitter rewards to ${walletLabel}!`,
         );
         await loadWallets();
         return;
@@ -975,7 +1374,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
       setLegacyMsg(`Collected ${formatUsdc(json?.collectedUsdc ?? 0)} USDC into your legacy balance!`);
       await loadWallets();
     } catch (err) {
-      setLegacyErr(err instanceof Error ? err.message : "Legacy collection failed.");
+      if (err instanceof SplitterConfirmError) {
+        setPendingLegacySplitterConfirm(err.pending);
+        setLegacyErr(err.message);
+      } else {
+        setLegacyErr(err instanceof Error ? err.message : "Legacy collection failed.");
+      }
     } finally {
       setLegacyBusy(false);
     }
@@ -1023,14 +1427,15 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     }
   };
 
-  const activeTreasury =
-    fundChain === "solana"
+  const activeTreasury = activeFundingConfig
+    ? fundChain === "solana"
       ? fundingWallet === "reputation"
-        ? data.config.revenueSolanaTreasury || data.config.solanaTreasury
-        : data.config.solanaTreasury
+        ? activeFundingConfig.revenueSolanaTreasury || activeFundingConfig.solanaTreasury
+        : activeFundingConfig.solanaTreasury
       : fundingWallet === "reputation"
-        ? data.config.revenueEthereumTreasury || data.config.ethereumTreasury
-        : data.config.ethereumTreasury;
+        ? activeFundingConfig.revenueEthereumTreasury || activeFundingConfig.ethereumTreasury
+        : activeFundingConfig.ethereumTreasury
+    : null;
 
   const accruedPrizeMicro = safeBigInt(data.accruedPrizePoolMicroUsdc, 0n);
   const accruedPrizeUsdc = Number(accruedPrizeMicro) / 1_000_000;
@@ -1082,6 +1487,8 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           USDC Wallets &amp; Karma
         </div>
       </div>
+
+      <ReputationSnapshotBanner style={{ marginBottom: "10px" }} />
 
       {/* Unified L1 outage fallback banner (prevents cross-backend deposits to legacy treasuries) */}
       {isL1FallbackToLegacy && (
@@ -1230,11 +1637,75 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               </span>
             ) : null}
           </div>
+          {legacyClaimableSplitterWallets.length > 0 && (
+            <div style={{ marginBottom: "6px", fontSize: "10px", color: "#0d7a4f" }}>
+              On-chain splitter shares ready on:{" "}
+              {legacyClaimableSplitterWallets.map((w, idx) => (
+                <span key={w.walletAddress}>
+                  {idx > 0 ? ", " : ""}
+                  <strong>{shortAddress(w.walletAddress, 4, 4)}</strong> (
+                  {w.poolCount} {w.poolCount === 1 ? "vault" : "vaults"}
+                  {w.availableMicroUsdc > 0n ? ` · ${fmtMicroUsdc(w.availableMicroUsdc)}` : ""})
+                </span>
+              ))}
+            </div>
+          )}
           {legacyMsg && (
             <div style={{ marginTop: "5px", color: "#0d7a4f", fontWeight: 600 }}>{legacyMsg}</div>
           )}
           {legacyErr && (
             <div style={{ marginTop: "5px", color: "#c00", fontWeight: 600 }}>{legacyErr}</div>
+          )}
+          {pendingLegacySplitterConfirm && (
+            <div
+              style={{
+                marginTop: "6px",
+                padding: "6px 8px",
+                backgroundColor: "#fff1f1",
+                border: "1px solid #f0b8b8",
+                borderRadius: "4px",
+                fontSize: "10px",
+                color: "#7f1d1d",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
+              <span>
+                On-chain tx sent ({shortAddress(pendingLegacySplitterConfirm.txSignature, 6, 4)})
+                {safeSolscanTxHref(pendingLegacySplitterConfirm.txSignature) ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={safeSolscanTxHref(pendingLegacySplitterConfirm.txSignature)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: "#053eff", textDecoration: "underline", fontWeight: 700 }}
+                    >
+                      View on Solscan ↗
+                    </a>
+                  </>
+                ) : null}
+              </span>
+              <button
+                type="button"
+                disabled={legacyBusy}
+                onClick={() => void handleRetrySplitterConfirm(pendingLegacySplitterConfirm, true)}
+                style={{
+                  fontSize: "10px",
+                  padding: "3px 8px",
+                  backgroundColor: "#9f1c1c",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "3px",
+                  fontWeight: 700,
+                  cursor: legacyBusy ? "wait" : "pointer",
+                }}
+              >
+                {legacyBusy ? "Retrying..." : "Retry Confirmation"}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -1296,6 +1767,19 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 rewards (collectible once ≥ $0.01).
               </div>
             ) : null}
+            {claimableSplitterWallets.length > 0 && (
+              <div style={{ marginTop: "4px", fontSize: "10px", color: "#0d7a4f", lineHeight: 1.4 }}>
+                Claimable on-chain via:{" "}
+                {claimableSplitterWallets.map((w, idx) => (
+                  <span key={w.walletAddress}>
+                    {idx > 0 ? ", " : ""}
+                    <strong>{shortAddress(w.walletAddress, 4, 4)}</strong> ({w.poolCount}{" "}
+                    {w.poolCount === 1 ? "vault" : "vaults"}
+                    {w.availableMicroUsdc > 0n ? ` · ${fmtMicroUsdc(w.availableMicroUsdc)}` : ""})
+                  </span>
+                ))}
+              </div>
+            )}
             {collectMsg && (
               <div style={{ marginTop: "4px", fontSize: "10px", color: "#0d7a4f", fontWeight: 600 }}>
                 {collectMsg}
@@ -1304,6 +1788,58 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             {collectErr && (
               <div style={{ marginTop: "4px", fontSize: "10px", color: "#c00" }}>
                 {collectErr}
+              </div>
+            )}
+            {pendingSplitterConfirm && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "6px 8px",
+                  backgroundColor: "#fff1f1",
+                  border: "1px solid #f0b8b8",
+                  borderRadius: "4px",
+                  fontSize: "10px",
+                  color: "#7f1d1d",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "5px",
+                }}
+              >
+                <div>
+                  Tx preserved: <code>{shortAddress(pendingSplitterConfirm.txSignature, 6, 4)}</code>
+                  {safeSolscanTxHref(pendingSplitterConfirm.txSignature) ? (
+                    <>
+                      {" · "}
+                      <a
+                        href={safeSolscanTxHref(pendingSplitterConfirm.txSignature)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "#053eff", textDecoration: "underline", fontWeight: 700 }}
+                      >
+                        Solscan ↗
+                      </a>
+                    </>
+                  ) : null}
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    disabled={collectBusy}
+                    onClick={() => void handleRetrySplitterConfirm(pendingSplitterConfirm, false)}
+                    style={{
+                      fontSize: "10px",
+                      padding: "3px 8px",
+                      backgroundColor: "#9f1c1c",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "3px",
+                      fontWeight: 700,
+                      cursor: collectBusy ? "wait" : "pointer",
+                    }}
+                  >
+                    {collectBusy ? "Retrying..." : "Retry Confirmation"}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1377,17 +1913,36 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         <div style={cardStyle}>
           <div>
             <div style={{ fontSize: "12px", fontWeight: 700, color: "#222" }}>
-              3. Tip Jar
+              3. {dataSource === "l1" ? "Unified L1 Tip Jar" : "TopNews Tip Jar"}
             </div>
             <div style={{ fontSize: "20px", fontWeight: 700, color: "#ff6600", margin: "6px 0 4px" }}>
               {formatUsdc(data.tipJarUsdc)}{" "}
               <span style={{ fontSize: "11px", fontWeight: 400, color: "#666" }}>USDC</span>
             </div>
             <div style={{ fontSize: "11px", color: "#666", lineHeight: 1.4 }}>
-              For tipping other users in USDC only. Cannot be withdrawn.
+              {dataSource === "l1"
+                ? "Unified L1 Tip Jar (1-click comment tips). Cannot be withdrawn."
+                : "TopNews Tip Jar (Paid DMs & Story Bounties). Cannot be withdrawn."}
             </div>
+            {dataSource === "l1" && legacyData && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "4px 6px",
+                  backgroundColor: "#fff8f0",
+                  border: "1px solid #f2d5b3",
+                  borderRadius: "4px",
+                  fontSize: "10px",
+                  color: "#6b3e00",
+                  lineHeight: 1.35,
+                }}
+              >
+                <strong>TopNews Tip Jar (Paid DMs &amp; Story Bounties):</strong>{" "}
+                {formatUsdc(legacyData.tipJarUsdc)} USDC
+              </div>
+            )}
           </div>
-          <div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
             <button
               type="button"
               onClick={() => {
@@ -1395,7 +1950,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 setShowCardOption(false);
                 setFundError(null);
                 setFundStatus(null);
-                setFundingWallet((cur) => (cur === "tip_jar" ? null : "tip_jar"));
+                if (fundingWallet === "tip_jar") {
+                  setFundingWallet(null);
+                } else {
+                  setTipJarTarget(dataSource === "l1" ? "l1" : "topnews");
+                  setFundingWallet("tip_jar");
+                }
               }}
               style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
             >
@@ -1509,13 +2069,83 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           }}
         >
           <div style={{ fontWeight: 700, fontSize: "13px", marginBottom: "4px" }}>
-            Fund {fundingWallet === "reputation" ? "Reputation Wallet" : "Tip Jar"} (USDC)
+            Fund{" "}
+            {fundingWallet === "reputation"
+              ? "Reputation Wallet"
+              : isFundingTopNewsTipJar
+                ? "TopNews Tip Jar (Paid DMs & Story Bounties)"
+                : "Unified L1 Tip Jar (1-click comment tips)"}{" "}
+            (USDC)
           </div>
           <div style={{ fontSize: "11px", color: "#666", marginBottom: "10px" }}>
             {fundingWallet === "reputation"
               ? "Reputation deposits are permanent and non-refundable. Every $1 USDC adds +1 vote to your comments."
-              : "Tip Jar deposits can only be used to tip other users in USDC and cannot be withdrawn."}
+              : isFundingTopNewsTipJar
+                ? "Funds your TopNews Tip Jar for Paid DMs & Story Bounties (separate from the Unified L1 Tip Jar used for 1-click comment tips). Cannot be withdrawn."
+                : "Funds your Unified L1 Tip Jar for 1-click comment tips across TopNews & Comment Protocol (cannot be withdrawn or spent on TopNews Paid DMs / Story Bounties)."}
           </div>
+
+          {fundingWallet === "tip_jar" && dataSource === "l1" && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "6px",
+                marginBottom: "10px",
+                padding: "6px",
+                backgroundColor: "#f5f8f8",
+                border: "1px solid #d5dede",
+                borderRadius: "4px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setTipJarTarget("l1");
+                  setFundError(null);
+                  setFundStatus(null);
+                  setManualTxHash("");
+                }}
+                style={{
+                  flex: "1 1 200px",
+                  fontSize: "11px",
+                  padding: "6px 10px",
+                  cursor: "pointer",
+                  fontWeight: tipJarTarget === "l1" ? 700 : 400,
+                  backgroundColor: tipJarTarget === "l1" ? "#053eff" : "#ffffff",
+                  color: tipJarTarget === "l1" ? "#ffffff" : "#222",
+                  border: tipJarTarget === "l1" ? "1px solid #053eff" : "1px solid #ccc",
+                  borderRadius: "4px",
+                  textAlign: "left",
+                }}
+              >
+                Unified L1 Tip Jar (1-click comment tips)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipJarTarget("topnews");
+                  setFundError(null);
+                  setFundStatus(null);
+                  setManualTxHash("");
+                }}
+                style={{
+                  flex: "1 1 200px",
+                  fontSize: "11px",
+                  padding: "6px 10px",
+                  cursor: "pointer",
+                  fontWeight: tipJarTarget === "topnews" ? 700 : 400,
+                  backgroundColor: tipJarTarget === "topnews" ? "#ff6600" : "#ffffff",
+                  color: tipJarTarget === "topnews" ? "#ffffff" : "#222",
+                  border: tipJarTarget === "topnews" ? "1px solid #ff6600" : "1px solid #ccc",
+                  borderRadius: "4px",
+                  textAlign: "left",
+                }}
+              >
+                Fund TopNews Tip Jar (for Paid DMs &amp; Bounties)
+              </button>
+            </div>
+          )}
 
           {/* Amount input */}
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
@@ -1594,7 +2224,12 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
                 }}
               >
                 <div style={{ color: "#555", marginBottom: "3px" }}>
-                  TopNews {fundChain === "solana" ? "Solana" : "Ethereum"} USDC Treasury:
+                  {isFundingTopNewsTipJar
+                    ? "TopNews Tip Jar (Paid DMs & Bounties)"
+                    : dataSource === "l1"
+                      ? "Unified L1"
+                      : "TopNews"}{" "}
+                  {fundChain === "solana" ? "Solana" : "Ethereum"} USDC Treasury:
                 </div>
                 <code>{activeTreasury}</code>{" "}
                 <button
@@ -1625,23 +2260,23 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
               <button
                 type="button"
-                disabled={fundBusy || !activeTreasury || isL1FallbackToLegacy}
+                disabled={fundBusy || !activeTreasury || isFundingPausedByL1Outage}
                 onClick={() => void handleSendUsdcFromWallet()}
                 style={{
                   fontSize: "12px",
                   fontWeight: 700,
                   padding: "6px 14px",
-                  backgroundColor: "#053eff",
+                  backgroundColor: isFundingTopNewsTipJar ? "#ff6600" : "#053eff",
                   color: "#fff",
                   border: "none",
                   borderRadius: "4px",
-                  cursor: fundBusy || !activeTreasury || isL1FallbackToLegacy ? "not-allowed" : "pointer",
-                  opacity: fundBusy || !activeTreasury || isL1FallbackToLegacy ? 0.6 : 1,
+                  cursor: fundBusy || !activeTreasury || isFundingPausedByL1Outage ? "not-allowed" : "pointer",
+                  opacity: fundBusy || !activeTreasury || isFundingPausedByL1Outage ? 0.6 : 1,
                 }}
               >
                 {fundBusy
                   ? "Processing..."
-                  : isL1FallbackToLegacy
+                  : isFundingPausedByL1Outage
                     ? "Paused (L1 Offline)"
                     : `Send $${fundAmount || "0"} USDC (${fundChain === "solana" ? "SOL" : "ETH"})`}
               </button>
@@ -1658,7 +2293,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               />
               <button
                 type="button"
-                disabled={fundBusy || !manualTxHash.trim() || isL1FallbackToLegacy}
+                disabled={fundBusy || !manualTxHash.trim() || isFundingPausedByL1Outage}
                 onClick={() => void handleManualVerify()}
                 style={{ fontSize: "11px", padding: "4px 10px", cursor: "pointer" }}
               >
@@ -1668,7 +2303,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
           </div>
 
           {/* Small subtle credit card link below crypto */}
-          {data.config.cardEnabled && !isL1FallbackToLegacy && (
+          {activeFundingConfig?.cardEnabled && !isFundingPausedByL1Outage && (
             <div style={{ marginTop: "10px", paddingTop: "8px", borderTop: "1px solid #eee" }}>
               <button
                 type="button"

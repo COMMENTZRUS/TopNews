@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
+import { ReputationSnapshotBanner } from "../components/reputation/ReputationSnapshotBanner";
 import { apiFetch, isAbortError } from "../lib/apiClient";
 import { trackCategoryLinkClick } from "../lib/analytics";
 import { CATEGORY_INSTANCES } from "../lib/categoryInstances";
@@ -205,6 +206,8 @@ export default function PrizePoolsPage() {
           </Link>
         </div>
       </div>
+
+      <ReputationSnapshotBanner />
 
       {loading ? (
         <div style={{ color: "#828282" }}>Loading prize pools...</div>

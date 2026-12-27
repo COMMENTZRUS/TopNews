@@ -469,7 +469,7 @@ export default function MessagesPage() {
                       <>
                         {" · "}
                         <Link
-                          to="/profile#usdc-wallets"
+                          to="/profile?fund=topnews_tip_jar#usdc-wallets"
                           style={{ color: "#053eff", textDecoration: "underline", fontWeight: 700 }}
                         >
                           Fund Tip Jar
@@ -542,8 +542,15 @@ export default function MessagesPage() {
                       <span style={{ color: "#c00", fontSize: "11px" }}>
                         {sendError}{" "}
                         {needsFunding ? (
-                          <Link to="/profile" style={{ color: "#053eff", textDecoration: "underline" }}>
-                            Go to Profile Wallets
+                          <Link
+                            to={
+                              /tip jar/i.test(sendError)
+                                ? "/profile?fund=topnews_tip_jar#usdc-wallets"
+                                : "/profile#usdc-wallets"
+                            }
+                            style={{ color: "#053eff", textDecoration: "underline" }}
+                          >
+                            {/tip jar/i.test(sendError) ? "Fund Tip Jar" : "Go to Profile Wallets"}
                           </Link>
                         ) : null}
                       </span>
