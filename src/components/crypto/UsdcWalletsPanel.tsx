@@ -309,6 +309,17 @@ interface WalletsMePayload {
   accruedPrizePoolMicroUsdc?: string;
   accruedPrizePoolUsdc?: number;
   accruedPrizePoolCount?: number;
+  accruedPrizePoolByRail?: {
+    offChainCollectibleMicroUsdc?: string;
+    offChainCollectibleUsdc?: number;
+    offChainCollectibleCount?: number;
+    onChainClaimableMicroUsdc?: string;
+    onChainClaimableUsdc?: number;
+    onChainClaimableCount?: number;
+    pendingSyncMicroUsdc?: string;
+    pendingSyncUsdc?: number;
+    pendingSyncCount?: number;
+  };
   reserveLiquidity?: {
     solanaUsdc: number;
     ethereumUsdc: number;
@@ -1329,6 +1340,16 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const legacyTipJarUsdc = legacyData?.tipJarUsdc ?? 0;
   const legacyAccruedMicro = safeBigInt(legacyData?.accruedPrizePoolMicroUsdc, 0n);
   const legacyAccruedUsdc = Number(legacyAccruedMicro) / 1_000_000;
+  const legacyPendingSyncMicro = safeBigInt(
+    legacyData?.accruedPrizePoolByRail?.pendingSyncMicroUsdc,
+    0n,
+  );
+  const legacyClaimableMicro = legacyData?.accruedPrizePoolByRail
+    ? safeBigInt(legacyData.accruedPrizePoolByRail.onChainClaimableMicroUsdc, 0n) +
+      safeBigInt(legacyData.accruedPrizePoolByRail.offChainCollectibleMicroUsdc, 0n)
+    : legacyAccruedMicro;
+  const legacyClaimableUsdc = Number(legacyClaimableMicro) / 1_000_000;
+  const legacyPendingSyncUsdc = Number(legacyPendingSyncMicro) / 1_000_000;
   const hasLegacyFunds =
     dataSource === "l1" &&
     (legacyEarningsUsdc > 0 || legacyTipJarUsdc > 0 || legacyAccruedMicro >= 10_000n);
@@ -1554,16 +1575,25 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               <strong>{formatUsdc(legacyEarningsUsdc)} USDC earnings</strong>
             )}
             {legacyEarningsUsdc > 0 && legacyAccruedMicro >= 10_000n && " + "}
-            {legacyAccruedMicro >= 10_000n && (
-              <strong>{formatUsdc(legacyAccruedUsdc)} USDC accrued rewards</strong>
+            {legacyClaimableMicro >= 10_000n && (
+              <strong>{formatUsdc(legacyClaimableUsdc)} USDC ready to claim</strong>
             )}
+            {legacyClaimableMicro >= 10_000n && legacyPendingSyncMicro >= 10_000n && " + "}
+            {legacyPendingSyncMicro >= 10_000n && (
+              <strong>{formatUsdc(legacyPendingSyncUsdc)} USDC pending on-chain sync</strong>
+            )}
+            {legacyClaimableMicro < 10_000n &&
+              legacyPendingSyncMicro < 10_000n &&
+              legacyAccruedMicro >= 10_000n && (
+                <strong>{formatUsdc(legacyAccruedUsdc)} USDC accrued rewards</strong>
+              )}
             {(legacyEarningsUsdc > 0 || legacyAccruedMicro >= 10_000n) &&
               legacyTipJarUsdc > 0 &&
               " + "}
             {legacyTipJarUsdc > 0 && (
               <strong>{formatUsdc(legacyTipJarUsdc)} USDC legacy Tip Jar</strong>
             )}
-            {" "}on your pre-unification TopNews account.
+            {" "}on your TopNews prize pool account.
             {legacyTipJarUsdc > 0 && (
               <span>
                 {" "}
@@ -1572,7 +1602,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             )}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-            {legacyAccruedMicro >= 10_000n && (
+            {legacyClaimableMicro >= 10_000n ? (
               <button
                 type="button"
                 disabled={legacyBusy}
@@ -1590,7 +1620,11 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               >
                 {legacyBusy ? "Collecting..." : "Collect Rewards"}
               </button>
-            )}
+            ) : legacyPendingSyncMicro >= 10_000n ? (
+              <span style={{ fontSize: "10px", color: "#2554a3", fontWeight: 600 }}>
+                Queued for automatic on-chain Solana splitter drip (claimable once synced).
+              </span>
+            ) : null}
             {legacyEarningsUsdc >= 5 ? (
               <>
                 <select
@@ -1765,6 +1799,21 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
               >
                 Accruing <strong>{fmtMicroUsdc(accruedPrizeMicro)} USDC</strong> in daily prize pool
                 rewards (collectible once ≥ $0.01).
+              </div>
+            ) : dataSource === "l1" && legacyAccruedMicro >= 10_000n ? (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "5px 7px",
+                  backgroundColor: "#fff8e6",
+                  border: "1px solid #e6c677",
+                  borderRadius: "4px",
+                  fontSize: "10px",
+                  color: "#5c4200",
+                }}
+              >
+                <strong>+{formatUsdc(legacyAccruedUsdc)} USDC</strong> accrued in TopNews board
+                prize pools (collect in banner above).
               </div>
             ) : null}
             {claimableSplitterWallets.length > 0 && (

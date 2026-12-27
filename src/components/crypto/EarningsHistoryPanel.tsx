@@ -67,6 +67,8 @@ interface PayoutHistoryRow {
   amountMicroUsdc: string;
   amountUsdc: number;
   status: string;
+  distributionStatus?: string;
+  isPendingSync?: boolean;
   solanaTxSig: string | null;
   ethTxHash: string | null;
   solscanUrl: string | null;
@@ -317,6 +319,13 @@ export const EarningsHistoryPanel: React.FC<{
                 const safeTx = safeSolscanTxHref(r.solscanUrl, r.solanaTxSig, r.ethTxHash);
                 const safeBoardPath = safeInternalPath(r.pathPrefix);
                 const isCollected = r.status === "collected";
+                const isPendingSync = Boolean(
+                  !isCollected &&
+                    (r.isPendingSync ||
+                      r.distributionStatus === "pending_sync" ||
+                      r.distributionStatus === "sync_failed" ||
+                      r.distributionStatus === "retrying"),
+                );
                 return (
                   <tr key={r.id} style={{ borderBottom: "1px solid #f0f4f4" }}>
                     <td style={{ padding: "7px 8px 7px 0", color: "#333", whiteSpace: "nowrap" }}>
@@ -343,12 +352,30 @@ export const EarningsHistoryPanel: React.FC<{
                           padding: "2px 6px",
                           borderRadius: "3px",
                           fontWeight: 700,
-                          backgroundColor: isCollected ? "#eaf7f0" : "#fff7e6",
-                          color: isCollected ? "#0d7a4f" : "#a85d00",
-                          border: `1px solid ${isCollected ? "#bfe6d0" : "#f0d399"}`,
+                          backgroundColor: isCollected
+                            ? "#eaf7f0"
+                            : isPendingSync
+                              ? "#eef4ff"
+                              : "#fff7e6",
+                          color: isCollected
+                            ? "#0d7a4f"
+                            : isPendingSync
+                              ? "#2554a3"
+                              : "#a85d00",
+                          border: `1px solid ${
+                            isCollected
+                              ? "#bfe6d0"
+                              : isPendingSync
+                                ? "#c4d8fb"
+                                : "#f0d399"
+                          }`,
                         }}
                       >
-                        {isCollected ? "Collected" : "Ready to collect"}
+                        {isCollected
+                          ? "Collected"
+                          : isPendingSync
+                            ? "Pending on-chain sync"
+                            : "Ready to collect"}
                       </span>
                     </td>
                     <td style={{ padding: "7px 0 7px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
@@ -361,6 +388,8 @@ export const EarningsHistoryPanel: React.FC<{
                         >
                           {safeTx.label}
                         </a>
+                      ) : isPendingSync ? (
+                        <span style={{ color: "#2554a3", fontSize: "10px" }}>Queued</span>
                       ) : (
                         <span style={{ color: "#999" }}>—</span>
                       )}

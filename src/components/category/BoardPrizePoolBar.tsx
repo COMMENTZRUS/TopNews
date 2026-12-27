@@ -255,16 +255,26 @@ export async function fetchBoardPrizePoolData(opts: {
         leaderboard: l1Leaderboard,
         recentDonations: combinedDonations,
         recentDistributions: combinedDistributions,
-        me: l1Json.me
-          ? {
-              userId: l1Json.me.userId,
-              username: legacyJson?.me?.username ?? "",
-              poolAccruedMicroUsdc: l1Json.me.poolAccruedMicroUsdc,
-              poolCollectedMicroUsdc: l1Json.me.poolClaimedMicroUsdc,
-              globalAccruedMicroUsdc: l1Json.me.globalAccruedMicroUsdc,
-              myRank: l1Json.me.myRank,
-            }
-          : legacyJson?.me ?? null,
+        me:
+          l1Json.me || legacyJson?.me
+            ? {
+                userId: l1Json.me?.userId ?? legacyJson?.me?.userId ?? "",
+                username: legacyJson?.me?.username ?? "",
+                poolAccruedMicroUsdc: (
+                  safeBigInt(l1Json.me?.poolAccruedMicroUsdc, 0n) +
+                  safeBigInt(legacyJson?.me?.poolAccruedMicroUsdc, 0n)
+                ).toString(),
+                poolCollectedMicroUsdc: (
+                  safeBigInt(l1Json.me?.poolClaimedMicroUsdc, 0n) +
+                  safeBigInt(legacyJson?.me?.poolCollectedMicroUsdc, 0n)
+                ).toString(),
+                globalAccruedMicroUsdc: (
+                  safeBigInt(l1Json.me?.globalAccruedMicroUsdc, 0n) +
+                  safeBigInt(legacyJson?.me?.globalAccruedMicroUsdc, 0n)
+                ).toString(),
+                myRank: l1Json.me?.myRank ?? legacyJson?.me?.myRank ?? null,
+              }
+            : null,
       };
 
       return { status: "ok", dataSource: "l1", data: normalized };
