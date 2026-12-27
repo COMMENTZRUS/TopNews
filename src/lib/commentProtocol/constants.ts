@@ -8,12 +8,12 @@ import {
   TOPNEWS_APP_ID,
   buildSafeArweaveUrl,
   buildSafeSolscanTxUrl,
+  headlineTargetUrl as sdkHeadlineTargetUrl,
   isContentAddressedCommentId,
   isValidArweaveTxId,
   isValidSolanaTxSig,
   itemIdFromTargetUrl,
   itemThreadTargetUrl as sdkItemThreadTargetUrl,
-  normalizeUrlTarget,
   validateCustomIndexerOrigin,
   type BodyFormat,
   type CanonicalCommentV1,
@@ -189,7 +189,13 @@ export type ForceIncludePrepareResponse = PrepareForceIncludeResponse & {
   cid?: string | null;
 };
 
-export type ForceIncludeIngestResponse = IngestForceIncludeResponse;
+export type ForceIncludeIngestResponse = IngestForceIncludeResponse & {
+  ingestedComments?: string[] | number;
+};
+
+/** Canonical Comment Protocol Solana SPL Memo v2 Force-Include inbox address. */
+export const CANONICAL_FORCE_INCLUDE_INBOX =
+  "4gABtW8PD8chWvGgW32KxHMPF3L4rv2qqSRUFY96XSet";
 
 export type EarnedEmojiBadge = {
   id: string;
@@ -262,8 +268,10 @@ export type LegacyComment = {
   categoryTag?: string | null;
   hasActiveStake?: boolean;
   commentKind?: string;
-  /** True when loaded from the legacy TopNews Postgres comments table. */
+  /** True when loaded from the legacy TopNews Postgres comments/replies tables. */
   isLegacy?: boolean;
+  /** True when this legacy record is a nested Reply (stored in the `Reply` table rather than `Comment`). */
+  isReply?: boolean;
 };
 
 export const CUSTOM_INDEXER_STORAGE_KEY = "cp_custom_indexer_origin_v1";
@@ -338,17 +346,7 @@ export function itemThreadTargetUrl(pathPrefix: string, itemId: string): Comment
  * as duplicate comments inside their own discussion thread).
  */
 export function headlineTargetUrl(pathPrefix: string, itemId: string): CommentTarget {
-  const cleanPrefix = pathPrefix
-    .split("/")
-    .filter((seg) => seg.length > 0 && seg !== "." && seg !== "..")
-    .map((seg) => encodeURIComponent(seg))
-    .join("/");
-  const cleanItemId = itemId.trim();
-  const prefixPart = cleanPrefix ? `/${cleanPrefix}` : "";
-  const id = normalizeUrlTarget(
-    `${CANONICAL_PUBLIC_ORIGIN}${prefixPart}/headline/${encodeURIComponent(cleanItemId)}`,
-  );
-  return { type: "url", id };
+  return sdkHeadlineTargetUrl(CANONICAL_PUBLIC_ORIGIN, pathPrefix, itemId);
 }
 
 function sanitizeProtocolBadges(raw: unknown): EarnedEmojiBadge[] | undefined {

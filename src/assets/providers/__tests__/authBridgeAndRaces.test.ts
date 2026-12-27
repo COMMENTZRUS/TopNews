@@ -434,8 +434,8 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
     expect(tipCalls).toHaveLength(1);
   });
 
-  it("M-4: public/tn-ftdp.js blocks FTDP script injection on sensitive routes and loads it on public boards", () => {
-    const ftdpScript = readFileSync(resolve(process.cwd(), "public/tn-ftdp.js"), "utf8");
+  it("M-4: public/boot-ftdp.js skips FTDP.init on sensitive routes and initializes with zero-PII autoCapture on public boards", () => {
+    const ftdpScript = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
     const initSpy = vi.fn();
 
     for (const sensitivePath of [
@@ -448,25 +448,15 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
     ]) {
       window.history.pushState({}, "", sensitivePath);
       (window as unknown as { FTDP?: { init: typeof initSpy } }).FTDP = { init: initSpy };
-      document.querySelectorAll('script[src*="fairtradedata.org"]').forEach((el) => el.remove());
 
       new Function(ftdpScript)();
       expect(initSpy).not.toHaveBeenCalled();
-      expect(document.querySelector('script[src*="fairtradedata.org"]')).toBeNull();
     }
 
-    // Public route: injects ftdp-snippet.js dynamically when window.FTDP is not yet loaded
-    delete (window as unknown as { FTDP?: unknown }).FTDP;
+    // Public route: initializes self-hosted SRI FTDP SDK with zero-PII autoCapture
     window.history.pushState({}, "", "/crypto");
-    new Function(ftdpScript)();
-    const injected = document.querySelector<HTMLScriptElement>(
-      'script[src="https://fairtradedata.org/sdk/ftdp-snippet.js"]',
-    );
-    expect(injected).not.toBeNull();
-
-    // When loaded, FTDP.init runs with zero-PII autoCapture
     (window as unknown as { FTDP?: { init: typeof initSpy } }).FTDP = { init: initSpy };
-    injected!.dispatchEvent(new Event("load"));
+    new Function(ftdpScript)();
     expect(initSpy).toHaveBeenCalledTimes(1);
     expect(initSpy.mock.calls[0][0].autoCapture).toEqual({
       pageViews: true,

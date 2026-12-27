@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { computeTargetHashAsync } from "@commentzrus/protocol-sdk/browser";
+import { isPrivateHeadlineBoard } from "../../lib/commentProtocol/adapter";
 import {
   TOPNEWS_APP_ID,
   getActiveReadProtocolBaseUrl,
@@ -42,7 +43,7 @@ export function ThreadIntelligenceBar({ pathPrefix, itemId, inline = false }: Pr
   useEffect(() => {
     setExpanded(false);
     setIntel(null);
-    if (!itemId) return;
+    if (!itemId || isPrivateHeadlineBoard(null, pathPrefix)) return;
     const controller = new AbortController();
     const target = itemThreadTargetUrl(pathPrefix, itemId);
     void (async () => {

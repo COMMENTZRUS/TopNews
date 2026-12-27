@@ -1,7 +1,10 @@
 import React, { useCallback } from "react";
 import { useViewerSession } from "../../assets/providers/authBridge";
 import { useCommentVote } from "../../hooks/useCommentVote";
-import type { LegacyComment } from "../../lib/commentProtocol/adapter";
+import {
+  isPrivateHeadlineBoard,
+  type LegacyComment,
+} from "../../lib/commentProtocol/adapter";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { CommentHeader } from "../commentProtocol/CommentHeader";
@@ -10,8 +13,9 @@ export const SelectedCommentCard: React.FC<{
   comment: LegacyComment | null;
   loading?: boolean;
   showContextLink?: boolean;
+  isReply?: boolean;
   onAdjustPoints: (delta: number) => void;
-}> = ({ comment, loading = false, showContextLink = true, onAdjustPoints }) => {
+}> = ({ comment, loading = false, showContextLink = true, isReply = false, onAdjustPoints }) => {
   const { upvotedSubmissionIds } = useViewerSession();
   const handleAdjustPoints = useCallback(
     (_id: string, delta: number) => {
@@ -21,6 +25,7 @@ export const SelectedCommentCard: React.FC<{
   );
   const { handleVoteComment } = useCommentVote({
     onAdjustPoints: handleAdjustPoints,
+    categoryKey: comment?.category,
   });
 
   if (loading && !comment) {
@@ -32,7 +37,8 @@ export const SelectedCommentCard: React.FC<{
   }
 
   const prefix = pathPrefixForCategoryKey(comment.category || "Crypto");
-  const isUpvoted = !comment.isLegacy && upvotedSubmissionIds.has(comment._id);
+  const canVote = !comment.isLegacy || isPrivateHeadlineBoard(comment.category, prefix);
+  const isUpvoted = canVote && upvotedSubmissionIds.has(comment._id);
   const itemId = String(comment.item ?? "").trim();
 
   return (
@@ -42,7 +48,7 @@ export const SelectedCommentCard: React.FC<{
           comment={comment}
           isUpvoted={isUpvoted}
           onVote={handleVoteComment}
-          voteClassVariant="comment"
+          voteClassVariant={isReply || comment.isReply ? "reply" : "comment"}
           authorLinkClassName="cnComment"
           contextLink={
             showContextLink && itemId

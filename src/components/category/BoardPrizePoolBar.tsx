@@ -5,6 +5,7 @@ import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, extractErrorMessage, isAbortError } from "../../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
 import { safeArweaveUrl } from "../../lib/commentProtocol/constants";
+import { isPrivateHeadlineBoard } from "../../lib/commentProtocol/adapter";
 import {
   cpMoneyFetch,
   isUnifiedL1MoneyEnabled,
@@ -111,6 +112,189 @@ interface PoolDetailResponse {
   } | null;
 }
 
+export type BoardPrizePoolLoadResult =
+  | { status: "ok"; dataSource: "l1" | "legacy"; data: PoolDetailResponse }
+  | { status: "forbidden" }
+  | { status: "unavailable" };
+
+/**
+ * Fetches board prize pool details.
+ * H-V3-1: Gated private board (`a-rich-mans-news`) NEVER calls `cpMoneyFetch` (public Comment
+ * Protocol L1) and requires an explicit `legacyRes?.ok` response before returning pool data.
+ */
+export async function fetchBoardPrizePoolData(opts: {
+  categoryKey: string;
+  boardTitle: string;
+  token?: string | null;
+  signal?: AbortSignal;
+}): Promise<BoardPrizePoolLoadResult> {
+  const { categoryKey, boardTitle, token, signal } = opts;
+  const isGated = isPrivateHeadlineBoard(categoryKey);
+
+  if (isUnifiedL1MoneyEnabled() && !isGated) {
+    const topicKey = topNewsBoardTopicKey(categoryKey);
+    const boardInst = CATEGORY_INSTANCES.find(
+      (c) => c.categoryKey.toLowerCase() === categoryKey.toLowerCase(),
+    );
+    const [l1Res, legacyRes] = await Promise.all([
+      cpMoneyFetch(
+        `/api/pools/board/${encodeURIComponent(topicKey)}?label=${encodeURIComponent(boardTitle)}`,
+        { token, cache: "no-store", signal },
+      ).catch(() => null),
+      apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
+        token,
+        cache: "no-store",
+        signal,
+      }).catch(() => null),
+    ]);
+    if (signal?.aborted) return { status: "unavailable" };
+
+    const l1Json = l1Res?.ok
+      ? ((await l1Res.json()) as L1RawPoolDetailResponse)
+      : null;
+    const legacyJson = legacyRes?.ok
+      ? ((await legacyRes.json()) as PoolDetailResponse)
+      : null;
+
+    if (l1Json?.pool) {
+      const p = l1Json.pool;
+      const legP = legacyJson?.pool;
+      const solBal =
+        safeBigInt(p.solanaBalanceMicroUsdc, 0n) +
+        safeBigInt(legP?.solanaBalanceMicroUsdc, 0n);
+      const ethBal =
+        safeBigInt(p.ethBalanceMicroUsdc, 0n) +
+        safeBigInt(legP?.ethBalanceMicroUsdc, 0n);
+      const totalBal = solBal + ethBal;
+      const bps = p.dailyDistributionBps || 100;
+      const dailyPayout = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
+      const topN = Math.max(1, Number(p.topN) || Number(legP?.topN) || 30);
+      const rawLeaderboard: LeaderboardRow[] =
+        l1Json.leaderboard.length > 0
+          ? l1Json.leaderboard.map((r) => ({
+              rank: r.rank,
+              userId: r.userId,
+              username: r.username || r.userId.slice(0, 8),
+              og69Verified: Boolean(r.og69Verified),
+              reputationUsdc: r.reputationUsdc ?? 0,
+              score: r.score,
+              postCount: r.postCount ?? 0,
+              commentCount: r.commentCount,
+              shareBps: r.shareBps,
+              projectedDailyMicroUsdc: r.projectedDailyMicroUsdc,
+            }))
+          : (legacyJson?.leaderboard ?? []);
+
+      // Recalculate each leaderboard row's Est. Daily from the combined L1 + legacy dailyPayout & topN (M-10).
+      const slots = BigInt(topN);
+      const perSlot = dailyPayout > 0n ? dailyPayout / slots : 0n;
+      const eligibleCount = Math.min(rawLeaderboard.length, topN);
+      const dust =
+        eligibleCount === topN && perSlot > 0n ? dailyPayout - perSlot * slots : 0n;
+      const l1Leaderboard: LeaderboardRow[] = rawLeaderboard.map((entry, idx) => ({
+        ...entry,
+        projectedDailyMicroUsdc:
+          idx < topN && perSlot > 0n
+            ? (idx === 0 ? perSlot + dust : perSlot).toString()
+            : "0",
+      }));
+
+      const combinedDonations: DonationRow[] = l1Json.recentDonations.map((d) => ({
+        id: d.id,
+        chain: d.chain,
+        donorAddress: d.donorAddress,
+        donorUsername: d.donorUsername,
+        totalMicroUsdc: d.amountMicroUsdc,
+        poolMicroUsdc: d.amountMicroUsdc,
+        protocolFeeMicroUsdc: "0",
+        txHash: d.txHash,
+        createdAt: d.createdAt,
+      }));
+
+      const combinedDistributions: L1PoolDistributionRow[] =
+        l1Json.recentDistributions && l1Json.recentDistributions.length > 0
+          ? l1Json.recentDistributions
+          : (legacyJson?.recentDistributions ?? []);
+
+      const normalized: PoolDetailResponse = {
+        pool: {
+          id: p.id,
+          categoryKey,
+          label: p.label || boardTitle,
+          pathPrefix: boardInst?.pathPrefix ?? `/${categoryKey.toLowerCase()}`,
+          dailyDistributionBps: bps,
+          topN,
+          poolShareBps: p.poolShareBps ?? 9650,
+          protocolFeeBps: p.protocolFeeBps ?? 350,
+          solanaBalanceMicroUsdc: solBal.toString(),
+          ethBalanceMicroUsdc: ethBal.toString(),
+          totalBalanceMicroUsdc: totalBal.toString(),
+          dailyPayoutMicroUsdc: dailyPayout.toString(),
+          totalDonatedMicroUsdc: (
+            safeBigInt(p.totalDonatedMicroUsdc, 0n) +
+            safeBigInt(legP?.totalDonatedMicroUsdc, 0n)
+          ).toString(),
+          totalProtocolFeeMicroUsdc: legP?.totalProtocolFeeMicroUsdc ?? "0",
+          totalDistributedMicroUsdc: (
+            safeBigInt(p.totalDistributedMicroUsdc, 0n) +
+            safeBigInt(legP?.totalDistributedMicroUsdc, 0n)
+          ).toString(),
+          minActivationMicroUsdc: p.minActivationMicroUsdc ?? "1000000",
+          solanaSplitterProgramId: p.solanaSplitterProgramId ?? null,
+          solanaSplitterPda: p.solanaSplitterPda ?? null,
+          solanaVaultAta: p.solanaSplitterPda ? p.solanaDepositAta ?? null : null,
+          solanaSplitterVaultAta: p.solanaSplitterVaultAta ?? null,
+          solanaReserveAddress: p.solanaReserveAddress ?? p.solanaDepositOwner ?? null,
+          solanaRevenueAddress: p.solanaRevenueAddress ?? null,
+          solanaUsdcMint: p.solanaUsdcMint,
+          ethReserveAddress: p.ethReserveAddress ?? p.ethDepositAddress ?? null,
+          ethRevenueAddress: p.ethRevenueAddress ?? null,
+          ethereumUsdcContract: p.ethUsdcAddress,
+        },
+        epochDate: l1Json.epochDate ?? legacyJson?.epochDate ?? "",
+        leaderboard: l1Leaderboard,
+        recentDonations: combinedDonations,
+        recentDistributions: combinedDistributions,
+        me: l1Json.me
+          ? {
+              userId: l1Json.me.userId,
+              username: legacyJson?.me?.username ?? "",
+              poolAccruedMicroUsdc: l1Json.me.poolAccruedMicroUsdc,
+              poolCollectedMicroUsdc: l1Json.me.poolClaimedMicroUsdc,
+              globalAccruedMicroUsdc: l1Json.me.globalAccruedMicroUsdc,
+              myRank: l1Json.me.myRank,
+            }
+          : legacyJson?.me ?? null,
+      };
+
+      return { status: "ok", dataSource: "l1", data: normalized };
+    }
+
+    if (legacyJson?.pool) {
+      return { status: "ok", dataSource: "legacy", data: legacyJson };
+    }
+    return { status: "unavailable" };
+  }
+
+  const legacyRes = await apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
+    token,
+    cache: "no-store",
+    signal,
+  }).catch(() => null);
+  if (signal?.aborted) return { status: "unavailable" };
+  if (legacyRes?.status === 401 || legacyRes?.status === 403) {
+    return { status: "forbidden" };
+  }
+  if (!legacyRes?.ok) {
+    return { status: "unavailable" };
+  }
+  const json = (await legacyRes.json().catch(() => null)) as PoolDetailResponse | null;
+  if (!json?.pool) {
+    return { status: "unavailable" };
+  }
+  return { status: "ok", dataSource: "legacy", data: json };
+}
+
 type Props = {
   categoryKey: string;
   boardTitle: string;
@@ -120,10 +304,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const { authenticated, getAccessToken, linkWallet } = usePrivy();
   const { wallets } = useWallets();
   const { search } = useLocation();
+  const isGatedBoard = isPrivateHeadlineBoard(categoryKey);
 
   const [data, setData] = useState<PoolDetailResponse | null>(null);
   const [dataSource, setDataSource] = useState<"l1" | "legacy">(() =>
-    isUnifiedL1MoneyEnabled() ? "l1" : "legacy",
+    isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy",
   );
   const [forbidden, setForbidden] = useState(false);
   const [modalOpen, setModalOpen] = useState<boolean>(
@@ -167,12 +352,12 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   // Reset board-scoped state when switching category boards
   useEffect(() => {
     setData(null);
-    setDataSource(isUnifiedL1MoneyEnabled() ? "l1" : "legacy");
+    setDataSource(isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy");
     setForbidden(false);
     setDonateMsg(null);
     setDonateErr(null);
     setManualTxHash("");
-  }, [categoryKey]);
+  }, [categoryKey, isGatedBoard]);
 
   const privySolWallet = selectSolanaWallet(wallets);
   const privyEthWallet = selectEthereumWallet(wallets);
@@ -239,7 +424,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       const signal = opts?.signal;
       lastLoadAtRef.current = Date.now();
       try {
-        const isGated = categoryKey === "a-rich-mans-news";
+        const isGated = isPrivateHeadlineBoard(categoryKey);
         const forceFresh = Boolean(opts?.forceFresh);
 
         // 1. Consume early inline HTML edge-pool prefetch on first paint when available (legacy mode only).
@@ -280,178 +465,24 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const token = authenticated ? await getAccessToken().catch(() => null) : null;
         if (signal?.aborted) return;
 
-        if (isUnifiedL1MoneyEnabled()) {
-          const topicKey = topNewsBoardTopicKey(categoryKey);
-          const boardInst = CATEGORY_INSTANCES.find(
-            (c) => c.categoryKey.toLowerCase() === categoryKey.toLowerCase(),
-          );
-          const [l1Res, legacyRes] = await Promise.all([
-            cpMoneyFetch(
-              `/api/pools/board/${encodeURIComponent(topicKey)}?label=${encodeURIComponent(boardTitle)}`,
-              { token, cache: "no-store", signal },
-            ).catch(() => null),
-            apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
-              token,
-              cache: "no-store",
-              signal,
-            }).catch(() => null),
-          ]);
-          if (signal?.aborted) return;
-          if (isGated && (!legacyRes || !legacyRes.ok)) {
-            setForbidden(true);
-            return;
-          }
-
-          const l1Json = l1Res?.ok
-            ? ((await l1Res.json()) as L1RawPoolDetailResponse)
-            : null;
-          const legacyJson = legacyRes?.ok
-            ? ((await legacyRes.json()) as PoolDetailResponse)
-            : null;
-
-          if (l1Json?.pool) {
-            const p = l1Json.pool;
-            const legP = legacyJson?.pool;
-            const solBal =
-              safeBigInt(p.solanaBalanceMicroUsdc, 0n) +
-              safeBigInt(legP?.solanaBalanceMicroUsdc, 0n);
-            const ethBal =
-              safeBigInt(p.ethBalanceMicroUsdc, 0n) +
-              safeBigInt(legP?.ethBalanceMicroUsdc, 0n);
-            const totalBal = solBal + ethBal;
-            const bps = p.dailyDistributionBps || 100;
-            const dailyPayout = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
-            const topN = Math.max(1, Number(p.topN) || Number(legP?.topN) || 30);
-            const rawLeaderboard: LeaderboardRow[] =
-              l1Json.leaderboard.length > 0
-                ? l1Json.leaderboard.map((r) => ({
-                    rank: r.rank,
-                    userId: r.userId,
-                    username: r.username || r.userId.slice(0, 8),
-                    og69Verified: Boolean(r.og69Verified),
-                    reputationUsdc: r.reputationUsdc ?? 0,
-                    score: r.score,
-                    postCount: r.postCount ?? 0,
-                    commentCount: r.commentCount,
-                    shareBps: r.shareBps,
-                    projectedDailyMicroUsdc: r.projectedDailyMicroUsdc,
-                  }))
-                : (legacyJson?.leaderboard ?? []);
-
-            // Recalculate each leaderboard row's Est. Daily from the combined L1 + legacy dailyPayout & topN (M-10).
-            const slots = BigInt(topN);
-            const perSlot = dailyPayout > 0n ? dailyPayout / slots : 0n;
-            const eligibleCount = Math.min(rawLeaderboard.length, topN);
-            const dust =
-              eligibleCount === topN && perSlot > 0n ? dailyPayout - perSlot * slots : 0n;
-            const l1Leaderboard: LeaderboardRow[] = rawLeaderboard.map((entry, idx) => ({
-              ...entry,
-              projectedDailyMicroUsdc:
-                idx < topN && perSlot > 0n
-                  ? (idx === 0 ? perSlot + dust : perSlot).toString()
-                  : "0",
-            }));
-
-            const combinedDonations: DonationRow[] = l1Json.recentDonations.map((d) => ({
-              id: d.id,
-              chain: d.chain,
-              donorAddress: d.donorAddress,
-              donorUsername: d.donorUsername,
-              totalMicroUsdc: d.amountMicroUsdc,
-              poolMicroUsdc: d.amountMicroUsdc,
-              protocolFeeMicroUsdc: "0",
-              txHash: d.txHash,
-              createdAt: d.createdAt,
-            }));
-
-            const combinedDistributions: L1PoolDistributionRow[] =
-              l1Json.recentDistributions && l1Json.recentDistributions.length > 0
-                ? l1Json.recentDistributions
-                : (legacyJson?.recentDistributions ?? []);
-
-            const normalized: PoolDetailResponse = {
-              pool: {
-                id: p.id,
-                categoryKey,
-                label: p.label || boardTitle,
-                pathPrefix: boardInst?.pathPrefix ?? `/${categoryKey.toLowerCase()}`,
-                dailyDistributionBps: bps,
-                topN,
-                poolShareBps: p.poolShareBps ?? 9650,
-                protocolFeeBps: p.protocolFeeBps ?? 350,
-                solanaBalanceMicroUsdc: solBal.toString(),
-                ethBalanceMicroUsdc: ethBal.toString(),
-                totalBalanceMicroUsdc: totalBal.toString(),
-                dailyPayoutMicroUsdc: dailyPayout.toString(),
-                totalDonatedMicroUsdc: (
-                  safeBigInt(p.totalDonatedMicroUsdc, 0n) +
-                  safeBigInt(legP?.totalDonatedMicroUsdc, 0n)
-                ).toString(),
-                totalProtocolFeeMicroUsdc: legP?.totalProtocolFeeMicroUsdc ?? "0",
-                totalDistributedMicroUsdc: (
-                  safeBigInt(p.totalDistributedMicroUsdc, 0n) +
-                  safeBigInt(legP?.totalDistributedMicroUsdc, 0n)
-                ).toString(),
-                minActivationMicroUsdc: p.minActivationMicroUsdc ?? "1000000",
-                solanaSplitterProgramId: p.solanaSplitterProgramId ?? null,
-                solanaSplitterPda: p.solanaSplitterPda ?? null,
-                solanaVaultAta: p.solanaSplitterPda ? p.solanaDepositAta ?? null : null,
-                solanaSplitterVaultAta: p.solanaSplitterVaultAta ?? null,
-                solanaReserveAddress: p.solanaReserveAddress ?? p.solanaDepositOwner ?? null,
-                solanaRevenueAddress: p.solanaRevenueAddress ?? null,
-                solanaUsdcMint: p.solanaUsdcMint,
-                ethReserveAddress: p.ethReserveAddress ?? p.ethDepositAddress ?? null,
-                ethRevenueAddress: p.ethRevenueAddress ?? null,
-                ethereumUsdcContract: p.ethUsdcAddress,
-              },
-              epochDate: l1Json.epochDate ?? legacyJson?.epochDate ?? "",
-              leaderboard: l1Leaderboard,
-              recentDonations: combinedDonations,
-              recentDistributions: combinedDistributions,
-              me: l1Json.me
-                ? {
-                    userId: l1Json.me.userId,
-                    username: legacyJson?.me?.username ?? "",
-                    poolAccruedMicroUsdc: l1Json.me.poolAccruedMicroUsdc,
-                    poolCollectedMicroUsdc: l1Json.me.poolClaimedMicroUsdc,
-                    globalAccruedMicroUsdc: l1Json.me.globalAccruedMicroUsdc,
-                    myRank: l1Json.me.myRank,
-                  }
-                : legacyJson?.me ?? null,
-            };
-
-            if (!signal?.aborted) {
-              setForbidden(false);
-              setDataSource("l1");
-              setData(normalized);
-            }
-            return;
-          }
-
-          if (legacyJson && !signal?.aborted) {
-            setForbidden(false);
-            setDataSource("legacy");
-            setData(legacyJson);
-          }
-          return;
-        }
-
-        const res = await apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
+        const result = await fetchBoardPrizePoolData({
+          categoryKey,
+          boardTitle,
           token,
-          cache: "no-store",
           signal,
         });
         if (signal?.aborted) return;
-        if (res.status === 401 || res.status === 403 || (isGated && !res.ok)) {
+        if (result.status === "forbidden") {
           setForbidden(true);
+          setData(null);
           return;
         }
-        if (!res.ok) return;
-        const json = (await res.json()) as PoolDetailResponse;
-        if (!signal?.aborted) {
+        if (result.status === "ok") {
           setForbidden(false);
-          setDataSource("legacy");
-          setData(json);
+          setDataSource(result.dataSource);
+          setData(result.data);
+        } else if (isGated) {
+          setData(null);
         }
       } catch (err) {
         if (isAbortError(err)) return;
@@ -501,7 +532,8 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     };
   }, [modalOpen, modalTab]);
 
-  const isL1FallbackToLegacy = isUnifiedL1MoneyEnabled() && dataSource === "legacy";
+  const isL1FallbackToLegacy =
+    !isGatedBoard && isUnifiedL1MoneyEnabled() && dataSource === "legacy";
 
   const verifyDonation = async (chain: PayoutChain, txHash: string) => {
     if (isL1FallbackToLegacy) {
@@ -719,7 +751,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     }
   };
 
-  if (forbidden) return null;
+  if (forbidden || (isGatedBoard && !data)) return null;
 
   const pool = data?.pool ?? null;
   const leaderboard = data?.leaderboard ?? [];

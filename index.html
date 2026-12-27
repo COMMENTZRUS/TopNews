@@ -17,16 +17,17 @@
     <meta name="twitter:title" content="TopNews Network" />
     <meta name="twitter:description" content="Community-ranked crypto, AI, and internet news on TopNews Network." />
     <meta name="twitter:image" content="https://topnews.network/tpp.png" />
-    <script src="/tn-prefetch.js" defer></script>
-    <!-- Google tag (gtag.js) & Microsoft Clarity -->
+    <!-- Google tag (gtag.js) + Clarity (externalized so CSP enforces no unsafe-inline scripts) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-XLSN4GZ9PP"></script>
-    <script src="/tn-analytics.js" defer></script>
+    <script src="/boot-analytics.js"></script>
+    <script src="/boot-prefetch.js"></script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <!-- Cloudflare Web Analytics --><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2aeb82654db2413fa62b2b1c5b33ba36"}'></script><!-- End Cloudflare Web Analytics -->
-    <!-- Fair Trade Data Protocol — Top News Network (public content pages only; 100% USDC) -->
-    <script src="/tn-ftdp.js" defer></script>
+    <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "2aeb82654db2413fa62b2b1c5b33ba36"}'></script><!-- End Cloudflare Web Analytics -->
+    <!-- Fair Trade Data Protocol — Top News Network (100% USDC, self-hosted immutable SRI-verified; skipped on wallet/admin routes) -->
+    <script src="/sdk/ftdp-snippet-v1.5.1.js" integrity="sha384-AWRc5SN8Qzr0856DS2abcQIt5bNQEAFgbI5x9J6VmELwXrPm7P9wDIKH6ooeB911" crossorigin="anonymous" defer></script>
+    <script src="/boot-ftdp.js" defer></script>
   </body>
 </html>

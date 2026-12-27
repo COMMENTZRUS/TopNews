@@ -1,12 +1,9 @@
 (function () {
   var SENSITIVE_ROUTE_RE = /^\/(profile|admin|humanity|a-rich-mans-news)(\/|$)/i;
-  var FTDP_SDK_SRC = "https://fairtradedata.org/sdk/ftdp-snippet.js";
   var initialized = false;
-
   function isSensitiveRoute(pathname) {
     return SENSITIVE_ROUTE_RE.test(pathname || "/");
   }
-
   function initFtdp() {
     if (initialized || isSensitiveRoute(window.location.pathname)) return;
     if (window.FTDP && typeof window.FTDP.init === "function") {
@@ -23,33 +20,15 @@
           clicks: true,
           scrollDepth: true,
           forms: false,
-          cookies: false,
-        },
+          cookies: false
+        }
       });
     }
   }
-
-  function bootFtdp() {
-    if (isSensitiveRoute(window.location.pathname)) return;
-    if (window.FTDP && typeof window.FTDP.init === "function") {
-      initFtdp();
-      return;
-    }
-    var existing = document.querySelector('script[src="' + FTDP_SDK_SRC + '"]');
-    if (existing) {
-      existing.addEventListener("load", initFtdp, { once: true });
-      return;
-    }
-    var script = document.createElement("script");
-    script.src = FTDP_SDK_SRC;
-    script.async = true;
-    script.addEventListener("load", initFtdp, { once: true });
-    (document.body || document.head).appendChild(script);
-  }
-
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootFtdp, { once: true });
+    document.addEventListener("DOMContentLoaded", initFtdp, { once: true });
   } else {
-    bootFtdp();
+    initFtdp();
   }
+  window.addEventListener("load", initFtdp, { once: true });
 })();

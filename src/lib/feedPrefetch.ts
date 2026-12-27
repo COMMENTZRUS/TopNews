@@ -10,6 +10,7 @@ export type FeedItem = {
   url?: string;
   title?: string;
   author?: string;
+  category?: string;
   points?: number;
   createdAt?: string;
   emoji?: string;

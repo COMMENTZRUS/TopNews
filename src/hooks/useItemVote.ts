@@ -27,6 +27,7 @@ export function useItemVote<
   T extends {
     points?: number;
     category?: string;
+    author?: string;
     protocolCommentId?: string | null;
     protocolCommentCid?: string | null;
   },
@@ -48,11 +49,11 @@ export function useItemVote<
         return;
       }
 
-      // Acquire synchronous per-item lock before any await to prevent double-vote races.
+      // M-3 / M-V3-10: Acquire synchronous per-item ref lock before any await to prevent double-vote races.
       pendingIdsRef.current.add(itemId);
-      onMutatingChange?.(1);
       const delta = isUpvote ? 1 : -1;
-      let optimisticApplied = false;
+      let appliedOptimistic = false;
+      let incrementedMutating = false;
 
       try {
         const token = await getAccessToken();
@@ -61,9 +62,11 @@ export function useItemVote<
           return;
         }
 
-        optimisticApplied = true;
+        onMutatingChange?.(1);
+        incrementedMutating = true;
         markItemUpvotedLocal(itemId, isUpvote);
         onOptimisticPoints(itemId, delta);
+        appliedOptimistic = true;
 
         const endpoint = isUpvote ? "upVote" : "downVote";
         const response = await apiFetch(`/items/${endpoint}/${encodeURIComponent(itemId)}`, {
@@ -78,14 +81,18 @@ export function useItemVote<
         }
         invalidateAllCachedFeeds();
 
-        const updatedCategory =
+        // M-9 / L-13: Prefer server-authoritative item.category over current route pathPrefix,
+        // defaulting legacy items with null category to "/crypto", and strictly skip private OG69 boards (C-1).
+        const serverCategory =
           typeof updated?.category === "string" ? updated.category.trim() : "";
         const resolvedPathPrefix =
-          pathPrefix || (updatedCategory ? pathPrefixForCategoryKey(updatedCategory) : "");
+          (serverCategory ? pathPrefixForCategoryKey(serverCategory) : "") ||
+          pathPrefix ||
+          "/crypto";
 
         if (
           resolvedPathPrefix &&
-          !isGatedRichMansCategoryOrPath(updatedCategory, resolvedPathPrefix) &&
+          !isGatedRichMansCategoryOrPath(serverCategory, resolvedPathPrefix) &&
           !isGatedRichMansCategoryOrPath(null, pathPrefix)
         ) {
           const serverId =
@@ -113,24 +120,27 @@ export function useItemVote<
           void voteHeadlineComment({
             itemId,
             pathPrefix: resolvedPathPrefix,
-            categoryKey: updatedCategory || null,
+            categoryKey: serverCategory || null,
             isUpvote,
             accessToken: token,
             ownerId: user?.id ?? null,
-            getAccessToken,
             protocolCommentId,
             protocolCommentCid,
+            expectedAuthorUsername: updated?.author ?? null,
+            getAccessToken,
           });
         }
       } catch (error) {
         console.error("Vote error:", error);
-        if (optimisticApplied) {
+        if (appliedOptimistic) {
           markItemUpvotedLocal(itemId, !isUpvote);
           onOptimisticPoints(itemId, -delta);
         }
       } finally {
         pendingIdsRef.current.delete(itemId);
-        onMutatingChange?.(-1);
+        if (incrementedMutating) {
+          onMutatingChange?.(-1);
+        }
       }
     },
     [

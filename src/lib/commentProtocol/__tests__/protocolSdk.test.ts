@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   ComputeBudgetProgram,
@@ -31,6 +32,7 @@ import {
 } from "@commentzrus/protocol-sdk/browser";
 import {
   CUSTOM_INDEXER_STORAGE_KEY,
+  headlineTargetUrl,
   isValidCommentId,
   itemThreadTargetUrl,
   loadCustomIndexerOrigin,
@@ -44,9 +46,12 @@ import {
   verifyPreparedProfileTransaction,
 } from "../profile";
 import {
+  CANONICAL_FORCE_INCLUDE_INBOX,
   SPL_MEMO_V2_PROGRAM_ID,
   buildClientForceIncludeTransaction,
+  ingestVerifiedRecord,
   validateForceIncludeTransaction,
+  validatePreparedForceInclude,
 } from "../../../components/commentProtocol/ForceIncludeWatchdogBar";
 
 async function createMockDelegatedSession(ownerId = "did:privy:test-user-1") {
@@ -461,6 +466,11 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       ]) {
         expect(csp).toContain(requiredToken);
       }
+      // M-15: Production CSP must NOT allow unsafe-inline scripts or localhost SSRF in connect-src
+      const scriptSrc = csp.match(/script-src\s+[^;]+/)?.[0] ?? "";
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(csp).not.toContain("http://localhost:*");
+      expect(csp).not.toContain("http://127.0.0.1:*");
 
       // M13: /assets/(.*) immutable Cache-Control rule must appear AFTER the generic static extension rule
       const headerRules = vercelConfig.headers ?? [];
@@ -485,6 +495,19 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         ogItemHeaders.find((h) => h.key === "Content-Security-Policy")?.value,
       ).toBe("default-src 'none'; frame-ancestors 'none'");
       expect(ogItemHeaders.find((h) => h.key === "Vary")?.value).toBe("User-Agent");
+
+      // L-V3-6: /api/edge-feed and /api/edge-pool must explicitly override catch-all /(.*) CSP
+      for (const edgeSource of ["/api/edge-feed", "/api/edge-pool"]) {
+        const edgeIdx = headerRules.findIndex((h) => h.source === edgeSource);
+        expect(edgeIdx).toBeGreaterThan(globalRuleIdx);
+        const edgeHeaders = headerRules[edgeIdx].headers;
+        expect(
+          edgeHeaders.find((h) => h.key === "Content-Security-Policy")?.value,
+        ).toBe("default-src 'none'; sandbox");
+        expect(
+          edgeHeaders.find((h) => h.key === "X-Content-Type-Options")?.value,
+        ).toBe("nosniff");
+      }
 
       // Preserve toptop.network and www.toptop.network 301 permanent redirects
       const redirectHosts = (vercelConfig.redirects ?? [])
@@ -526,24 +549,33 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
     });
   });
 
-  describe("index.html externalized scripts & FTDP zero-PII sensitive-route gating (M-4)", () => {
-    it("contains zero inline <script> blocks and loads externalized boot scripts", () => {
+  describe("index.html CSP + self-hosted FTDP SRI + zero-PII autoCapture & workflow hardening", () => {
+    it("externalizes all boot scripts, self-hosts immutable FTDP snippet with exact sha384 SRI, skips wallet/admin routes, and preserves zero-PII autoCapture (H-V3-3, M-4)", () => {
       const indexHtml = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
-      const scriptTags = Array.from(indexHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi));
-      expect(scriptTags.length).toBeGreaterThanOrEqual(4);
-      for (const [, attrs, body] of scriptTags) {
-        expect(attrs).toMatch(/\bsrc\s*=/i);
-        expect(body.trim()).toBe("");
-      }
-      expect(indexHtml).toContain('src="/tn-prefetch.js"');
-      expect(indexHtml).toContain('src="/tn-analytics.js"');
-      expect(indexHtml).toContain('src="/tn-ftdp.js"');
-      expect(indexHtml).not.toContain("fairtradedata.org/sdk/ftdp-snippet.js");
-    });
+      // M-15: No inline executable <script> bodies in index.html
+      const scriptBodies = Array.from(indexHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))
+        .map((m) => m[1].trim())
+        .filter((body) => body.length > 0);
+      expect(scriptBodies).toEqual([]);
 
-    it("disables form/cookie capture and skips FTDP SDK on wallet/admin routes in public/tn-ftdp.js", () => {
-      const ftdpJs = readFileSync(resolve(process.cwd(), "public/tn-ftdp.js"), "utf8");
-      const autoCaptureMatch = ftdpJs.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
+      // H-V3-3: Self-hosted immutable FTDP snippet under public/sdk/ with exact matching sha384 SRI
+      const snippetPath = resolve(process.cwd(), "public/sdk/ftdp-snippet-v1.5.1.js");
+      expect(existsSync(snippetPath)).toBe(true);
+      const snippetBytes = readFileSync(snippetPath);
+      expect(snippetBytes.length).toBeGreaterThan(0);
+      const expectedSri = `sha384-${createHash("sha384").update(snippetBytes).digest("base64")}`;
+
+      expect(indexHtml).not.toContain("https://fairtradedata.org/sdk/ftdp-snippet.js");
+      const ftdpTagMatch = indexHtml.match(
+        /<script\s+[^>]*src="\/sdk\/ftdp-snippet-v1\.5\.1\.js"[^>]*>/,
+      );
+      expect(ftdpTagMatch).not.toBeNull();
+      expect(ftdpTagMatch![0]).toContain(`integrity="${expectedSri}"`);
+      expect(ftdpTagMatch![0]).toContain('crossorigin="anonymous"');
+      expect(ftdpTagMatch![0]).toContain("defer");
+
+      const bootFtdp = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
+      const autoCaptureMatch = bootFtdp.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
       expect(autoCaptureMatch).not.toBeNull();
       const block = autoCaptureMatch![1];
       expect(block).toMatch(/pageViews\s*:\s*true/);
@@ -551,7 +583,19 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(block).toMatch(/scrollDepth\s*:\s*true/);
       expect(block).toMatch(/forms\s*:\s*false/);
       expect(block).toMatch(/cookies\s*:\s*false/);
-      expect(ftdpJs).toMatch(/profile\|admin\|humanity/);
+      expect(bootFtdp).toMatch(/profile\|admin\|humanity/);
+    });
+
+    it("enforces persist-credentials: false on every actions/checkout step in GitHub workflows (L-V3-17)", () => {
+      for (const wfFile of [".github/workflows/ci.yml", ".github/workflows/security.yml"]) {
+        const yml = readFileSync(resolve(process.cwd(), wfFile), "utf8");
+        const checkoutBlocks = yml.split(/-\s+uses:\s*actions\/checkout@/).slice(1);
+        expect(checkoutBlocks.length).toBeGreaterThan(0);
+        for (const block of checkoutBlocks) {
+          const stepSection = block.split(/\n\s+-\s+(?:uses|name):/)[0];
+          expect(stepSection).toMatch(/persist-credentials:\s*false/);
+        }
+      }
     });
   });
 
@@ -912,6 +956,113 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
           expectedInboxAddress: inbox.toBase58(),
         }),
       ).toThrow(/Compute unit limit exceeds/i);
+    });
+
+    it("pins canonical inbox, validates memo envelope, recognizes ingestedComments[], and rejects dot itemIds (M-8, L-7, L-9)", () => {
+      const validMemo = JSON.stringify({
+        p: "comment-protocol",
+        v: 1,
+        t: "fc",
+        app: TOPNEWS_APP_ID,
+        id: "a".repeat(64),
+        ar: "b".repeat(43),
+      });
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: validMemo,
+            memoBytes: validMemo.length,
+            inboxAddress: CANONICAL_FORCE_INCLUDE_INBOX,
+          },
+          { id: "a".repeat(64) },
+        ),
+      ).not.toThrow();
+
+      // Reject spoofed inbox address
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: validMemo,
+            memoBytes: validMemo.length,
+            inboxAddress: Keypair.generate().publicKey.toBase58(),
+          },
+          { id: "a".repeat(64) },
+        ),
+      ).toThrow(/canonical protocol inbox/i);
+
+      // Reject mismatched record ID in memo
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: validMemo,
+            memoBytes: validMemo.length,
+            inboxAddress: CANONICAL_FORCE_INCLUDE_INBOX,
+          },
+          { id: "c".repeat(64) },
+        ),
+      ).toThrow(/does not match expected comment record/i);
+
+      // Reject invalid Arweave TX ID
+      const badArMemo = JSON.stringify({
+        p: "comment-protocol",
+        v: 1,
+        t: "fc",
+        app: TOPNEWS_APP_ID,
+        id: "a".repeat(64),
+        ar: "not-valid-arweave",
+      });
+      expect(() =>
+        validatePreparedForceInclude(
+          {
+            kind: "comment",
+            memoProgramId: SPL_MEMO_V2_PROGRAM_ID,
+            memoText: badArMemo,
+            memoBytes: badArMemo.length,
+            inboxAddress: CANONICAL_FORCE_INCLUDE_INBOX,
+          },
+          { id: "a".repeat(64) },
+        ),
+      ).toThrow(/invalid Arweave TX ID/i);
+
+      // M-8 & L-V3-7: ingestVerifiedRecord requires exact recordId match and rejects numeric shortcut
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: ["a".repeat(64)] },
+          "a".repeat(64),
+        ),
+      ).toBe(true);
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: ["d".repeat(64)] },
+          "a".repeat(64),
+        ),
+      ).toBe(false);
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: 1 },
+          "a".repeat(64),
+        ),
+      ).toBe(false);
+      expect(
+        ingestVerifiedRecord(
+          { ok: true, ingestedComments: 5 },
+          "a".repeat(64),
+        ),
+      ).toBe(false);
+
+      // L-9: headlineTargetUrl rejects empty, ".", and ".." itemIds
+      expect(() => headlineTargetUrl("/crypto", "")).toThrow(/Invalid itemId/i);
+      expect(() => headlineTargetUrl("/crypto", ".")).toThrow(/Invalid itemId/i);
+      expect(() => headlineTargetUrl("/crypto", "..")).toThrow(/Invalid itemId/i);
+      expect(headlineTargetUrl("/crypto", "story-42").id).toBe(
+        "https://topnews.network/crypto/headline/story-42",
+      );
     });
   });
 });

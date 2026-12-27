@@ -30,7 +30,7 @@
       "/degen/gangsta-rap": "gangsta-rap",
       "/degen/politics": "politics",
       "/degen/sportsbetting": "sportsbetting",
-      "/degen/degen": "degen",
+      "/degen/degen": "degen"
     };
     var mode = "main";
     var cat = map[p];
@@ -62,7 +62,7 @@
       fresh: isDirty,
       promise: fetch(feedUrl, {
         credentials: "same-origin",
-        cache: isDirty ? "no-store" : "default",
+        cache: isDirty ? "no-store" : "default"
       })
         .then(function (r) {
           return r.ok && r.headers.get("x-feed-counts-complete") !== "0"
@@ -74,7 +74,7 @@
         })
         .catch(function () {
           return null;
-        }),
+        })
     };
   } catch (e) {}
 })();
