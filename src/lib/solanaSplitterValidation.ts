@@ -15,7 +15,10 @@ export const CANONICAL_SOLANA_SPLITTER_PROGRAM_IDS = [
   "BMMHr7M6s9HWbtFQchudvARE19AWzNyixzg7v6Dti3J",
   "7SnCic1zDU5M7a4GvYTNHjZH7y4ykbrRknLC5nRmyFsw",
   "5wHkEuLUCebJJ99fTbCqDJsHd6sY2ydfabcUTSb1y8uK",
+  "DtrDjzhjvxR3kRj5b9ss8xZ5YGSJxvzUBuQ7ffQBRJhB",
 ] as const;
+
+const USER_SHARE_SEED_BYTES = new TextEncoder().encode("user_share");
 
 /**
  * Exact 8-byte Anchor instruction discriminator for `global:withdraw_usdc`:
@@ -46,6 +49,8 @@ export interface ValidateSplitterClaimOptions {
   expectedWallet: string;
   allowedSplitterProgramIds?: readonly string[];
   expectedUsdcMint?: string;
+  /** Optional allowlist of expected splitter pool PDAs (`keys[1]` on every `withdraw_usdc` instruction). */
+  expectedSplitterPdas?: readonly string[];
 }
 
 export interface ValidatedSplitterClaimSummary {
@@ -165,6 +170,19 @@ export function validateSplitterClaimTransaction(
   const allowedProgramSet = new Set<string>();
   for (const id of allowedIds) {
     allowedProgramSet.add(parseStrictPublicKey(id, "allowedSplitterProgramId").toBase58());
+  }
+
+  let expectedSplitterPdaSet: Set<string> | null = null;
+  if (options.expectedSplitterPdas !== undefined) {
+    if (!Array.isArray(options.expectedSplitterPdas) || options.expectedSplitterPdas.length === 0) {
+      throw new SplitterTransactionValidationError(
+        "No expected Solana splitter PDAs configured for claim validation.",
+      );
+    }
+    expectedSplitterPdaSet = new Set<string>();
+    for (const pda of options.expectedSplitterPdas) {
+      expectedSplitterPdaSet.add(parseStrictPublicKey(pda, "expectedSplitterPda").toBase58());
+    }
   }
 
   if (!tx.feePayer || !tx.feePayer.equals(walletPk)) {
@@ -336,28 +354,61 @@ export function validateSplitterClaimTransaction(
           `Rejected splitter claim transaction: splitter instruction #${i} does not match Anchor global:withdraw_usdc discriminator.`,
         );
       }
-      if (data.length !== 8 && data.length !== 16) {
+      if (data.length !== 16) {
         throw new SplitterTransactionValidationError(
-          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} has unexpected data length ${data.length}.`,
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} must have 16-byte payload (got ${data.length}).`,
         );
       }
-      if (ix.keys.length < 5) {
+      const withdrawAmountMicro = readBigUint64LE(data, 8);
+      if (withdrawAmountMicro !== 0n) {
         throw new SplitterTransactionValidationError(
-          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} has too few accounts (${ix.keys.length}).`,
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} must request full withdrawal (amount=0, got ${withdrawAmountMicro.toString()}).`,
         );
       }
-      const userIsSigner = ix.keys.some((k) => k.isSigner && k.pubkey.equals(walletPk));
-      if (!userIsSigner) {
+      if (ix.keys.length !== 6) {
         throw new SplitterTransactionValidationError(
-          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} does not list expected wallet as signer.`,
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} must have exactly 6 accounts (got ${ix.keys.length}).`,
         );
       }
-      const hasUserUsdcAtaWritable = ix.keys.some(
-        (k) => k.isWritable && k.pubkey.equals(expectedUserUsdcAta),
+      const [
+        userKey,
+        poolKey,
+        userShareKey,
+        _splitterVaultKey,
+        userUsdcAtaKey,
+        tokenProgKey,
+      ] = ix.keys;
+      if (!userKey.isSigner || !userKey.pubkey.equals(walletPk)) {
+        throw new SplitterTransactionValidationError(
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} account[0] must be expected wallet as signer.`,
+        );
+      }
+      if (expectedSplitterPdaSet && !expectedSplitterPdaSet.has(poolKey.pubkey.toBase58())) {
+        throw new SplitterTransactionValidationError(
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} targets unexpected splitter pool PDA ${poolKey.pubkey.toBase58()}.`,
+        );
+      }
+      const [expectedUserSharePda] = PublicKey.findProgramAddressSync(
+        [USER_SHARE_SEED_BYTES, poolKey.pubkey.toBuffer(), walletPk.toBuffer()],
+        ix.programId,
       );
-      if (!hasUserUsdcAtaWritable) {
+      if (!userShareKey.pubkey.equals(expectedUserSharePda)) {
         throw new SplitterTransactionValidationError(
-          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} does not target user's canonical USDC ATA.`,
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} account[2] does not match canonical user_share PDA.`,
+        );
+      }
+      if (!userUsdcAtaKey.isWritable || !userUsdcAtaKey.pubkey.equals(expectedUserUsdcAta)) {
+        throw new SplitterTransactionValidationError(
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} account[4] does not target user's canonical writable USDC ATA.`,
+        );
+      }
+      if (
+        !tokenProgKey.pubkey.equals(tokenProgramPk) ||
+        tokenProgKey.isWritable ||
+        tokenProgKey.isSigner
+      ) {
+        throw new SplitterTransactionValidationError(
+          `Rejected splitter claim transaction: splitter withdraw_usdc instruction #${i} account[5] must be readonly SPL Token Program.`,
         );
       }
       withdrawInstructionCount += 1;

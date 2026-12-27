@@ -218,6 +218,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         categoryKey: deletedRow?.category ?? feedKey,
         protocolCommentId: deletedRow?.protocolCommentId ?? null,
         protocolCommentCid: deletedRow?.protocolCommentCid ?? null,
+        expectedAuthorUsername: deletedRow?.author ?? null,
         ownerId: user?.id ?? null,
         accessToken: token,
         getAccessToken,

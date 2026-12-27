@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePrivy } from "../assets/providers/authBridge";
 import { HnPageShell } from "../components/layout/HnPageShell";
-import { apiFetch, extractApiError } from "../lib/apiClient";
+import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
 import { timeSince } from "../lib/safeUrl";
 import { shortAddress } from "../lib/usdcFormat";
 
@@ -68,7 +68,7 @@ export default function AdminPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [distMsg, setDistMsg] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     if (!authenticated) {
       setLoading(false);
       return;
@@ -77,8 +77,14 @@ export default function AdminPage() {
     setError(null);
     try {
       const token = await getAccessToken();
-      if (!token) return;
-      const res = await apiFetch("/admin/overview", { token });
+      if (signal?.aborted) return;
+      if (!token) {
+        setError("Session expired — sign in again to load the admin dashboard.");
+        setData(null);
+        return;
+      }
+      const res = await apiFetch("/admin/overview", { token, signal });
+      if (signal?.aborted) return;
       if (res.status === 403) {
         setError("Access denied — owner admin account required.");
         setData(null);
@@ -88,17 +94,25 @@ export default function AdminPage() {
         setError(await extractApiError(res, `Failed to load admin dashboard (${res.status})`));
         return;
       }
-      const json = (await res.json()) as AdminOverview;
+      const json = (await res.json().catch(() => null)) as AdminOverview | null;
+      if (signal?.aborted) return;
+      if (!json) {
+        setError("Invalid response loading admin dashboard.");
+        return;
+      }
       setData(json);
-    } catch {
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) return;
       setError("Network error loading admin dashboard.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [authenticated, getAccessToken]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   const runDailyDistribution = async () => {

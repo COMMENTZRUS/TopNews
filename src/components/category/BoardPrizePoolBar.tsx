@@ -34,6 +34,8 @@ import {
   CANONICAL_SOLANA_USDC_MINT,
   createSplUsdcInstructionBuilders,
   getInjectedEthereumProvider,
+  getLinkedWalletAddressesForChain,
+  isWalletAddressLinkedForChain,
   selectEthereumWallet,
   selectSolanaWallet,
   sendEthereumUsdcTransfer,
@@ -150,10 +152,10 @@ export async function fetchBoardPrizePoolData(opts: {
     if (signal?.aborted) return { status: "unavailable" };
 
     const l1Json = l1Res?.ok
-      ? ((await l1Res.json()) as L1RawPoolDetailResponse)
+      ? ((await l1Res.json().catch(() => null)) as L1RawPoolDetailResponse | null)
       : null;
     const legacyJson = legacyRes?.ok
-      ? ((await legacyRes.json()) as PoolDetailResponse)
+      ? ((await legacyRes.json().catch(() => null)) as PoolDetailResponse | null)
       : null;
 
     if (l1Json?.pool) {
@@ -169,8 +171,9 @@ export async function fetchBoardPrizePoolData(opts: {
       const bps = p.dailyDistributionBps || 100;
       const dailyPayout = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
       const topN = Math.max(1, Number(p.topN) || Number(legP?.topN) || 30);
+      const usingL1Leaderboard = Array.isArray(l1Json.leaderboard) && l1Json.leaderboard.length > 0;
       const rawLeaderboard: LeaderboardRow[] =
-        l1Json.leaderboard.length > 0
+        usingL1Leaderboard
           ? l1Json.leaderboard.map((r) => ({
               rank: r.rank,
               userId: r.userId,
@@ -272,7 +275,9 @@ export async function fetchBoardPrizePoolData(opts: {
                   safeBigInt(l1Json.me?.globalAccruedMicroUsdc, 0n) +
                   safeBigInt(legacyJson?.me?.globalAccruedMicroUsdc, 0n)
                 ).toString(),
-                myRank: l1Json.me?.myRank ?? legacyJson?.me?.myRank ?? null,
+                myRank: usingL1Leaderboard
+                  ? (l1Json.me?.myRank ?? null)
+                  : (legacyJson?.me?.myRank ?? l1Json.me?.myRank ?? null),
               }
             : null,
       };
@@ -311,7 +316,7 @@ type Props = {
 };
 
 export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) => {
-  const { authenticated, getAccessToken, linkWallet } = usePrivy();
+  const { authenticated, user, login, getAccessToken, linkWallet } = usePrivy();
   const { wallets } = useWallets();
   const { search } = useLocation();
   const isGatedBoard = isPrivateHeadlineBoard(categoryKey);
@@ -462,7 +467,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             { signal },
           );
           if (edgeRes.ok) {
-            const edgeJson = (await edgeRes.json()) as PoolDetailResponse;
+            const edgeJson = (await edgeRes.json().catch(() => null)) as PoolDetailResponse | null;
             if (!signal?.aborted && edgeJson && edgeJson.pool) {
               setForbidden(false);
               setDataSource("legacy");
@@ -597,6 +602,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       );
       return;
     }
+    if (!authenticated) {
+      login?.();
+      setDonateErr(
+        "Sign in and link your wallet first before donating USDC so your transaction can be verified.",
+      );
+      return;
+    }
     setDonateErr(null);
     setDonateMsg(null);
     const totalMicro = parseUsdcMicro(donateAmount);
@@ -616,6 +628,14 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         }
         if (pool.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
           throw new Error("Invalid Solana USDC mint configured on server.");
+        }
+
+        const linkedSolAddrs = getLinkedWalletAddressesForChain(user, wallets, "solana");
+        if (linkedSolAddrs.length === 0) {
+          linkWallet("solana-only");
+          throw new Error(
+            "No Solana wallet is linked to your account yet. Link your Solana wallet first before sending USDC so your donation can be verified.",
+          );
         }
 
         const solWallet = privySolWallet;
@@ -652,6 +672,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           }
         }
         if (!payerAddress) throw new Error("Could not read Solana wallet address.");
+
+        // H-16: Verify active Solana sender is linked to Privy BEFORE signing/broadcasting.
+        if (!isWalletAddressLinkedForChain("solana", payerAddress, linkedSolAddrs)) {
+          throw new Error(
+            `Active ${foundInjected?.label || "Solana"} wallet (${shortAddr(payerAddress)}) is not linked to your account. Switch accounts to a linked Solana wallet (${linkedSolAddrs.map(shortAddr).join(", ")}) or link this wallet first before sending USDC.`,
+          );
+        }
 
         setDonateMsg("Preparing Solana USDC transaction...");
         const rpcToken = authenticated ? await getAccessToken().catch(() => null) : null;
@@ -730,8 +757,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         setManualTxHash(sig);
         setDonateMsg(`Sent Solana tx ${sig.slice(0, 12)}… waiting for finalization...`);
-        await confirmSolanaSignatureHttp(connection, sig, "finalized");
-        await verifyDonation("solana", sig);
+        try {
+          await confirmSolanaSignatureHttp(connection, sig, "finalized");
+          await verifyDonation("solana", sig);
+        } catch (solConfirmOrVerifyErr) {
+          setShowManualVerify(true);
+          throw solConfirmOrVerifyErr;
+        }
       } else {
         const ethReserve = pool.ethReserveAddress;
         if (!ethReserve || !/^0x[a-fA-F0-9]{40}$/.test(ethReserve)) {
@@ -740,9 +772,19 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         if (pool.ethereumUsdcContract.toLowerCase() !== CANONICAL_ETHEREUM_USDC_CONTRACT) {
           throw new Error("Invalid Ethereum USDC contract configured on server.");
         }
+        const linkedEthAddrs = getLinkedWalletAddressesForChain(user, wallets, "ethereum");
+        if (linkedEthAddrs.length === 0) {
+          linkWallet("ethereum-only");
+          throw new Error(
+            "No Ethereum wallet is linked to your account yet. Link your Ethereum wallet first before sending USDC so your donation can be verified.",
+          );
+        }
         const txHash = await sendEthereumUsdcTransfer({
           recipientAddress: ethReserve,
           amountMicro: totalMicro,
+          allowedFromAddresses: linkedEthAddrs,
+          unlinkedWalletMessage: (activeAddr) =>
+            `Active Ethereum wallet (${shortAddr(activeAddr)}) is not linked to your account. Switch your wallet extension to a linked Ethereum wallet (${linkedEthAddrs.map(shortAddr).join(", ")}) or link this wallet first before sending USDC.`,
           onAwaitingApproval: () => setDonateMsg("Approve the USDC transfer in your Ethereum wallet..."),
           noProviderMessage:
             "No Ethereum browser wallet detected. Send USDC-ETH to the reserve address below and paste the tx hash.",

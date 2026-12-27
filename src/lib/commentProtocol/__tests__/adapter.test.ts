@@ -442,7 +442,10 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
   describe("M6: fetchAuthorBadges 100-item chunking", () => {
     it("chunks >100 usernames and wallets into batches of 100 and merges all badge responses", async () => {
       const usernames = Array.from({ length: 235 }, (_, i) => `user_${i}`);
-      const wallets = Array.from({ length: 150 }, (_, i) => `wallet_${i}_base58addr`);
+      const wallets = Array.from(
+        { length: 150 },
+        (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`,
+      );
       const seenBatchSizes: Array<{ u: number; w: number }> = [];
 
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -475,7 +478,7 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
       expect(Object.keys(merged)).toHaveLength(235 + 150);
       expect(merged["user_0"]?.reputationUsdc).toBe(42);
       expect(merged["user_234"]?.reputationUsdc).toBe(42);
-      expect(merged["wallet_149_base58addr"]?.og69Verified).toBe(true);
+      expect(merged[`0x${(150).toString(16).padStart(40, "0")}`]?.og69Verified).toBe(true);
     });
   });
 
@@ -1325,6 +1328,201 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
       expect(calls[3].url.endsWith("/comments/downVote/new-priv-c1")).toBe(true);
       expect(calls[4].url.endsWith("/replies/upVote/new-priv-r1")).toBe(true);
       expect(calls[5].url.endsWith("/replies/downVote/new-priv-r1")).toBe(true);
+    });
+  });
+
+  describe("Dec 27 audit regressions: M-22 (cid verification), M-24 (prefix author), L-10 (deleteHeadlineComment), L-12 (fetchAuthorBadges filter)", () => {
+    it("M-22: verifies cid <-> cidHash locally in verifyLegacyCommentTreeLocally and catches tampered cid", async () => {
+      const session = await createMockDelegatedSession();
+      const target = itemThreadTargetUrl("/crypto", "item-m22");
+      const signed = await signWebCommentPayload({
+        session,
+        target,
+        body: "Signed comment verifying cid against cidHash",
+        client: "topnews-web",
+      });
+      const commentId = await sha256HexAsync(JSON.stringify(signed));
+      const realCid = "bafyrealcid1234567890";
+      const realCidHash = await sha256HexAsync(realCid);
+
+      const baseComment: LegacyComment = {
+        _id: commentId,
+        author: "alice",
+        comment: signed.body,
+        createdAt: signed.created_at,
+        signedCreatedAt: signed.created_at,
+        points: 1,
+        replies: [],
+        item: "item-m22",
+        category: "Crypto",
+        targetHash: signed.target_hash,
+        cid: realCid,
+        cidHash: realCidHash,
+        signature: signed.signature,
+        nonce: signed.nonce,
+        client: signed.client,
+        authorWallet: signed.author,
+        signerPubkey: signed.author,
+        contentAddressed: true,
+      };
+
+      const [validRes] = await verifyLegacyCommentTreeLocally([baseComment], signed.target_hash);
+      expect(validRes.localVerification?.status).toBe("verified");
+
+      const [tamperedRes] = await verifyLegacyCommentTreeLocally(
+        [{ ...baseComment, cid: "bafyforgedcid9999999" }],
+        signed.target_hash,
+      );
+      expect(tamperedRes.localVerification?.status).toBe("tampered");
+    });
+
+    it("M-24: treats 8-char signerPubkey / ownerWallet prefix authorUsername as non-canonical and displays ownerWallet prefix", () => {
+      const signerPubkey = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+      const ownerWallet = "DtrDjzhjvxR3kRj5b9ss8xZ5YGSJxvzUBuQ7ffQBRJhB";
+
+      const withSignerPrefix = protocolNodeToLegacyComment(
+        {
+          id: "c1",
+          body: "hello",
+          createdAt: "2026-12-27T00:00:00.000Z",
+          score: 1,
+          authorWallet: signerPubkey,
+          signerPubkey,
+          authorOwnerWallet: ownerWallet,
+          authorUsername: signerPubkey.slice(0, 8),
+          replies: [],
+        } as unknown as ProtocolCommentNode,
+        "Crypto",
+        "item-1",
+      );
+      expect(withSignerPrefix.hasCanonicalAuthor).toBe(false);
+      expect(withSignerPrefix.author).toBe(ownerWallet.slice(0, 8));
+
+      const withOwnerPrefix = protocolNodeToLegacyComment(
+        {
+          id: "c2",
+          body: "hello",
+          createdAt: "2026-12-27T00:00:00.000Z",
+          score: 1,
+          authorWallet: signerPubkey,
+          authorOwnerWallet: ownerWallet,
+          authorUsername: ownerWallet.slice(0, 8),
+          replies: [],
+        } as unknown as ProtocolCommentNode,
+        "Crypto",
+        "item-1",
+      );
+      expect(withOwnerPrefix.hasCanonicalAuthor).toBe(false);
+      expect(withOwnerPrefix.author).toBe(ownerWallet.slice(0, 8));
+
+      const withRealUsername = protocolNodeToLegacyComment(
+        {
+          id: "c3",
+          body: "hello",
+          createdAt: "2026-12-27T00:00:00.000Z",
+          score: 1,
+          authorWallet: signerPubkey,
+          authorOwnerWallet: ownerWallet,
+          authorUsername: "satoshi",
+          replies: [],
+        } as unknown as ProtocolCommentNode,
+        "Crypto",
+        "item-1",
+      );
+      expect(withRealUsername.hasCanonicalAuthor).toBe(true);
+      expect(withRealUsername.author).toBe("satoshi");
+    });
+
+    it("L-10: deleteHeadlineComment resolves anchor via thread lookup when expectedAuthorUsername matches", async () => {
+      clearHeadlineProtocolCache();
+      clearWebDelegatedSession();
+      const futureIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const headlineCommentId = "f".repeat(64);
+      const headlineCid = "bafyheadlineanchorcid1234";
+      const deleteCalls: string[] = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/thread/")) {
+          return new Response(
+            JSON.stringify({
+              comments: [
+                {
+                  id: headlineCommentId,
+                  cid: headlineCid,
+                  client: "topnews-headline",
+                  authorUsername: "alice",
+                  body: "My Headline",
+                  createdAt: "2026-12-27T00:00:00.000Z",
+                  score: 1,
+                  replies: [],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/extension/session")) {
+          return new Response(
+            JSON.stringify({ sessionToken: "del-session-tok", expiresAt: futureIso }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (init?.method === "DELETE" && url.includes(`/api/v1/comment/${headlineCommentId}`)) {
+          deleteCalls.push(url);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      // Without expectedAuthorUsername -> fails closed, no DELETE
+      await deleteHeadlineComment({
+        itemId: "story-l10",
+        pathPrefix: "/crypto",
+        categoryKey: "Crypto",
+        ownerId: "did:privy:alice",
+        accessToken: "tok-alice",
+      });
+      expect(deleteCalls).toHaveLength(0);
+
+      // With matching expectedAuthorUsername -> resolves anchor & sends signed DELETE
+      await deleteHeadlineComment({
+        itemId: "story-l10",
+        pathPrefix: "/crypto",
+        categoryKey: "Crypto",
+        expectedAuthorUsername: "alice",
+        ownerId: "did:privy:alice",
+        accessToken: "tok-alice",
+      });
+      expect(deleteCalls).toHaveLength(1);
+    });
+
+    it("L-12: fetchAuthorBadges filters malformed usernames and wallets client-side before querying /wallets/author-badges", async () => {
+      const requestedUrls: string[] = [];
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        requestedUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            alice: { username: "alice", reputationUsdc: 10, og69Verified: false },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }) as typeof fetch;
+
+      const validSol = "DtrDjzhjvxR3kRj5b9ss8xZ5YGSJxvzUBuQ7ffQBRJhB";
+      const validEth = "0x1111111111111111111111111111111111111111";
+      const res = await fetchAuthorBadges(
+        ["alice", "bad@user!", "x".repeat(65), "bob_1.2-3"],
+        [validSol, validEth, "not-a-wallet", "0x1234", "invalid!sol@key"],
+      );
+      expect(res.alice?.reputationUsdc).toBe(10);
+      expect(requestedUrls).toHaveLength(1);
+      const parsed = new URL(requestedUrls[0], "https://topnews.network");
+      expect(parsed.searchParams.get("usernames")).toBe("alice,bob_1.2-3");
+      expect(parsed.searchParams.get("wallets")).toBe(`${validSol},${validEth}`);
     });
   });
 });

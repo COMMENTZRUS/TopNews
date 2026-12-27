@@ -73,7 +73,7 @@ export async function confirmSolanaSignatureHttp(
           const rawErr = JSON.stringify(status.err);
           if (rawErr.includes('"Custom":1')) {
             throw new Error(
-              "Insufficient USDC balance in your Solana wallet for this donation amount.",
+              "Solana transaction failed: insufficient funds or token balance (Custom:1).",
             );
           }
           throw new Error(`Solana transaction failed on-chain: ${redactRpcUrlQuery(rawErr)}`);
@@ -88,7 +88,7 @@ export async function confirmSolanaSignatureHttp(
     } catch (err) {
       if (
         err instanceof Error &&
-        (err.message.startsWith("Solana transaction failed on-chain:") ||
+        (err.message.startsWith("Solana transaction failed") ||
           err.message.startsWith("Insufficient USDC balance"))
       ) {
         throw err;

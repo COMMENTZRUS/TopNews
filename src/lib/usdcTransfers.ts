@@ -1,5 +1,5 @@
-import type { WalletLike } from "../assets/providers/authBridge";
-import { detectWalletChain, isEmbeddedWallet } from "./walletNormalize";
+import type { AuthUserLike, WalletLike } from "../assets/providers/authBridge";
+import { collectLinkedWallets, detectWalletChain, isEmbeddedWallet } from "./walletNormalize";
 
 export const CANONICAL_SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const CANONICAL_ETHEREUM_USDC_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
@@ -152,13 +152,60 @@ export async function createSplUsdcInstructionBuilders(payerAddress: string) {
   return { PublicKey, fromPk, fromAta, findAta, makeCreateAtaIx, makeTransferIx };
 }
 
+const ETH_TX_HASH_RE = /^0x[a-fA-F0-9]{64}$/;
+const SOL_TX_SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,100}$/;
+
+/**
+ * Returns the user's linked wallet addresses for the given chain using `collectLinkedWallets`.
+ * When Privy `user.linkedAccounts` is populated, restricts to persisted linked accounts (and
+ * embedded wallets) so unlinked browser-extension sessions cannot slip past ownership checks.
+ */
+export function getLinkedWalletAddressesForChain(
+  user: AuthUserLike | null | undefined,
+  wallets: WalletLike[],
+  chain: "ethereum" | "solana",
+): string[] {
+  const collected = collectLinkedWallets(user ?? null, wallets);
+  const authoritative = Array.isArray(user?.linkedAccounts)
+    ? collected.filter((w) => w.isLinkedAccount || w.isEmbedded)
+    : collected;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const w of authoritative) {
+    if (w.chainType !== chain) continue;
+    const addr = w.address.trim();
+    if (!addr) continue;
+    const key = chain === "ethereum" ? addr.toLowerCase() : addr;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(addr);
+  }
+  return out;
+}
+
+export function isWalletAddressLinkedForChain(
+  chain: "ethereum" | "solana",
+  address: string,
+  linkedAddresses: readonly string[],
+): boolean {
+  const clean = (address || "").trim();
+  if (!clean) return false;
+  if (chain === "ethereum") {
+    const target = clean.toLowerCase();
+    return linkedAddresses.some((a) => a.trim().toLowerCase() === target);
+  }
+  return linkedAddresses.some((a) => a.trim() === clean);
+}
+
 /**
  * Ensures the injected Ethereum wallet is connected AND switched to Ethereum Mainnet (`0x1`),
- * verifying `eth_chainId === "0x1"` after the switch, then sends the ERC-20 USDC transfer.
+ * verifies sender ownership against `allowedFromAddresses` when provided, and sends the ERC-20 USDC transfer.
  */
 export async function sendEthereumUsdcTransfer(input: {
   recipientAddress: string;
   amountMicro: bigint;
+  allowedFromAddresses?: readonly string[];
+  unlinkedWalletMessage?: (activeAddress: string) => string;
   onAwaitingApproval?: () => void;
   noProviderMessage?: string;
 }): Promise<string> {
@@ -177,6 +224,16 @@ export async function sendEthereumUsdcTransfer(input: {
   })) as string[];
   const from = accounts?.[0];
   if (!from) throw new Error("No Ethereum account connected.");
+
+  if (input.allowedFromAddresses !== undefined) {
+    if (!isWalletAddressLinkedForChain("ethereum", from, input.allowedFromAddresses)) {
+      throw new Error(
+        input.unlinkedWalletMessage
+          ? input.unlinkedWalletMessage(from)
+          : `Active Ethereum wallet (${from}) is not linked to your account. Switch to a linked wallet or link this wallet first before sending USDC.`,
+      );
+    }
+  }
 
   const currentChainId = String(
     (await ethProvider.request({ method: "eth_chainId" })) ?? "",
@@ -220,15 +277,31 @@ export function txExplorerHref(chain?: string | null, rawTxHash?: string | null)
   const raw = (rawTxHash || "").trim();
   if (!raw || raw.startsWith("stripe:")) return null;
   if (raw.startsWith("sol:")) {
-    return `https://solscan.io/tx/${encodeURIComponent(raw.slice(4))}`;
+    const sig = raw.slice(4);
+    return SOL_TX_SIG_RE.test(sig)
+      ? `https://solscan.io/tx/${encodeURIComponent(sig)}`
+      : null;
   }
   if (raw.startsWith("eth:")) {
-    return `https://etherscan.io/tx/${encodeURIComponent(raw.slice(4))}`;
+    const hash = raw.slice(4);
+    return ETH_TX_HASH_RE.test(hash)
+      ? `https://etherscan.io/tx/${encodeURIComponent(hash)}`
+      : null;
   }
-  if (chain === "ethereum" || /^0x[a-fA-F0-9]{64}$/.test(raw)) {
+  if (chain === "ethereum") {
+    return ETH_TX_HASH_RE.test(raw)
+      ? `https://etherscan.io/tx/${encodeURIComponent(raw)}`
+      : null;
+  }
+  if (chain === "solana") {
+    return SOL_TX_SIG_RE.test(raw)
+      ? `https://solscan.io/tx/${encodeURIComponent(raw)}`
+      : null;
+  }
+  if (ETH_TX_HASH_RE.test(raw)) {
     return `https://etherscan.io/tx/${encodeURIComponent(raw)}`;
   }
-  if (chain === "solana" || /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(raw)) {
+  if (SOL_TX_SIG_RE.test(raw)) {
     return `https://solscan.io/tx/${encodeURIComponent(raw)}`;
   }
   return null;

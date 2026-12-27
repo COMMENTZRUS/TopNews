@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getSolanaRpcEndpoint, redactRpcUrlQuery } from "./solanaRpc";
+import { confirmSolanaSignatureHttp, getSolanaRpcEndpoint, redactRpcUrlQuery } from "./solanaRpc";
 
 describe("solanaRpc browser key hygiene", () => {
   afterEach(() => {
@@ -27,5 +27,20 @@ describe("solanaRpc browser key hygiene", () => {
     expect(
       redactRpcUrlQuery("RPC error at https://mainnet.helius-rpc.com/?api-key=secret123"),
     ).toBe("RPC error at https://mainnet.helius-rpc.com/?[redacted]");
+  });
+
+  it("L-8: neutralizes Custom:1 on-chain error wording without assuming a donation", async () => {
+    const getSignatureStatuses = vi.fn(async () => ({
+      value: [{ err: { InstructionError: [0, { Custom: 1 }] }, confirmationStatus: "confirmed" as const }],
+    }));
+
+    await expect(
+      confirmSolanaSignatureHttp({ getSignatureStatuses }, "5".repeat(88), "confirmed", 5_000),
+    ).rejects.toThrow(/insufficient funds or token balance/i);
+
+    await expect(
+      confirmSolanaSignatureHttp({ getSignatureStatuses }, "5".repeat(88), "confirmed", 5_000),
+    ).rejects.not.toThrow(/donation amount/i);
+    expect(getSignatureStatuses).toHaveBeenCalledTimes(2);
   });
 });

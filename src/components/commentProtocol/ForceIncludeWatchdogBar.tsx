@@ -39,7 +39,7 @@ import {
   getSolanaConnectionConfig,
   getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
-import { selectSolanaWallet } from "../../lib/usdcTransfers";
+import { selectConnectedSolanaFallbackWallet } from "../../hooks/useProtocolCommentSubmit";
 
 export const SPL_MEMO_V2_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 export const FORCE_INCLUDE_COMPUTE_BUDGET_PROGRAM_ID =
@@ -463,7 +463,7 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
     setErrorMsg(null);
     setStatusMsg("Preparing compact Solana SPL Memo v2 payload...");
     try {
-      const privyWallet = selectSolanaWallet(wallets);
+      const privyWallet = selectConnectedSolanaFallbackWallet(wallets);
       const privySigner = solanaSignTransactionFromWallet(privyWallet);
       const injected = !privySigner ? getInjectedSolanaProvider() : null;
 

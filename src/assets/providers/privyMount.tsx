@@ -286,7 +286,11 @@ function PrivyStateSync({
       }
     }
 
-    const firstSolanaWallet = mergedWallets.find((w) => w.chainType === "solana") ?? null;
+    // M-23: Require a live signer (`signerSource === "live"`) before skipping `createSolanaWallet()`.
+    const firstSolanaWallet =
+      mergedWallets.find((w) => w.chainType === "solana" && w.signerSource === "live") ?? null;
+    const firstAnySolanaWallet =
+      firstSolanaWallet ?? mergedWallets.find((w) => w.chainType === "solana") ?? null;
     const firstSolanaAddress = firstSolanaWallet?.address ?? null;
 
     onSync({
@@ -353,7 +357,7 @@ function PrivyStateSync({
             ? mergedWallets.find(
                 (w) => w.chainType === "solana" && w.address === requestedAddr,
               )
-            : firstSolanaWallet;
+            : firstAnySolanaWallet;
           const expectedSolAddr = requestedAddr || targetLinkedWallet?.address || null;
           const found = getInjectedSolanaProvider(
             expectedSolAddr,

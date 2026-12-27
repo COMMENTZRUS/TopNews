@@ -145,6 +145,7 @@ export async function verifyLegacyCommentTreeLocally(
           authorWallet: signerPubkey,
           parentId: c.parentId ?? null,
           targetHash: c.targetHash,
+          cid: c.cid,
           cidHash: c.cidHash,
           signature: c.signature,
           nonce: c.nonce,
@@ -363,12 +364,19 @@ export type AuthorBadgeInfo = {
   badges?: EarnedEmojiBadge[];
 };
 
+const AUTHOR_BADGE_USERNAME_RE = /^[a-zA-Z0-9_.\- ]{1,64}$/;
+const AUTHOR_BADGE_WALLET_RE = /^(?:0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+
 export async function fetchAuthorBadges(
   usernames: string[],
   wallets: string[] = [],
 ): Promise<Record<string, AuthorBadgeInfo>> {
-  const cleanUsernames = Array.from(new Set(usernames.map((u) => u.trim()).filter(Boolean)));
-  const cleanWallets = Array.from(new Set(wallets.map((w) => w.trim()).filter(Boolean)));
+  const cleanUsernames = Array.from(
+    new Set(usernames.map((u) => u.trim()).filter((u) => AUTHOR_BADGE_USERNAME_RE.test(u))),
+  );
+  const cleanWallets = Array.from(
+    new Set(wallets.map((w) => w.trim()).filter((w) => AUTHOR_BADGE_WALLET_RE.test(w))),
+  );
   if (cleanUsernames.length === 0 && cleanWallets.length === 0) return {};
 
   const usernameChunks = chunkIds(cleanUsernames, AUTHOR_BADGES_BATCH_SIZE);
@@ -1195,6 +1203,8 @@ export async function postItemComment(input: {
       authorWallet: authorWalletUsed,
       parentId: cleanParentId,
       targetHash: posted.targetHash || signed.target_hash,
+      cid: posted.cid,
+      cidHash: posted.cidHash,
       signature: signed.signature,
       nonce: signed.nonce,
       client: signed.client,
@@ -1654,6 +1664,7 @@ export async function deleteHeadlineComment(input: {
   categoryKey?: string | null;
   protocolCommentId?: string | null;
   protocolCommentCid?: string | null;
+  expectedAuthorUsername?: string | null;
   ownerId?: string | null;
   accessToken?: string | null;
   getAccessToken?: () => Promise<string | null>;
@@ -1681,8 +1692,11 @@ export async function deleteHeadlineComment(input: {
     entry = { id: attestedId, cid: attestedCid };
   } else if (cachedBeforeEvict.hit && cachedBeforeEvict.value) {
     entry = cachedBeforeEvict.value;
-  } else {
-    entry = await resolveHeadlineAnchorFromThread(target).catch(() => null);
+  } else if ((input.expectedAuthorUsername ?? "").trim()) {
+    entry = await resolveHeadlineAnchorFromThread(
+      target,
+      input.expectedAuthorUsername,
+    ).catch(() => null);
   }
   if (!entry) return;
 

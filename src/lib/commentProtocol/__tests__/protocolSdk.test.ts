@@ -584,6 +584,11 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(block).toMatch(/forms\s*:\s*false/);
       expect(block).toMatch(/cookies\s*:\s*false/);
       expect(bootFtdp).toMatch(/profile\|admin\|humanity/);
+      expect(bootFtdp).toMatch(/messages/);
+      expect(bootFtdp).toMatch(/notifications/);
+      expect(bootFtdp).toMatch(/setConsent/);
+      expect(bootFtdp).toMatch(/pushState/);
+      expect(bootFtdp).toMatch(/popstate/);
     });
 
     it("enforces persist-credentials: false on every actions/checkout step in GitHub workflows (L-V3-17)", () => {
@@ -607,9 +612,32 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       Buffer.from([1, 2, 3, 4]),
     ]);
 
-    it("pins CREATE_PROFILE_DISCRIMINATOR to sha256('global:create_profile')[0..8]", async () => {
-      const hash = await sha256BytesAsync(new TextEncoder().encode("global:create_profile"));
+    it("pins CREATE_PROFILE_DISCRIMINATOR to sha256('global:create_user_profile')[0..8] (H-18)", async () => {
+      const hash = await sha256BytesAsync(new TextEncoder().encode("global:create_user_profile"));
       expect(Array.from(CREATE_PROFILE_DISCRIMINATOR)).toEqual(Array.from(hash.slice(0, 8)));
+      expect(Array.from(CREATE_PROFILE_DISCRIMINATOR)).toEqual([
+        0x09, 0xd6, 0x8e, 0xb8, 0x99, 0x41, 0x32, 0xae,
+      ]);
+
+      // Old buggy `global:create_profile` discriminator must be rejected
+      const wallet = Keypair.generate().publicKey;
+      const [canonicalPda] = deriveCanonicalProfilePdas(wallet, programId);
+      const oldDisc = (
+        await sha256BytesAsync(new TextEncoder().encode("global:create_profile"))
+      ).slice(0, 8);
+      const oldDiscTx = new Transaction({ feePayer: wallet, recentBlockhash: dummyBlockhash }).add(
+        new TransactionInstruction({
+          programId,
+          keys: [
+            { pubkey: wallet, isSigner: true, isWritable: true },
+            { pubkey: canonicalPda, isSigner: false, isWritable: true },
+          ],
+          data: Buffer.from(oldDisc),
+        }),
+      );
+      expect(() =>
+        verifyPreparedProfileTransaction(oldDiscTx, wallet.toBase58(), canonicalPda),
+      ).toThrow(/Disallowed Comment Protocol instruction discriminator/i);
     });
 
     it("accepts valid allowlisted Comment Protocol create_profile TXs with bounded ComputeBudget", () => {

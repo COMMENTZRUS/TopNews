@@ -180,6 +180,7 @@ const CryptoSelectedItem: React.FC<{
           categoryKey: deletedItem?.category ?? feedKey,
           protocolCommentId: deletedItem?.protocolCommentId ?? null,
           protocolCommentCid: deletedItem?.protocolCommentCid ?? null,
+          expectedAuthorUsername: deletedItem?.author ?? null,
           ownerId: user?.id ?? null,
           accessToken: token,
           getAccessToken,

@@ -394,8 +394,20 @@ export function protocolNodeToLegacyComment(
     (typeof n.authorUsername === "string" && n.authorUsername.trim()) ||
     (typeof n.authorUser?.username === "string" && n.authorUser.username.trim()) ||
     "";
+  const matchesWalletPrefix = (candidate: string, wallet?: string): boolean => {
+    if (!candidate || !wallet || wallet.length < 8) return false;
+    const prefix = wallet.slice(0, 8);
+    return wallet.startsWith("0x")
+      ? candidate.toLowerCase() === prefix.toLowerCase()
+      : candidate === prefix;
+  };
+  const isWalletPrefixFallback =
+    Boolean(rawUsername) &&
+    (matchesWalletPrefix(rawUsername, signerPubkey) ||
+      matchesWalletPrefix(rawUsername, ownerWallet));
+  const canonicalUsername = isWalletPrefixFallback ? "" : rawUsername;
   const fallbackWallet = ownerWallet || signerPubkey;
-  const resolvedAuthor = rawUsername || (fallbackWallet ? fallbackWallet.slice(0, 8) : "");
+  const resolvedAuthor = canonicalUsername || (fallbackWallet ? fallbackWallet.slice(0, 8) : "");
   const l1Badges = sanitizeProtocolBadges(n.authorBadges);
   const l1StreakDays =
     typeof n.authorStreakDays === "number" && Number.isFinite(n.authorStreakDays)
@@ -455,7 +467,7 @@ export function protocolNodeToLegacyComment(
     authorWallet: signerPubkey || undefined,
     signerPubkey: signerPubkey || undefined,
     authorOwnerWallet: ownerWallet,
-    hasCanonicalAuthor: Boolean(rawUsername),
+    hasCanonicalAuthor: Boolean(canonicalUsername),
     categoryTag: n.categoryTag,
     hasActiveStake: n.hasActiveStake,
     commentKind: n.commentKind,

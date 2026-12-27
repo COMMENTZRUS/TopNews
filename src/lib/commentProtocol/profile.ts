@@ -10,11 +10,11 @@ export const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget1111111111111111111111111
 export const CANONICAL_COMMENT_PROTOCOL_PROGRAM_ID =
   "3ft8KQ6hA98SdfH3j8RDVpfpFCHpzoZn4zsVRUzVaPdY";
 /**
- * Exact 8-byte Anchor instruction discriminator for `global:create_profile`:
- * `sha256("global:create_profile").slice(0, 8)` = `0xe1cdea8f11ba32dc`.
+ * Exact 8-byte Anchor instruction discriminator for `global:create_user_profile`:
+ * `sha256("global:create_user_profile").slice(0, 8)` = `0x09d68eb8994132ae`.
  */
 export const CREATE_PROFILE_DISCRIMINATOR = new Uint8Array([
-  0xe1, 0xcd, 0xea, 0x8f, 0x11, 0xba, 0x32, 0xdc,
+  0x09, 0xd6, 0x8e, 0xb8, 0x99, 0x41, 0x32, 0xae,
 ]);
 
 const DEFAULT_CONFIG_IDS = ["commentzrus-mainnet", "commentzrus-prod"] as const;
@@ -257,7 +257,7 @@ export function verifyPreparedProfileTransaction(
     for (let i = 0; i < CREATE_PROFILE_DISCRIMINATOR.length; i++) {
       if (ix.data[i] !== CREATE_PROFILE_DISCRIMINATOR[i]) {
         throw new Error(
-          "Disallowed Comment Protocol instruction discriminator (expected create_profile)",
+          "Disallowed Comment Protocol instruction discriminator (expected create_user_profile)",
         );
       }
     }

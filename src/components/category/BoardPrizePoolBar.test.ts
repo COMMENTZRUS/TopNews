@@ -2,7 +2,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BoardPrizePoolBar } from "./BoardPrizePoolBar";
+import { BoardPrizePoolBar, fetchBoardPrizePoolData } from "./BoardPrizePoolBar";
 
 const mockGetAccessToken = vi.fn(async () => "tok-1");
 const mockLinkWallet = vi.fn();
@@ -241,5 +241,164 @@ describe("BoardPrizePoolBar (M-8 tally proofs, M-10 combined Est. Daily, L-6 fai
 
     // Must fail closed and render null (no trigger button!)
     expect(container.querySelector("button.tn-pool-trigger")).toBeNull();
+  });
+
+  it("L-8: survives malformed non-JSON L1 response and falls back to legacy, and scopes myRank fallback to legacy leaderboard", async () => {
+    // 1. L1 returns HTTP 200 with HTML body -> .json().catch(() => null) falls back cleanly to legacy!
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url);
+      if (href.includes("/api/pools/board/")) {
+        return new Response("<html>502 Bad Gateway</html>", { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          pool: {
+            id: "legacy-fallback",
+            categoryKey: "Crypto",
+            label: "Crypto",
+            pathPrefix: "/crypto",
+            dailyDistributionBps: 100,
+            topN: 30,
+            poolShareBps: 9650,
+            protocolFeeBps: 350,
+            solanaBalanceMicroUsdc: "5000000",
+            ethBalanceMicroUsdc: "0",
+            totalBalanceMicroUsdc: "5000000",
+            dailyPayoutMicroUsdc: "50000",
+            totalDonatedMicroUsdc: "5000000",
+            totalProtocolFeeMicroUsdc: "0",
+            totalDistributedMicroUsdc: "0",
+            minActivationMicroUsdc: "1000000",
+            solanaReserveAddress: null,
+            solanaRevenueAddress: null,
+            solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            ethReserveAddress: null,
+            ethRevenueAddress: null,
+            ethereumUsdcContract: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          },
+          epochDate: "2026-12-27",
+          leaderboard: [],
+          recentDonations: [],
+          me: {
+            userId: "u-me",
+            username: "me",
+            poolAccruedMicroUsdc: "0",
+            poolCollectedMicroUsdc: "0",
+            globalAccruedMicroUsdc: "0",
+            myRank: 4,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const fallbackRes = await fetchBoardPrizePoolData({
+      categoryKey: "Crypto",
+      boardTitle: "Crypto",
+      token: "tok-1",
+    });
+    expect(fallbackRes.status).toBe("ok");
+    if (fallbackRes.status === "ok") {
+      expect(fallbackRes.dataSource).toBe("legacy");
+      expect(fallbackRes.data.pool.id).toBe("legacy-fallback");
+    }
+
+    // 2. When L1 leaderboard is non-empty and L1 myRank is null, do NOT bleed legacy myRank=4
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url);
+      if (href.includes("/api/pools/board/")) {
+        return new Response(
+          JSON.stringify({
+            pool: {
+              id: "pool-l1",
+              topicType: "board",
+              topicKey: "topnews:crypto",
+              label: "Crypto",
+              dailyDistributionBps: 100,
+              topN: 30,
+              solanaBalanceMicroUsdc: "10000000",
+              ethBalanceMicroUsdc: "0",
+              totalBalanceMicroUsdc: "10000000",
+              dailyPayoutMicroUsdc: "100000",
+              totalDonatedMicroUsdc: "10000000",
+              totalDistributedMicroUsdc: "0",
+              solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              ethUsdcAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            },
+            epochDate: "2026-12-27",
+            leaderboard: [
+              {
+                rank: 1,
+                userId: "other",
+                username: "other",
+                score: 10,
+                commentCount: 2,
+                shareBps: 1000,
+                projectedDailyMicroUsdc: "100000",
+              },
+            ],
+            recentDonations: [],
+            me: {
+              userId: "u-me",
+              poolAccruedMicroUsdc: "0",
+              poolClaimedMicroUsdc: "0",
+              globalAccruedMicroUsdc: "0",
+              myRank: null,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          pool: {
+            id: "legacy-1",
+            categoryKey: "Crypto",
+            label: "Crypto",
+            pathPrefix: "/crypto",
+            dailyDistributionBps: 100,
+            topN: 30,
+            poolShareBps: 9650,
+            protocolFeeBps: 350,
+            solanaBalanceMicroUsdc: "0",
+            ethBalanceMicroUsdc: "0",
+            totalBalanceMicroUsdc: "0",
+            dailyPayoutMicroUsdc: "0",
+            totalDonatedMicroUsdc: "0",
+            totalProtocolFeeMicroUsdc: "0",
+            totalDistributedMicroUsdc: "0",
+            minActivationMicroUsdc: "1000000",
+            solanaReserveAddress: null,
+            solanaRevenueAddress: null,
+            solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            ethReserveAddress: null,
+            ethRevenueAddress: null,
+            ethereumUsdcContract: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          },
+          epochDate: "2026-12-27",
+          leaderboard: [],
+          recentDonations: [],
+          me: {
+            userId: "u-me",
+            username: "me",
+            poolAccruedMicroUsdc: "0",
+            poolCollectedMicroUsdc: "0",
+            globalAccruedMicroUsdc: "0",
+            myRank: 4,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const l1Res = await fetchBoardPrizePoolData({
+      categoryKey: "Crypto",
+      boardTitle: "Crypto",
+      token: "tok-1",
+    });
+    expect(l1Res.status).toBe("ok");
+    if (l1Res.status === "ok") {
+      expect(l1Res.data.me?.myRank).toBeNull();
+    }
   });
 });

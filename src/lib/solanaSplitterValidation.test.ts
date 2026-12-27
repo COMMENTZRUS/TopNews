@@ -28,12 +28,26 @@ const USDC_MINT = new PublicKey(CANONICAL_SOLANA_USDC_MINT);
 const TOKEN_PROGRAM = new PublicKey(SPL_TOKEN_PROGRAM_ID);
 const ATA_PROGRAM = new PublicKey(SPL_ATA_PROGRAM_ID);
 const TOPNEWS_SPLITTER_PROGRAM = new PublicKey(CANONICAL_SOLANA_SPLITTER_PROGRAM_IDS[0]);
-const L1_SPLITTER_PROGRAM = new PublicKey(CANONICAL_SOLANA_SPLITTER_PROGRAM_IDS[1]);
+const FTDP_SPLITTER_PROGRAM = new PublicKey(CANONICAL_SOLANA_SPLITTER_PROGRAM_IDS[1]);
+const L1_MAINNET_SPLITTER_PROGRAM = new PublicKey(
+  "DtrDjzhjvxR3kRj5b9ss8xZ5YGSJxvzUBuQ7ffQBRJhB",
+);
 
 function deriveAta(owner: PublicKey, mint: PublicKey = USDC_MINT): PublicKey {
   return PublicKey.findProgramAddressSync(
     [owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), mint.toBuffer()],
     ATA_PROGRAM,
+  )[0];
+}
+
+function deriveUserSharePda(
+  poolPda: PublicKey,
+  user: PublicKey,
+  programId: PublicKey,
+): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("user_share"), poolPda.toBuffer(), user.toBuffer()],
+    programId,
   )[0];
 }
 
@@ -61,14 +75,20 @@ function makeCreateAtaIdempotentIx(
 function makeWithdrawUsdcIx(params: {
   user: PublicKey;
   programId?: PublicKey;
+  poolPda?: PublicKey;
+  userSharePdaOverride?: PublicKey;
   discriminator?: Uint8Array;
   amountMicro?: bigint;
+  omitAmount?: boolean;
   extraSigner?: PublicKey;
+  extraTrailingKey?: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean };
   destAtaOverride?: PublicKey;
+  tokenProgramOverride?: PublicKey;
 }): TransactionInstruction {
   const programId = params.programId ?? TOPNEWS_SPLITTER_PROGRAM;
-  const poolPda = Keypair.generate().publicKey;
-  const userSharePda = Keypair.generate().publicKey;
+  const poolPda = params.poolPda ?? Keypair.generate().publicKey;
+  const userSharePda =
+    params.userSharePdaOverride ?? deriveUserSharePda(poolPda, params.user, programId);
   const splitterVault = Keypair.generate().publicKey;
   const userAta = params.destAtaOverride ?? deriveAta(params.user, USDC_MINT);
 
@@ -82,16 +102,19 @@ function makeWithdrawUsdcIx(params: {
     { pubkey: userSharePda, isSigner: false, isWritable: true },
     { pubkey: splitterVault, isSigner: false, isWritable: true },
     { pubkey: userAta, isSigner: false, isWritable: true },
-    { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false },
+    { pubkey: params.tokenProgramOverride ?? TOKEN_PROGRAM, isSigner: false, isWritable: false },
   ];
   if (params.extraSigner) {
     keys.push({ pubkey: params.extraSigner, isSigner: true, isWritable: false });
+  }
+  if (params.extraTrailingKey) {
+    keys.push(params.extraTrailingKey);
   }
 
   return new TransactionInstruction({
     programId,
     keys,
-    data: Buffer.concat([disc, amountBuf]),
+    data: params.omitAmount ? disc : Buffer.concat([disc, amountBuf]),
   });
 }
 
@@ -113,29 +136,132 @@ describe("validateSplitterClaimTransaction (H-1 blind-sign prevention)", () => {
     expect(Buffer.from(WITHDRAW_USDC_DISCRIMINATOR).equals(expected)).toBe(true);
   });
 
-  it("accepts a valid splitter claim transaction with ComputeBudget, CreateIdempotent ATA, and multi-pool withdraw_usdc", () => {
+  it("accepts a valid splitter claim transaction with ComputeBudget, CreateIdempotent ATA, and multi-pool withdraw_usdc including live L1 splitter (H-15)", () => {
     const user = Keypair.generate().publicKey;
+    const pool1 = Keypair.generate().publicKey;
+    const pool2 = Keypair.generate().publicKey;
+    const pool3 = Keypair.generate().publicKey;
     const tx = makeBaseTx(user, [
       ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
       ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 25_000 }),
       makeCreateAtaIdempotentIx(user, user, USDC_MINT, 1),
-      makeWithdrawUsdcIx({ user, programId: TOPNEWS_SPLITTER_PROGRAM }),
-      makeWithdrawUsdcIx({ user, programId: L1_SPLITTER_PROGRAM }),
+      makeWithdrawUsdcIx({ user, programId: TOPNEWS_SPLITTER_PROGRAM, poolPda: pool1 }),
+      makeWithdrawUsdcIx({ user, programId: FTDP_SPLITTER_PROGRAM, poolPda: pool2 }),
+      makeWithdrawUsdcIx({ user, programId: L1_MAINNET_SPLITTER_PROGRAM, poolPda: pool3 }),
     ]);
 
     const summary = validateSplitterClaimTransaction(tx, {
       expectedWallet: user.toBase58(),
       allowedSplitterProgramIds: getAllowedSplitterProgramIds(),
       expectedUsdcMint: CANONICAL_SOLANA_USDC_MINT,
+      expectedSplitterPdas: [pool1.toBase58(), pool2.toBase58(), pool3.toBase58()],
     });
 
+    expect(CANONICAL_SOLANA_SPLITTER_PROGRAM_IDS).toContain(
+      "DtrDjzhjvxR3kRj5b9ss8xZ5YGSJxvzUBuQ7ffQBRJhB",
+    );
     expect(summary.walletAddress).toBe(user.toBase58());
     expect(summary.userUsdcAta).toBe(deriveAta(user).toBase58());
-    expect(summary.withdrawInstructionCount).toBe(2);
+    expect(summary.withdrawInstructionCount).toBe(3);
     expect(summary.ataCreateInstructionCount).toBe(1);
     expect(summary.computeBudgetInstructionCount).toBe(2);
     expect(summary.computeUnitLimit).toBe(400_000);
     expect(summary.computeUnitPriceMicroLamports).toBe(25_000n);
+  });
+
+  it("M-21: enforces exact 16-byte amount=0, 6 positional slots, user_share PDA, SPL token program, and expectedSplitterPdas", () => {
+    const user = Keypair.generate().publicKey;
+    const poolPda = Keypair.generate().publicKey;
+    const roguePoolPda = Keypair.generate().publicKey;
+    const rogueAta = Keypair.generate().publicKey;
+
+    // 1. Rejects 8-byte truncated data (missing u64 amount)
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [makeWithdrawUsdcIx({ user, poolPda, omitAmount: true })]),
+        { expectedWallet: user.toBase58() },
+      ),
+    ).toThrow(/16-byte payload/i);
+
+    // 2. Rejects non-zero partial amount (e.g. withdraw_usdc(1))
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [makeWithdrawUsdcIx({ user, poolPda, amountMicro: 1n })]),
+        { expectedWallet: user.toBase58() },
+      ),
+    ).toThrow(/amount=0/i);
+
+    // 3. Rejects remaining_accounts smuggling (non-canonical dest at keys[4], canonical ATA appended at keys[6])
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [
+          makeWithdrawUsdcIx({
+            user,
+            poolPda,
+            destAtaOverride: rogueAta,
+            extraTrailingKey: { pubkey: deriveAta(user), isSigner: false, isWritable: true },
+          }),
+        ]),
+        { expectedWallet: user.toBase58() },
+      ),
+    ).toThrow(/exactly 6 accounts/i);
+
+    // 4. Rejects non-canonical destination token account at keys[4]
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [makeWithdrawUsdcIx({ user, poolPda, destAtaOverride: rogueAta })]),
+        { expectedWallet: user.toBase58() },
+      ),
+    ).toThrow(/account\[4\]/i);
+
+    // 5. Rejects spoofed user_share PDA at keys[2]
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [
+          makeWithdrawUsdcIx({
+            user,
+            poolPda,
+            userSharePdaOverride: Keypair.generate().publicKey,
+          }),
+        ]),
+        { expectedWallet: user.toBase58() },
+      ),
+    ).toThrow(/user_share PDA/i);
+
+    // 6. Rejects wrong SPL Token program at keys[5]
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [
+          makeWithdrawUsdcIx({
+            user,
+            poolPda,
+            tokenProgramOverride: Keypair.generate().publicKey,
+          }),
+        ]),
+        { expectedWallet: user.toBase58() },
+      ),
+    ).toThrow(/account\[5\]/i);
+
+    // 7. Rejects pool PDA not in expectedSplitterPdas allowlist (and empty allowlist)
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [makeWithdrawUsdcIx({ user, poolPda: roguePoolPda })]),
+        {
+          expectedWallet: user.toBase58(),
+          expectedSplitterPdas: [poolPda.toBase58()],
+        },
+      ),
+    ).toThrow(/unexpected splitter pool PDA/i);
+
+    expect(() =>
+      validateSplitterClaimTransaction(
+        makeBaseTx(user, [makeWithdrawUsdcIx({ user, poolPda })]),
+        {
+          expectedWallet: user.toBase58(),
+          expectedSplitterPdas: [],
+        },
+      ),
+    ).toThrow(/No expected Solana splitter PDAs/i);
   });
 
   it("accepts empty ATA Create opcode (legacy Create) for user's canonical USDC ATA", () => {

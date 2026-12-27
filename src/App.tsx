@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
 import { RichMansNftGate } from "./components/RichMansNftGate";
@@ -95,8 +95,23 @@ const HumanityCallbackPage = lazy(() => import("./pages/HumanityCallbackPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 
+const FTDP_SENSITIVE_ROUTE_RE =
+  /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications)(\/|$)/i;
+
 function App() {
   const location = useLocation();
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as Window & {
+      __tnSyncFtdpConsent?: (pathname: string) => void;
+      FTDP?: { setConsent?: (flags: string) => void };
+    };
+    if (typeof win.__tnSyncFtdpConsent === "function") {
+      win.__tnSyncFtdpConsent(location.pathname);
+    } else if (typeof win.FTDP?.setConsent === "function") {
+      win.FTDP.setConsent(FTDP_SENSITIVE_ROUTE_RE.test(location.pathname || "/") ? "0" : "11");
+    }
+  }, [location.pathname]);
   return (
     <RouteErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<div style={{ padding: 16 }}>Loading...</div>}>

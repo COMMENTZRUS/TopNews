@@ -68,10 +68,14 @@ export default function PrizePoolsPage() {
             }).catch(() => null),
           ]);
 
-          const l1Json = l1Res?.ok ? ((await l1Res.json()) as L1RawPoolsListResponse) : null;
-          const legacyJson = legacyRes?.ok ? ((await legacyRes.json()) as PoolsListPayload) : null;
+          const l1Json = l1Res?.ok
+            ? ((await l1Res.json().catch(() => null)) as L1RawPoolsListResponse | null)
+            : null;
+          const legacyJson = legacyRes?.ok
+            ? ((await legacyRes.json().catch(() => null)) as PoolsListPayload | null)
+            : null;
 
-          if (l1Json) {
+          if (l1Json && Array.isArray(l1Json.pools)) {
             const l1ByKey = new Map(l1Json.pools.map((p) => [p.topicKey.toLowerCase(), p]));
             const legacyByKey = new Map(
               (legacyJson?.pools ?? []).map((p) => [p.categoryKey.toLowerCase(), p]),
@@ -159,8 +163,8 @@ export default function PrizePoolsPage() {
           signal: controller.signal,
         });
         if (!res.ok) return;
-        const json = (await res.json()) as PoolsListPayload;
-        if (!controller.signal.aborted) setData(json);
+        const json = (await res.json().catch(() => null)) as PoolsListPayload | null;
+        if (json && !controller.signal.aborted) setData(json);
       } catch (err) {
         if (isAbortError(err)) return;
       } finally {

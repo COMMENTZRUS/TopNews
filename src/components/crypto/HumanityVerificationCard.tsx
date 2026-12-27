@@ -38,6 +38,7 @@ export const HumanityVerificationCard: React.FC = () => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const verifyBtnRef = useRef<HTMLButtonElement | null>(null);
   const handledVerifyParamRef = useRef(false);
+  const highlightTimerRef = useRef<number | null>(null);
   const lastPollAtRef = useRef(0);
 
   const wantsVerifyHuman = useMemo(
@@ -120,6 +121,16 @@ export const HumanityVerificationCard: React.FC = () => {
     return () => window.removeEventListener(HUMANITY_STATUS_UPDATED_EVENT, onStatusUpdate);
   }, [authenticated]);
 
+  // Clear highlight timer strictly on unmount so intermediate status updates don't strand highlightCard=true (L-9).
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Handle `/profile?verifyHuman=1#humanity-verification` deep-link from Mobile QR panel.
   useEffect(() => {
     if (!authenticated || !wantsVerifyHuman || loading || !status) return;
@@ -134,8 +145,13 @@ export const HumanityVerificationCard: React.FC = () => {
       );
       verifyBtnRef.current?.focus();
     }
-    const timer = window.setTimeout(() => setHighlightCard(false), 4000);
-    return () => window.clearTimeout(timer);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightCard(false);
+    }, 4000);
   }, [authenticated, wantsVerifyHuman, loading, status]);
 
   // Poll on focus / visibilitychange ONLY while actively awaiting an external hand scan

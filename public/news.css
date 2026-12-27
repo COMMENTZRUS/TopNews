@@ -327,6 +327,16 @@ and (max-width : 750px) {
     width: auto;
     white-space: normal;
   }
+
+  .tn-header-bar-right a[href="/profile"],
+  span.pagetop a[href="/profile"] {
+    display: inline-block;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
 }
 
 .tn-pool-trigger {
@@ -601,6 +611,54 @@ and (max-width : 750px) {
   .pagetop {
     font-size: 12px !important;
     line-height: 1.35 !important;
+  }
+
+  .tn-header-bar-table--with-mid,
+  .tn-header-bar-table--with-mid > tbody {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .tn-header-bar-row--with-mid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 6px;
+    row-gap: 2px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .tn-header-bar-row--with-mid > .tn-header-bar-left {
+    display: block;
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    height: auto !important;
+    white-space: normal;
+  }
+
+  .tn-header-bar-row--with-mid > .tn-header-bar-right {
+    display: block;
+    order: 2;
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+    margin-left: auto;
+  }
+
+  .tn-header-bar-row--with-mid > .tn-header-bar-mid {
+    display: block;
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 2px 4px 1px;
+    text-align: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
   }
 
   .tn-header-bar-left {

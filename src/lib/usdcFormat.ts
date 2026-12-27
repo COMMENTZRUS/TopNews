@@ -1,14 +1,17 @@
-/** Format micro-USDC (6 decimals) as `$1,234.56`, preserving sub-cent precision when `< $0.01`. */
+/** Format micro-USDC (6 decimals) as `$1,234.56` (or `-$1,234.56`), preserving sub-cent precision when `< $0.01`. */
 export function fmtMicroUsdc(microStr: string | bigint): string {
   try {
     const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
-    const whole = raw / 1_000_000n;
-    const frac = raw % 1_000_000n;
+    const neg = raw < 0n;
+    const abs = neg ? -raw : raw;
+    const whole = abs / 1_000_000n;
+    const frac = abs % 1_000_000n;
     const cents = frac / 10_000n;
+    const sign = neg ? "-" : "";
     if (whole === 0n && cents === 0n && frac > 0n) {
-      return `$0.${frac.toString().padStart(6, "0").replace(/0+$/, "")}`;
+      return `${sign}$0.${frac.toString().padStart(6, "0").replace(/0+$/, "")}`;
     }
-    return `$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
+    return `${sign}$${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
   } catch {
     return "$0.00";
   }
@@ -18,28 +21,67 @@ export function fmtMicroUsdc(microStr: string | bigint): string {
 export function fmtUsdc(microStr: string | bigint): string {
   try {
     const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
-    const whole = raw / 1_000_000n;
-    const frac = raw % 1_000_000n;
+    const neg = raw < 0n;
+    const abs = neg ? -raw : raw;
+    const whole = abs / 1_000_000n;
+    const frac = abs % 1_000_000n;
     const four = (frac / 100n).toString().padStart(4, "0").replace(/0+$/, "");
     const dec = four.length < 2 ? four.padEnd(2, "0") : four;
-    return `$${whole.toLocaleString("en-US")}.${dec}`;
+    return `${neg ? "-" : ""}$${whole.toLocaleString("en-US")}.${dec}`;
   } catch {
     return "$0.00";
   }
 }
 
-/** Format a numeric USDC amount as `$12.34`. */
+/** Format a numeric USDC amount as `$12.34` or `-$12.34`. */
 export function formatUsdc(val: number): string {
-  return `$${(Number.isFinite(val) ? val : 0).toFixed(2)}`;
+  const num = Number.isFinite(val) ? val : 0;
+  const rounded = Math.round(num * 100) / 100;
+  if (Object.is(rounded, -0) || rounded === 0) return "$0.00";
+  const neg = rounded < 0;
+  return `${neg ? "-" : ""}$${Math.abs(rounded).toFixed(2)}`;
+}
+
+/**
+ * Format a withdrawable numeric USDC balance truncated (floored toward zero) to cents
+ * so displayed balances never round up past withdrawal validation or `Max` bounds.
+ */
+export function formatUsdcTruncated(val: number): string {
+  const num = Number.isFinite(val) ? val : 0;
+  const neg = num < 0;
+  const cents = Math.floor(Math.abs(num) * 100 + 1e-9);
+  if (cents === 0) return "$0.00";
+  const whole = Math.floor(cents / 100);
+  const rem = cents % 100;
+  return `${neg ? "-" : ""}$${whole.toLocaleString("en-US")}.${String(rem).padStart(2, "0")}`;
+}
+
+/**
+ * Format exact non-negative micro-USDC for numeric input fields (e.g. L1 `Max` button),
+ * preserving full 6-decimal precision while trimming unnecessary trailing zeros beyond cents.
+ */
+export function formatMicroUsdcForInput(microStr: string | bigint): string {
+  try {
+    const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
+    if (raw <= 0n) return "0.00";
+    const whole = raw / 1_000_000n;
+    const frac = (raw % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+    const dec = frac.length < 2 ? frac.padEnd(2, "0") : frac;
+    return `${whole.toString()}.${dec}`;
+  } catch {
+    return "0.00";
+  }
 }
 
 /** Minimal menu-bar format with cents: e.g. "15,000.00", "965.33", or "0.00". */
 export function fmtMinimalPoolAmount(microStr: string | bigint): string {
   try {
     const raw = typeof microStr === "bigint" ? microStr : BigInt(microStr || "0");
-    const whole = raw / 1_000_000n;
-    const cents = (raw % 1_000_000n) / 10_000n;
-    return `${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
+    const neg = raw < 0n;
+    const abs = neg ? -raw : raw;
+    const whole = abs / 1_000_000n;
+    const cents = (abs % 1_000_000n) / 10_000n;
+    return `${neg ? "-" : ""}${whole.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
   } catch {
     return "0.00";
   }
