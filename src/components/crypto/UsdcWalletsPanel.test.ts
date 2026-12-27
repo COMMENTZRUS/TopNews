@@ -364,7 +364,6 @@ describe("UsdcWalletsPanel & boot-ftdp SPA regressions (H-17, H-19, M-18, M-19, 
       };
 
       const bootCode = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
-      // eslint-disable-next-line no-eval
       (0, eval)(bootCode);
 
       expect(events[0]).toBe("init:11");

@@ -374,7 +374,7 @@ export function validateSplitterClaimTransaction(
         userKey,
         poolKey,
         userShareKey,
-        _splitterVaultKey,
+        ,
         userUsdcAtaKey,
         tokenProgKey,
       ] = ix.keys;
