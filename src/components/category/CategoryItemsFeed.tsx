@@ -23,6 +23,8 @@ import { deleteHeadlineComment } from "../../lib/commentProtocol/adapter";
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 const INITIAL_VISIBLE_COUNT = 20;
+const FEED_POLL_INTERVAL_MS = 60_000;
+const FEED_FOCUS_REFRESH_DEBOUNCE_MS = 15_000;
 
 export type { CategoryItemsListMode };
 
@@ -134,7 +136,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     const maybeRefresh = () => {
       if (controller.signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      if (Date.now() - lastRefreshAtRef.current < CLIENT_FEED_FRESH_MS) return;
+      if (Date.now() - lastRefreshAtRef.current < FEED_FOCUS_REFRESH_DEBOUNCE_MS) return;
       void loadLatest(true);
     };
 
@@ -142,7 +144,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     document.addEventListener("visibilitychange", maybeRefresh);
     const pollInterval =
       currentPage === 0 && !isGatedCategory
-        ? window.setInterval(maybeRefresh, 15_000)
+        ? window.setInterval(maybeRefresh, FEED_POLL_INTERVAL_MS)
         : undefined;
 
     return () => {

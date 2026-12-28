@@ -129,9 +129,11 @@ export async function fetchBoardPrizePoolData(opts: {
   boardTitle: string;
   token?: string | null;
   signal?: AbortSignal;
+  forceFresh?: boolean;
 }): Promise<BoardPrizePoolLoadResult> {
-  const { categoryKey, boardTitle, token, signal } = opts;
+  const { categoryKey, boardTitle, token, signal, forceFresh = false } = opts;
   const isGated = isPrivateHeadlineBoard(categoryKey);
+  const fetchCache: RequestCache = forceFresh || isGated || Boolean(token) ? "no-store" : "default";
 
   if (isUnifiedL1MoneyEnabled() && !isGated) {
     const topicKey = topNewsBoardTopicKey(categoryKey);
@@ -141,11 +143,11 @@ export async function fetchBoardPrizePoolData(opts: {
     const [l1Res, legacyRes] = await Promise.all([
       cpMoneyFetch(
         `/api/pools/board/${encodeURIComponent(topicKey)}?label=${encodeURIComponent(boardTitle)}`,
-        { token, cache: "no-store", signal },
+        { token, cache: fetchCache, signal },
       ).catch(() => null),
       apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
         token,
-        cache: "no-store",
+        cache: fetchCache,
         signal,
       }).catch(() => null),
     ]);
@@ -293,7 +295,7 @@ export async function fetchBoardPrizePoolData(opts: {
 
   const legacyRes = await apiFetch(`/pools/${encodeURIComponent(categoryKey)}`, {
     token,
-    cache: "no-store",
+    cache: fetchCache,
     signal,
   }).catch(() => null);
   if (signal?.aborted) return { status: "unavailable" };
@@ -435,12 +437,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   };
 
   const loadPool = useCallback(
-    async (opts?: { forceFresh?: boolean; signal?: AbortSignal }) => {
+    async (opts?: { forceFresh?: boolean; includePersonal?: boolean; signal?: AbortSignal }) => {
       const signal = opts?.signal;
       lastLoadAtRef.current = Date.now();
       try {
         const isGated = isPrivateHeadlineBoard(categoryKey);
         const forceFresh = Boolean(opts?.forceFresh);
+        const includePersonal = Boolean(opts?.includePersonal);
 
         // 1. Consume early inline HTML edge-pool prefetch on first paint when available (legacy mode only).
         if (!isUnifiedL1MoneyEnabled() && !forceFresh && !isGated && typeof window !== "undefined") {
@@ -455,24 +458,46 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               setForbidden(false);
               setDataSource("legacy");
               setData(earlyJson);
-              if (!authenticated) return;
+              if (!authenticated || !includePersonal) return;
             }
           }
         }
 
-        // 2. Public unauthenticated reads hit the Vercel Edge-cached endpoint (legacy mode only).
-        if (!isUnifiedL1MoneyEnabled() && !forceFresh && !isGated && !authenticated && !import.meta.env.DEV) {
-          const edgeRes = await fetch(
-            `/api/edge-pool?cat=${encodeURIComponent(categoryKey)}`,
-            { signal },
-          );
-          if (edgeRes.ok) {
-            const edgeJson = (await edgeRes.json().catch(() => null)) as PoolDetailResponse | null;
-            if (!signal?.aborted && edgeJson && edgeJson.pool) {
-              setForbidden(false);
-              setDataSource("legacy");
-              setData(edgeJson);
-              return;
+        // 2. Public/bar reads hit a SINGLE CDN-cached edge pool endpoint (s-maxage=30,
+        // stale-while-revalidate=120) instead of 2 parallel `no-store` origin calls on every
+        // mount/focus. Personal `me` state is loaded lazily when the user opens the modal.
+        const useCdnEdgePool =
+          !forceFresh &&
+          !isGated &&
+          !(authenticated && includePersonal) &&
+          !import.meta.env.DEV &&
+          import.meta.env.MODE !== "test";
+        if (useCdnEdgePool) {
+          const edgeParams = new URLSearchParams({
+            cat: categoryKey,
+            ...(isUnifiedL1MoneyEnabled() ? { unified: "1", label: boardTitle } : {}),
+          });
+          const edgeRes = await fetch(`/api/edge-pool?${edgeParams.toString()}`, {
+            signal,
+          }).catch(() => null);
+          if (edgeRes?.ok) {
+            const edgePayload = (await edgeRes.json().catch(() => null)) as
+              | { dataSource?: "l1" | "legacy"; data?: PoolDetailResponse }
+              | PoolDetailResponse
+              | null;
+            if (!signal?.aborted && edgePayload) {
+              if ("data" in edgePayload && edgePayload.data?.pool) {
+                setForbidden(false);
+                setDataSource(edgePayload.dataSource === "legacy" ? "legacy" : "l1");
+                setData(edgePayload.data);
+                return;
+              }
+              if ("pool" in edgePayload && edgePayload.pool) {
+                setForbidden(false);
+                setDataSource("legacy");
+                setData(edgePayload);
+                return;
+              }
             }
           }
         }
@@ -484,6 +509,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           categoryKey,
           boardTitle,
           token,
+          forceFresh,
           signal,
         });
         if (signal?.aborted) return;
@@ -516,8 +542,8 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     const maybeRefresh = () => {
       if (controller.signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      if (Date.now() - lastLoadAtRef.current < 2_000) return;
-      void loadPool({ forceFresh: true, signal: controller.signal });
+      if (Date.now() - lastLoadAtRef.current < 30_000) return;
+      void loadPool({ signal: controller.signal });
     };
     document.addEventListener("visibilitychange", maybeRefresh);
     window.addEventListener("focus", maybeRefresh);
@@ -835,7 +861,9 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     setDonateMsg(null);
     setModalTab("donate");
     setModalOpen(true);
-    if (!data) void loadPool();
+    if (!data || (authenticated && !data.me)) {
+      void loadPool({ includePersonal: authenticated });
+    }
   };
 
   return (

@@ -49,7 +49,7 @@ const CryptoSelectedItem: React.FC<{
   const [loading, setLoading] = useState(true);
   const { login, authenticated, getAccessToken, user } = usePrivy();
   const { username, upvotedSubmissionIds } = useViewerSession();
-  const { setItemComments, activeItemBounty, setActiveItemBounty } = usePopup();
+  const { setItemComments, setItemCommentsMeta, activeItemBounty, setActiveItemBounty } = usePopup();
   const { id: routeId } = useParams<{ id: string }>();
   const id = itemIdProp ?? routeId;
   const location = useLocation();
@@ -60,9 +60,11 @@ const CryptoSelectedItem: React.FC<{
     setItemComments(undefined);
     setActiveItemBounty(null);
     if (!id) {
+      setItemCommentsMeta(null);
       setLoading(false);
       return;
     }
+    setItemCommentsMeta({ itemId: id, status: "loading" });
     setLoading(true);
     const controller = new AbortController();
     void (async () => {
@@ -71,7 +73,7 @@ const CryptoSelectedItem: React.FC<{
         const response = await apiFetch(`/items/${encodeURIComponent(id)}`, {
           method: "GET",
           token,
-          cache: "no-store",
+          cache: "default",
           signal: controller.signal,
         });
         if (response.status === 401 || response.status === 403) {
@@ -93,6 +95,7 @@ const CryptoSelectedItem: React.FC<{
         }
         setItem(data);
         setItemComments(Array.isArray(data?.comments) ? data.comments : undefined);
+        setItemCommentsMeta({ itemId: id, status: "ready" });
         if (
           data &&
           typeof data.bountyAmount === "number" &&
@@ -116,6 +119,7 @@ const CryptoSelectedItem: React.FC<{
         if (!controller.signal.aborted) {
           setItem(null);
           setItemComments(undefined);
+          setItemCommentsMeta({ itemId: id, status: "ready" });
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -124,9 +128,10 @@ const CryptoSelectedItem: React.FC<{
     return () => {
       controller.abort();
       setItemComments(undefined);
+      setItemCommentsMeta(null);
       setActiveItemBounty(null);
     };
-  }, [id, authenticated, getAccessToken, location.pathname, navigate, setItemComments, setActiveItemBounty]);
+  }, [id, authenticated, getAccessToken, location.pathname, navigate, setItemComments, setItemCommentsMeta, setActiveItemBounty]);
 
   const handleOptimisticPoints = useCallback((_itemId: string, delta: number) => {
     setItem((prev) =>

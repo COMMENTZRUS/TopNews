@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useMemo, useState, ReactNode } from "react";
 import type { ItemBountyInfo } from "../../components/commentProtocol/BountyBadge";
 
+export interface ItemCommentsMetaState {
+  itemId: string;
+  status: "loading" | "ready";
+}
+
 interface PopupContextType {
   isPopupOpen: boolean;
   setPopupOpen: (isOpen: boolean) => void;
@@ -8,6 +13,8 @@ interface PopupContextType {
   setUsernameInput: (usernameInput: string) => void;
   itemComments: string[] | undefined;
   setItemComments: (itemComments: string[] | undefined) => void;
+  itemCommentsMeta: ItemCommentsMetaState | null;
+  setItemCommentsMeta: (meta: ItemCommentsMetaState | null) => void;
   activeItemBounty: ItemBountyInfo | null;
   setActiveItemBounty: (bounty: ItemBountyInfo | null) => void;
 }
@@ -22,6 +29,7 @@ export const PopupProvider: React.FC<PopupProviderProps> = ({ children }) => {
   const [isPopupOpen, setPopupOpen] = useState<boolean>(false);
   const [usernameInput, setUsernameInput] = useState<string>("");
   const [itemComments, setItemComments] = useState<string[] | undefined>([]);
+  const [itemCommentsMeta, setItemCommentsMeta] = useState<ItemCommentsMetaState | null>(null);
   const [activeItemBounty, setActiveItemBounty] = useState<ItemBountyInfo | null>(null);
 
   const value = useMemo<PopupContextType>(
@@ -32,10 +40,12 @@ export const PopupProvider: React.FC<PopupProviderProps> = ({ children }) => {
       setUsernameInput,
       itemComments,
       setItemComments,
+      itemCommentsMeta,
+      setItemCommentsMeta,
       activeItemBounty,
       setActiveItemBounty,
     }),
-    [isPopupOpen, usernameInput, itemComments, activeItemBounty],
+    [isPopupOpen, usernameInput, itemComments, itemCommentsMeta, activeItemBounty],
   );
 
   return <PopupContext.Provider value={value}>{children}</PopupContext.Provider>;

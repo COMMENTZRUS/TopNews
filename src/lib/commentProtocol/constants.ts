@@ -307,15 +307,16 @@ export function saveCustomIndexerOrigin(origin: string | null): string | null {
 
 export function getCommentProtocolApiBase(): string {
   const fromEnv = import.meta.env.VITE_COMMENT_PROTOCOL_API_URL;
-  const trimmed = typeof fromEnv === "string" ? fromEnv.trim().replace(/\/$/, "") : "";
-  if (typeof window !== "undefined") {
-    // Always route default commentprotocol.com calls through the same-origin proxy
-    // (/api/comment-protocol) so cross-origin CORS headers cannot block comment reads/writes.
+  const trimmed = typeof fromEnv === "string" ? fromEnv.trim().replace(/\/+$/, "") : "";
+  if (import.meta.env.DEV && typeof window !== "undefined") {
+    // Local Vite dev server proxies `/api/comment-protocol` -> commentprotocol.com.
     if (!trimmed || /^https?:\/\/(www\.)?commentprotocol\.com$/i.test(trimmed)) {
       return "/api/comment-protocol";
     }
     return trimmed;
   }
+  // Production browsers connect directly to https://www.commentprotocol.com (CORS enabled)
+  // to eliminate Vercel rewrite double-proxying overhead.
   return trimmed || "https://www.commentprotocol.com";
 }
 

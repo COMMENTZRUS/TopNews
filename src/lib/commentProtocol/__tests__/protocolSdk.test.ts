@@ -472,16 +472,24 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(csp).not.toContain("http://localhost:*");
       expect(csp).not.toContain("http://127.0.0.1:*");
 
-      // M13: /assets/(.*) immutable Cache-Control rule must appear AFTER the generic static extension rule
+      // M13 + Scaling: /assets/(.*) and /sdk/(.*) immutable Cache-Control rules must appear AFTER
+      // the generic static extension rule (which also includes `.js` for boot scripts).
       const headerRules = vercelConfig.headers ?? [];
       const genericStaticIdx = headerRules.findIndex((h) =>
-        h.source.includes("(png|jpg|jpeg|webp|svg|gif|ico|css|woff2)"),
+        h.source.includes("(png|jpg|jpeg|webp|svg|gif|ico|css|js|woff2)"),
       );
       const assetsImmutableIdx = headerRules.findIndex((h) => h.source === "/assets/(.*)");
+      const sdkImmutableIdx = headerRules.findIndex((h) => h.source === "/sdk/(.*)");
       expect(genericStaticIdx).toBeGreaterThanOrEqual(0);
       expect(assetsImmutableIdx).toBeGreaterThan(genericStaticIdx);
+      expect(sdkImmutableIdx).toBeGreaterThan(genericStaticIdx);
       expect(
         headerRules[assetsImmutableIdx].headers.some(
+          (h) => h.key === "Cache-Control" && h.value.includes("immutable"),
+        ),
+      ).toBe(true);
+      expect(
+        headerRules[sdkImmutableIdx].headers.some(
           (h) => h.key === "Cache-Control" && h.value.includes("immutable"),
         ),
       ).toBe(true);
@@ -516,35 +524,18 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(redirectHosts).toContain("toptop.network");
       expect(redirectHosts).toContain("www.toptop.network");
 
-      // Preserve /api/topnews/* and /api/comment-protocol/* rewrites
+      // Scaling: Eliminate /api/topnews/* and /api/comment-protocol/* Vercel double-proxy rewrites
+      // (browsers call Railway & Comment Protocol directly via CORS).
       const rewrites = vercelConfig.rewrites ?? [];
       expect(
         rewrites.some(
           (r) =>
-            r.source === "/api/topnews/:path*" &&
-            r.destination === "https://topnews-api-production.up.railway.app/:path*",
+            r.source.startsWith("/api/topnews") ||
+            r.source.startsWith("/api/comment-protocol"),
         ),
-      ).toBe(true);
+      ).toBe(false);
       expect(
-        rewrites.some(
-          (r) =>
-            r.source === "/api/comment-protocol/api/v1/:path*" &&
-            r.destination === "https://www.commentprotocol.com/api/v1/:path*",
-        ),
-      ).toBe(true);
-      expect(
-        rewrites.some(
-          (r) =>
-            r.source === "/api/comment-protocol/api/pools/:path*" &&
-            r.destination === "https://www.commentprotocol.com/api/pools/:path*",
-        ),
-      ).toBe(true);
-      expect(
-        rewrites.some(
-          (r) =>
-            r.source === "/api/comment-protocol/api/wallets/:path*" &&
-            r.destination === "https://www.commentprotocol.com/api/wallets/:path*",
-        ),
+        rewrites.some((r) => r.source === "/(.*)" && r.destination === "/index.html"),
       ).toBe(true);
     });
   });

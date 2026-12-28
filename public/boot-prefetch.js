@@ -50,8 +50,13 @@
       dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
     } catch (e) {}
     var isDirty = dirtyUntil > Date.now();
+    var feedOrigin = isLocal
+      ? "/api/topnews/items/feed?mode="
+      : isDirty
+        ? "https://topnews-api-production.up.railway.app/items/feed?mode="
+        : "/api/edge-feed?mode=";
     var feedUrl =
-      (isLocal || isDirty ? "/api/topnews/items/feed?mode=" : "/api/edge-feed?mode=") +
+      feedOrigin +
       encodeURIComponent(mode) +
       "&cat=" +
       encodeURIComponent(cat) +
@@ -61,7 +66,7 @@
       key: key,
       fresh: isDirty,
       promise: fetch(feedUrl, {
-        credentials: "same-origin",
+        credentials: isLocal || !isDirty ? "same-origin" : "omit",
         cache: isDirty ? "no-store" : "default"
       })
         .then(function (r) {

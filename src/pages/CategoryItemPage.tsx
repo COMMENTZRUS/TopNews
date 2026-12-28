@@ -103,6 +103,7 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
                         pathPrefix={pathPrefix}
                         categoryKey={instance.categoryKey}
                         itemId={id}
+                        hasSiblingItemMeta
                         refreshSignal={refreshSignal}
                         optimisticComments={optimisticComments}
                         onTotalCountChange={setLiveCommentCount}

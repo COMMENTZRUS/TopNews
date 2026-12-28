@@ -1,11 +1,13 @@
 /**
- * Production browser base path — same-origin so the host (e.g. Vercel rewrites) can
- * reverse-proxy to Railway without CORS (see vercel.json).
+ * Direct production TopNews-API origin (CORS allowlists `https://topnews.network` and
+ * `https://www.topnews.network` in `TopNews-API/src/main.ts`), avoiding Vercel rewrite
+ * double-proxying. Override with `VITE_API_BASE_URL` (e.g. `https://api.topnews.network`)
+ * once a custom Railway API domain is provisioned.
  */
-const PRODUCTION_BROWSER_API_BASE = "/api/topnews";
+const DEFAULT_PRODUCTION_API_BASE = "https://topnews-api-production.up.railway.app";
 
 function stripTrailingSlash(s: string): string {
-  return s.replace(/\/$/, "");
+  return s.replace(/\/+$/, "");
 }
 
 /** TopNews API base URL for fetch (no trailing slash). */
@@ -17,25 +19,8 @@ export function getApiBase(): string {
 
   const fromEnv = import.meta.env.VITE_API_BASE_URL;
   if (typeof fromEnv === "string" && fromEnv.trim()) {
-    const base = stripTrailingSlash(String(fromEnv));
-    // `VITE_API_BASE_URL` is often set to Railway in CI; that triggers browser CORS unless
-    // the API allowlists every web origin. Prefer same-origin proxy whenever the env URL
-    // is on another origin (production browser only).
-    if (
-      import.meta.env.PROD &&
-      typeof window !== "undefined" &&
-      /^https?:\/\//i.test(base)
-    ) {
-      try {
-        if (new URL(base).origin !== window.location.origin) {
-          return PRODUCTION_BROWSER_API_BASE;
-        }
-      } catch {
-        /* invalid absolute URL — fall through */
-      }
-    }
-    return base;
+    return stripTrailingSlash(fromEnv.trim());
   }
 
-  return PRODUCTION_BROWSER_API_BASE;
+  return DEFAULT_PRODUCTION_API_BASE;
 }

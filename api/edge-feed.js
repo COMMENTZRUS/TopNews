@@ -3,7 +3,10 @@ export const config = {
 };
 
 const DEFAULT_API_ORIGIN = "https://topnews-api-production.up.railway.app";
-const ALLOWED_API_ORIGINS = new Set([DEFAULT_API_ORIGIN]);
+const ALLOWED_API_ORIGINS = new Set([
+  DEFAULT_API_ORIGIN,
+  "https://api.topnews.network",
+]);
 
 function resolveApiOrigin() {
   const raw =
@@ -126,9 +129,9 @@ export default async function handler(req) {
       status: 200,
       headers: {
         ...JSON_SECURITY_HEADERS,
-        "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=20",
-        "CDN-Cache-Control": "public, s-maxage=5, stale-while-revalidate=20",
-        "Vercel-CDN-Cache-Control": "public, s-maxage=5, stale-while-revalidate=20",
+        "Cache-Control": "public, max-age=0, s-maxage=20, stale-while-revalidate=60",
+        "CDN-Cache-Control": "public, s-maxage=20, stale-while-revalidate=60",
+        "Vercel-CDN-Cache-Control": "public, s-maxage=20, stale-while-revalidate=60",
         "X-Feed-Counts-Complete": "1",
       },
     });

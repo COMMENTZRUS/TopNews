@@ -31,7 +31,16 @@ function HeaderMain() {
       return;
     }
     let cancelled = false;
-    const fetchSummary = async () => {
+    let inFlight = false;
+    let lastFetchAt = 0;
+    const FOCUS_DEBOUNCE_MS = 10_000;
+
+    const fetchSummary = async (force = false) => {
+      const now = Date.now();
+      if (inFlight) return;
+      if (!force && now - lastFetchAt < FOCUS_DEBOUNCE_MS) return;
+      inFlight = true;
+      lastFetchAt = now;
       try {
         const token = await getAccessToken();
         if (!token || cancelled) return;
@@ -48,34 +57,36 @@ function HeaderMain() {
         }
       } catch {
         /* ignore */
+      } finally {
+        inFlight = false;
       }
     };
 
-    void fetchSummary();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void fetchSummary();
+    void fetchSummary(true);
+    const onActive = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void fetchSummary(false);
     };
-    const onFocus = () => void fetchSummary();
     const onNotificationsUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ unreadCount?: number }>).detail;
       if (typeof detail?.unreadCount === "number") {
         setUnreadAlerts(Math.max(0, detail.unreadCount));
       } else {
-        void fetchSummary();
+        void fetchSummary(true);
       }
     };
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void fetchSummary();
+      if (document.visibilityState === "visible") void fetchSummary(true);
     }, 60_000);
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onActive);
+    window.addEventListener("focus", onActive);
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onActive);
+      window.removeEventListener("focus", onActive);
       window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
     };
   }, [authenticated, user?.id, getAccessToken]);

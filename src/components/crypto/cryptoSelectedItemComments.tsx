@@ -35,6 +35,7 @@ const SelectedItemComments: React.FC<{
   pathPrefix?: string;
   categoryKey?: string;
   itemId?: string;
+  hasSiblingItemMeta?: boolean;
   refreshSignal?: number;
   optimisticComments?: LegacyComment[];
   onTotalCountChange?: (totalCount: number) => void;
@@ -42,6 +43,7 @@ const SelectedItemComments: React.FC<{
   pathPrefix: pathPrefixProp,
   categoryKey: categoryKeyProp,
   itemId: itemIdProp,
+  hasSiblingItemMeta = false,
   refreshSignal = 0,
   optimisticComments = EMPTY_OPTIMISTIC,
   onTotalCountChange,
@@ -69,7 +71,7 @@ const SelectedItemComments: React.FC<{
 
   const { authenticated, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds } = useViewerSession();
-  const { itemComments, activeItemBounty, setActiveItemBounty } = usePopup();
+  const { itemComments, itemCommentsMeta, activeItemBounty, setActiveItemBounty } = usePopup();
 
   const getAccessTokenRef = useRef(getAccessToken);
   getAccessTokenRef.current = getAccessToken;
@@ -77,7 +79,14 @@ const SelectedItemComments: React.FC<{
   const onTotalCountChangeRef = useRef(onTotalCountChange);
   onTotalCountChangeRef.current = onTotalCountChange;
 
-  // M7: Derive a stable string key for legacy IDs so array reference churn doesn't re-fetch 2-3x on mount.
+  // M7 + Scaling: Wait for sibling `CryptoSelectedItem` metadata load for the same `routeItemId`
+  // so `fetchItemThreadComments` runs ONCE per item with legacy IDs instead of firing twice.
+  const waitingForItemMeta =
+    Boolean(routeItemId) &&
+    (hasSiblingItemMeta
+      ? !(itemCommentsMeta?.itemId === routeItemId && itemCommentsMeta?.status === "ready")
+      : itemCommentsMeta?.itemId === routeItemId && itemCommentsMeta?.status === "loading");
+
   const legacyCommentIds = useMemo(
     () => (Array.isArray(itemComments) && itemComments.length > 0 ? itemComments : null),
     [itemComments],
@@ -106,6 +115,10 @@ const SelectedItemComments: React.FC<{
   }, [threadSort, threadFilter]);
 
   useEffect(() => {
+    if (waitingForItemMeta) {
+      setThreadLoaded(false);
+      return;
+    }
     let cancelled = false;
     setThreadLoaded(false);
     void (async () => {
@@ -147,6 +160,7 @@ const SelectedItemComments: React.FC<{
       cancelled = true;
     };
   }, [
+    waitingForItemMeta,
     resolvedPathPrefix,
     routeItemId,
     categoryKeyProp,
