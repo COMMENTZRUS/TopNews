@@ -153,6 +153,18 @@ function mergeUnifiedPool(l1Json, legacyJson, categoryKey, boardTitle) {
   };
 }
 
+function fetchWithTimeout(url, init, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, {
+    ...init,
+    // Vercel Edge Runtime (workerd) only supports "manual" | "follow" (throws on "error").
+    // Combined with `!upstream.ok`, "manual" blocks all 3xx redirects without following them.
+    redirect: "manual",
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timer));
+}
+
 export default async function handler(req) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response(JSON.stringify({ error: "Method not allowed" }), {
@@ -194,21 +206,22 @@ export default async function handler(req) {
     if (unified) {
       const topicKey = `topnews:${cat.toLowerCase()}`;
       const [l1Res, legacyRes] = await Promise.all([
-        fetch(
+        fetchWithTimeout(
           `${COMMENT_PROTOCOL_ORIGIN}/api/pools/board/${encodeURIComponent(topicKey)}?label=${encodeURIComponent(label)}`,
           {
             method: "GET",
             headers: { Accept: "application/json" },
-            redirect: "error",
-            signal: AbortSignal.timeout(8000),
           },
+          8000,
         ).catch(() => null),
-        fetch(`${API_ORIGIN}/pools/${encodeURIComponent(cat)}`, {
-          method: "GET",
-          headers: { Accept: "application/json" },
-          redirect: "error",
-          signal: AbortSignal.timeout(8000),
-        }).catch(() => null),
+        fetchWithTimeout(
+          `${API_ORIGIN}/pools/${encodeURIComponent(cat)}`,
+          {
+            method: "GET",
+            headers: { Accept: "application/json" },
+          },
+          8000,
+        ).catch(() => null),
       ]);
 
       const l1Json = l1Res?.ok ? await l1Res.json().catch(() => null) : null;
@@ -242,12 +255,14 @@ export default async function handler(req) {
       });
     }
 
-    const upstream = await fetch(`${API_ORIGIN}/pools/${encodeURIComponent(cat)}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(8000),
-    });
+    const upstream = await fetchWithTimeout(
+      `${API_ORIGIN}/pools/${encodeURIComponent(cat)}`,
+      {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      },
+      8000,
+    );
 
     if (!upstream.ok) {
       return new Response(JSON.stringify({ error: "Upstream pool error" }), {

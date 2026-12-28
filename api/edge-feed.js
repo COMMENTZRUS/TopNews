@@ -40,6 +40,18 @@ const JSON_SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
+function fetchWithTimeout(url, init, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, {
+    ...init,
+    // Vercel Edge Runtime (workerd) only supports "manual" | "follow" (throws on "error").
+    // Combined with `!upstream.ok`, "manual" blocks all 3xx redirects without following them.
+    redirect: "manual",
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timer));
+}
+
 export default async function handler(req) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response(JSON.stringify({ error: "Method not allowed" }), {
@@ -91,12 +103,14 @@ export default async function handler(req) {
   if (cat) upstreamParams.set("cat", cat);
 
   try {
-    const upstream = await fetch(`${API_ORIGIN}/items/feed?${upstreamParams.toString()}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(8000),
-    });
+    const upstream = await fetchWithTimeout(
+      `${API_ORIGIN}/items/feed?${upstreamParams.toString()}`,
+      {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      },
+      8000,
+    );
 
     if (!upstream.ok) {
       return new Response(JSON.stringify({ error: "Upstream feed error" }), {
