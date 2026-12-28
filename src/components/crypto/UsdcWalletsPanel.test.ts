@@ -349,7 +349,7 @@ describe("UsdcWalletsPanel & boot-ftdp SPA regressions (H-17, H-19, M-18, M-19, 
         init: vi.fn((cfg: { consentFlags: string }) => {
           currentConsent = cfg.consentFlags;
           events.push(`init:${currentConsent}`);
-          // Simulate ftdp-snippet-v1.5.1.js patching history.pushState inside init()
+          // Simulate ftdp-snippet-v1.7.0.js patching history.pushState inside init()
           const prevPush = window.history.pushState;
           window.history.pushState = function (...args: Parameters<History["pushState"]>) {
             const ret = prevPush.apply(this, args);
@@ -366,7 +366,7 @@ describe("UsdcWalletsPanel & boot-ftdp SPA regressions (H-17, H-19, M-18, M-19, 
       const bootCode = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
       (0, eval)(bootCode);
 
-      expect(events[0]).toBe("init:11");
+      expect(events[0]).toBe("init:15");
 
       // Navigate into every sensitive route via SPA pushState -> FTDP must see consent=0!
       for (const path of [
@@ -384,11 +384,11 @@ describe("UsdcWalletsPanel & boot-ftdp SPA regressions (H-17, H-19, M-18, M-19, 
       }
 
       // Leaving sensitive route back to /crypto must keep consent=0 during FTDP route-exit flush,
-      // then restore consent=11 AFTER the transition completes!
+      // then restore consent=15 AFTER the transition completes!
       events.length = 0;
       window.history.pushState({}, "", "/crypto");
       expect(events).toContain("ftdp-spa:/crypto:consent=0");
-      expect(currentConsent).toBe("11");
+      expect(currentConsent).toBe("15");
     } finally {
       window.history.pushState = origPush;
       window.history.replaceState = origReplace;

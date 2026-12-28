@@ -127,10 +127,11 @@ export default function PrivacyPage() {
             <a href="https://fairtradedata.org/" target="_blank" rel="noopener noreferrer">
               Fair Trade Data Protocol (FTDP)
             </a>{" "}
-            SDK (<code>fairtradedata.org</code>) configured with{" "}
-            <code>forms: false, cookies: false</code> to capture only anonymous page views, clicks,
-            and scroll depth for privacy-safe ad cohorts—collecting zero form inputs, zero cookies,
-            and zero personally identifiable information (PII).
+            v1.7.0 Free Compliance Suite SDK (<code>fairtradedata.org</code>) to capture anonymous
+            page views, clicks, scroll depth, search/form telemetry, and safe non-PII first-party
+            attribution signals for privacy-safe ad cohorts and compliance proofs—with built-in
+            redaction of credentials/tokens/payment fields and automatic suppression on account,
+            wallet, DM, notification, and admin routes.
           </li>
           <li>
             <strong>Technical &amp; security logs.</strong> Our hosting, CDN, and API infrastructure

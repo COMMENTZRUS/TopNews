@@ -109,7 +109,7 @@ function App() {
     if (typeof win.__tnSyncFtdpConsent === "function") {
       win.__tnSyncFtdpConsent(location.pathname);
     } else if (typeof win.FTDP?.setConsent === "function") {
-      win.FTDP.setConsent(FTDP_SENSITIVE_ROUTE_RE.test(location.pathname || "/") ? "0" : "11");
+      win.FTDP.setConsent(FTDP_SENSITIVE_ROUTE_RE.test(location.pathname || "/") ? "0" : "15");
     }
   }, [location.pathname]);
   return (

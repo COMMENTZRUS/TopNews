@@ -540,8 +540,8 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
     });
   });
 
-  describe("index.html CSP + self-hosted FTDP SRI + zero-PII autoCapture & workflow hardening", () => {
-    it("externalizes all boot scripts, self-hosts immutable FTDP snippet with exact sha384 SRI, skips wallet/admin routes, and preserves zero-PII autoCapture (H-V3-3, M-4)", () => {
+  describe("index.html CSP + self-hosted FTDP v1.7.0 SRI + Free Compliance Suite & workflow hardening", () => {
+    it("externalizes all boot scripts, self-hosts immutable FTDP v1.7.0 snippet with exact sha384 SRI before </head>, skips wallet/admin routes, and configures Free Compliance Suite (H-V3-3, M-4)", () => {
       const indexHtml = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
       // M-15: No inline executable <script> bodies in index.html
       const scriptBodies = Array.from(indexHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))
@@ -549,21 +549,23 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         .filter((body) => body.length > 0);
       expect(scriptBodies).toEqual([]);
 
-      // H-V3-3: Self-hosted immutable FTDP snippet under public/sdk/ with exact matching sha384 SRI
-      const snippetPath = resolve(process.cwd(), "public/sdk/ftdp-snippet-v1.5.1.js");
+      // H-V3-3: Self-hosted immutable FTDP v1.7.0 snippet under public/sdk/ with exact matching sha384 SRI
+      const snippetPath = resolve(process.cwd(), "public/sdk/ftdp-snippet-v1.7.0.js");
       expect(existsSync(snippetPath)).toBe(true);
       const snippetBytes = readFileSync(snippetPath);
       expect(snippetBytes.length).toBeGreaterThan(0);
       const expectedSri = `sha384-${createHash("sha384").update(snippetBytes).digest("base64")}`;
 
       expect(indexHtml).not.toContain("https://fairtradedata.org/sdk/ftdp-snippet.js");
-      const ftdpTagMatch = indexHtml.match(
-        /<script\s+[^>]*src="\/sdk\/ftdp-snippet-v1\.5\.1\.js"[^>]*>/,
+      const headHtml = indexHtml.split("</head>")[0] ?? "";
+      const ftdpTagMatch = headHtml.match(
+        /<script\s+[^>]*src="\/sdk\/ftdp-snippet-v1\.7\.0\.js"[^>]*>/,
       );
       expect(ftdpTagMatch).not.toBeNull();
       expect(ftdpTagMatch![0]).toContain(`integrity="${expectedSri}"`);
       expect(ftdpTagMatch![0]).toContain('crossorigin="anonymous"');
       expect(ftdpTagMatch![0]).toContain("defer");
+      expect(headHtml).toContain('<script src="/boot-ftdp.js" defer></script>');
 
       const bootFtdp = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
       const autoCaptureMatch = bootFtdp.match(/autoCapture\s*:\s*\{([\s\S]*?)\}/);
@@ -572,14 +574,25 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(block).toMatch(/pageViews\s*:\s*true/);
       expect(block).toMatch(/clicks\s*:\s*true/);
       expect(block).toMatch(/scrollDepth\s*:\s*true/);
-      expect(block).toMatch(/forms\s*:\s*false/);
-      expect(block).toMatch(/cookies\s*:\s*false/);
+      expect(block).toMatch(/forms\s*:\s*true/);
+      expect(block).toMatch(/cookies\s*:\s*true/);
+      expect(bootFtdp).toMatch(/namespace\s*:\s*"topnews\.net"/);
+      expect(bootFtdp).toMatch(/consentFlags\s*:\s*"15"/);
+      expect(bootFtdp).toMatch(/plan\s*:\s*"free-community"/);
+      expect(bootFtdp).toMatch(/policyVersion\s*:\s*"2026-04"/);
+      expect(bootFtdp).toMatch(/jurisdiction\s*:\s*"AUTO"/);
+      expect(bootFtdp).toMatch(/defaultListSlug\s*:\s*"default-contacts"/);
       expect(bootFtdp).toMatch(/profile\|admin\|humanity/);
       expect(bootFtdp).toMatch(/messages/);
       expect(bootFtdp).toMatch(/notifications/);
       expect(bootFtdp).toMatch(/setConsent/);
       expect(bootFtdp).toMatch(/pushState/);
       expect(bootFtdp).toMatch(/popstate/);
+
+      // Verify vercel.json CSP allows fairtradedata.org (script-src) and ftdp-node-production.up.railway.app (connect-src)
+      const vercelJson = readFileSync(resolve(process.cwd(), "vercel.json"), "utf8");
+      expect(vercelJson).toContain("https://fairtradedata.org");
+      expect(vercelJson).toContain("https://ftdp-node-production.up.railway.app");
     });
 
     it("enforces persist-credentials: false on every actions/checkout step in GitHub workflows (L-V3-17)", () => {

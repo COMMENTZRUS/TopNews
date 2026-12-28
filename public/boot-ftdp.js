@@ -37,7 +37,7 @@
       initFtdp();
       return;
     }
-    setConsentSafe("11");
+    setConsentSafe("15");
   }
 
   function installHistoryGuard() {
@@ -77,7 +77,7 @@
     if (postPopstateInstalled) return;
     postPopstateInstalled = true;
     // Runs AFTER FTDP's own popstate listener so leaving a sensitive route keeps consent "0"
-    // during FTDP's route-exit flush and only restores "11" once on a non-sensitive route.
+    // during FTDP's route-exit flush and only restores "15" once on a non-sensitive route.
     window.addEventListener("popstate", function () {
       syncFtdpConsentForPath(window.location.pathname);
     });
@@ -89,7 +89,7 @@
       return;
     }
     if (initialized) {
-      setConsentSafe("11");
+      setConsentSafe("15");
       return;
     }
     if (window.FTDP && typeof window.FTDP.init === "function") {
@@ -98,16 +98,22 @@
       window.FTDP.init({
         endpoint: "https://ftdp-node-production.up.railway.app",
         deploymentId: "0xaaeacf84f85627f6c94760b41d5592e0917a866f3c293997c1459eb17365fbe4",
-        namespace: "topnews.network",
-        consentFlags: "11", // Anonymous browsing & privacy-safe ad cohorts (zero PII)
+        namespace: "topnews.net",
+        consentFlags: "15",
         payoutRail: "solana-usdc",
         contributorSolanaWallet: "dga7yi2pqYoMghGa21GrikdGiHNXZirx9gKSHfGRFmr",
         autoCapture: {
           pageViews: true,
           clicks: true,
           scrollDepth: true,
-          forms: false,
-          cookies: false
+          forms: true,
+          cookies: true
+        },
+        compliance: {
+          plan: "free-community",
+          policyVersion: "2026-04",
+          jurisdiction: "AUTO",
+          defaultListSlug: "default-contacts"
         }
       });
       installHistoryGuard();
