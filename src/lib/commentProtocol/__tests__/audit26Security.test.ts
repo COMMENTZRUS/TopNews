@@ -581,14 +581,13 @@ describe("Audit26 Core Frontend Security & Integrity Fixes", () => {
   });
 
   describe("L-1 + M-30 + L-13: Header mobile CSS, CI action SHA pins & package.json overrides", () => {
-    it("includes tablet wrapping (<=750px) and mobile profile truncation (<=640px) in public/news.css", () => {
+    it("preserves the classic single-row mobile header without flex split or profile truncation in public/news.css", () => {
       const css = readFileSync(resolve(process.cwd(), "public/news.css"), "utf8");
       expect(css).toMatch(
-        /@media only screen and \(max-width:\s*750px\)[\s\S]*?\.tn-header-bar-left[\s\S]*?white-space:\s*normal/,
+        /@media only screen and \(max-width:\s*640px\)[\s\S]*?\.tn-header-bar-left[\s\S]*?white-space:\s*normal/,
       );
-      expect(css).toMatch(
-        /\.tn-header-bar-right a\[href="\/profile"\][\s\S]*?max-width:\s*105px[\s\S]*?text-overflow:\s*ellipsis/,
-      );
+      expect(css).not.toContain(".tn-header-bar-row--with-mid");
+      expect(css).not.toMatch(/a\[href="\/profile"\][\s\S]*?text-overflow:\s*ellipsis/);
     });
 
     it("pins all third-party GitHub Actions to 40-char commit SHAs with persist-credentials: false and npm audit", () => {

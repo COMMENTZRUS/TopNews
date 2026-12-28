@@ -266,25 +266,9 @@ export function HnPageShell({
         <tbody>
           <tr>
             <td style={{ backgroundColor: barBg }}>
-              <table
-                className={
-                  navMid
-                    ? "tn-header-bar-table tn-header-bar-table--with-mid"
-                    : "tn-header-bar-table"
-                }
-                cellPadding={0}
-                cellSpacing={0}
-                width="100%"
-                style={{ padding: "2px" }}
-              >
+              <table cellPadding={0} cellSpacing={0} width="100%" style={{ padding: "2px" }}>
                 <tbody>
-                  <tr
-                    className={
-                      navMid
-                        ? "tn-header-bar-row tn-header-bar-row--with-mid"
-                        : "tn-header-bar-row"
-                    }
-                  >
+                  <tr>
                     <td
                       className={navMid ? "tn-header-bar-left" : undefined}
                       style={{ lineHeight: "12pt", height: "18px" }}
