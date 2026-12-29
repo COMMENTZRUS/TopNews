@@ -91,6 +91,8 @@ function HeaderMain() {
     };
   }, [authenticated, user?.id, getAccessToken]);
 
+  const isIdentityFallback =
+    !username && !(usernameLoading || !usernameMissing) && Boolean(user?.email?.address || user?.wallet?.address);
   const profileLabel =
     username ||
     (usernameLoading || !usernameMissing
@@ -152,7 +154,12 @@ function HeaderMain() {
             )}
           </Link>{" "}
           |{" "}
-          <Link style={{ color: "white" }} to="/profile" title={profileLabel}>
+          <Link
+            style={{ color: "white" }}
+            to="/profile"
+            title={isIdentityFallback ? "Profile" : profileLabel}
+            data-clarity-mask={isIdentityFallback ? "true" : undefined}
+          >
             {profileLabel}
           </Link>
         </>

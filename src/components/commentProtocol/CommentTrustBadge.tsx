@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   buildSafeSolscanTxUrl,
+  getCommentProtocolApiBase,
   isValidSolanaTxSig,
   loadCustomIndexerOrigin,
   safeArweaveUrl,
@@ -193,7 +194,7 @@ export function CommentTrustBadge({
   };
 
   const customIndexerOrigin = loadCustomIndexerOrigin();
-  const proofBase = customIndexerOrigin ?? PASSPORT_BASE;
+  const proofBase = (customIndexerOrigin ?? getCommentProtocolApiBase()).replace(/\/+$/, "");
   const proofUrl = commentId
     ? `${proofBase}/api/v1/comment/${encodeURIComponent(commentId)}/proof`
     : null;
@@ -266,7 +267,7 @@ export function CommentTrustBadge({
         </div>
       ) : null}
 
-      {merkleVerified ? (
+      {merkleVerified && !isTampered ? (
         <div style={rowStyle}>
           <span style={{ color: "#14b87a" }}>✓</span>
           <span>Merkle proof verified</span>
@@ -303,7 +304,9 @@ export function CommentTrustBadge({
 
       {resolvedArweaveUrl ? (
         <div style={rowStyle}>
-          <span style={{ color: "#14b87a" }}>✓</span>
+          <span style={{ color: isTampered ? "#d92626" : "#14b87a" }}>
+            {isTampered ? "⚠" : "✓"}
+          </span>
           <a
             href={resolvedArweaveUrl}
             target="_blank"
@@ -337,14 +340,18 @@ export function CommentTrustBadge({
 
       {human ? (
         <div style={rowStyle}>
-          <span style={{ color: "#14b87a" }}>✓</span>
+          <span style={{ color: isTampered ? "#666" : "#14b87a" }}>
+            {isTampered ? "•" : "✓"}
+          </span>
           <span>Human verified</span>
         </div>
       ) : null}
 
       {hasActiveStake ? (
         <div style={rowStyle}>
-          <span style={{ color: "#14b87a" }}>✓</span>
+          <span style={{ color: isTampered ? "#666" : "#14b87a" }}>
+            {isTampered ? "•" : "✓"}
+          </span>
           <span>Reputation staked</span>
         </div>
       ) : null}

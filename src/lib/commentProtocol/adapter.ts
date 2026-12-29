@@ -156,6 +156,7 @@ export async function verifyLegacyCommentTreeLocally(
           leafHash: c.leafHash,
           leafIndex: c.leafIndex,
           merkleProof: c.merkleProof,
+          treeSize: c.treeSize,
           arweaveTxId: c.arweaveTxId,
           source: c.source,
         },
@@ -1566,18 +1567,19 @@ async function resolveHeadlineAnchorFromThread(
   const hash = await computeTargetHashAsync(target.type, target.id);
   const oldestClient = buildThreadReadClient(getCommentProtocolApiBase(), { sort: "oldest" });
   const nodes = (await oldestClient.fetchThread(hash, TOPNEWS_APP_ID)) as ProtocolCommentNode[];
-  const headlineNode = nodes.find((n) => n.client === HEADLINE_COMMENT_CLIENT) ?? null;
-  if (!headlineNode || !headlineNode.id || !headlineNode.cid) {
-    return null;
-  }
-  const nodeAuthor = (
-    headlineNode.authorUsername ??
-    headlineNode.authorUser?.username ??
-    ""
-  )
-    .trim()
-    .toLowerCase();
-  if (!nodeAuthor || nodeAuthor !== expectedAuthor) {
+  const headlineNode =
+    nodes.find((n) => {
+      if (n.client !== HEADLINE_COMMENT_CLIENT || !n.id || !n.cid) return false;
+      const nodeAuthor = (
+        n.authorUsername ??
+        n.authorUser?.username ??
+        ""
+      )
+        .trim()
+        .toLowerCase();
+      return Boolean(nodeAuthor && nodeAuthor === expectedAuthor);
+    }) ?? null;
+  if (!headlineNode) {
     return null;
   }
   return { id: headlineNode.id, cid: headlineNode.cid };

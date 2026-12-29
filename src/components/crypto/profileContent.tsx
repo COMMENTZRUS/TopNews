@@ -732,7 +732,11 @@ const IndexCurrentUser: React.FC = () => {
   }
 
   return (
-    <div style={{ fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}>
+    <div
+      data-clarity-mask="true"
+      data-ftdp-ignore="true"
+      style={{ fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}
+    >
       {/* 1. Profile Header & Quick Navigation Bar */}
       <div
         style={{
@@ -949,6 +953,7 @@ const IndexCurrentUser: React.FC = () => {
 
         <form
           onSubmit={handleQuickDm}
+          data-ftdp-ignore="true"
           style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}
         >
           <input

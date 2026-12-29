@@ -16,6 +16,7 @@ import {
 } from "@commentzrus/protocol-sdk/browser";
 import { clearHeadlineProtocolCache } from "../../lib/commentProtocol/adapter";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
+import { clearRichMansGrantCache } from "../../lib/richMansGrantCache";
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
 
@@ -104,6 +105,7 @@ interface AuthBridgeContextValue {
 }
 
 const UPVOTED_COMMENTS_KEY_PREFIX = "tn:upvotedComments:";
+const USERNAME_CACHE_KEY_PREFIX = "tn:username:";
 const MAX_STORED_UPVOTED_COMMENTS = 500;
 
 function readStoredUpvotedComments(ownerId: string | null | undefined): string[] {
@@ -153,6 +155,23 @@ function clearAllStoredUpvotedComments(): void {
   }
 }
 
+function clearAllStoredUsernames(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(USERNAME_CACHE_KEY_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) {
+      localStorage.removeItem(k);
+    }
+    localStorage.removeItem("username");
+  } catch {
+    /* ignore */
+  }
+}
+
 function hasStoredPrivySession(): boolean {
   if (typeof window === "undefined") return false;
   try {
@@ -162,6 +181,12 @@ function hasStoredPrivySession(): boolean {
     }
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
+      if (key && key.startsWith(USERNAME_CACHE_KEY_PREFIX)) {
+        const val = localStorage.getItem(key);
+        if (val && val !== "null" && val.trim() !== "") {
+          return true;
+        }
+      }
       if (key && key.startsWith("privy:")) {
         const val = localStorage.getItem(key);
         if (val && val !== "null" && val !== "false" && val !== "[]") {
@@ -175,13 +200,32 @@ function hasStoredPrivySession(): boolean {
   return false;
 }
 
-function readCachedUsername(): string | null {
-  if (typeof window === "undefined") return null;
+function readCachedUsername(privyUserId: string | null | undefined): string | null {
+  if (!privyUserId || typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem("username");
+    const raw = localStorage.getItem(`${USERNAME_CACHE_KEY_PREFIX}${privyUserId}`);
     return raw && raw !== "null" && raw.trim() ? raw.trim() : null;
   } catch {
     return null;
+  }
+}
+
+function writeCachedUsername(privyUserId: string | null | undefined, name: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (privyUserId) {
+      const key = `${USERNAME_CACHE_KEY_PREFIX}${privyUserId}`;
+      if (name) {
+        localStorage.setItem(key, name);
+      } else {
+        localStorage.removeItem(key);
+      }
+    }
+    if (!name) {
+      localStorage.removeItem("username");
+    }
+  } catch {
+    /* ignore */
   }
 }
 
@@ -273,7 +317,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [authenticated, setAuthenticated] = useState(false);
   const [user, setUser] = useState<AuthUserLike | null>(null);
   const [wallets, setWallets] = useState<WalletLike[]>([]);
-  const [username, setUsername] = useState<string | null>(() => readCachedUsername());
+  const [username, setUsername] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [usernameLoading, setUsernameLoading] = useState(false);
   const [usernameMissing, setUsernameMissing] = useState(false);
@@ -372,11 +416,8 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (switchedAccounts) {
         clearWebDelegatedSession();
         clearWatchdogPosts();
-        try {
-          localStorage.removeItem("username");
-        } catch {
-          /* ignore */
-        }
+        clearRichMansGrantCache();
+        clearAllStoredUsernames();
         setUsername(null);
         setUserId(null);
         setUsernameLoading(false);
@@ -516,8 +557,9 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       clearWatchdogPosts();
       clearHeadlineProtocolCache();
       clearAllStoredUpvotedComments();
+      clearRichMansGrantCache();
+      clearAllStoredUsernames();
       try {
-        localStorage.removeItem("username");
         localStorage.removeItem("SelectedUser");
         localStorage.removeItem("selectedItem");
         localStorage.removeItem("selectedJob");
@@ -609,15 +651,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setUserId(id ? String(id) : null);
     }
     setUsernameMissing(false);
-    try {
-      if (clean) {
-        localStorage.setItem("username", clean);
-      } else {
-        localStorage.removeItem("username");
-      }
-    } catch {
-      /* ignore */
-    }
+    writeCachedUsername(ownerIdRef.current, clean);
   }, []);
 
   const setEmailCompleted = useCallback(() => {
@@ -626,68 +660,68 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const resolveUsername = useCallback(async (): Promise<string | null> => {
     const privyId = user?.id;
-    if (authenticated && privyId) {
-      if (usernameFetchPromiseRef.current) {
-        return usernameFetchPromiseRef.current;
-      }
-      const gen = authGenRef.current;
-      let p: Promise<string | null> | null = null;
-      p = (async () => {
-        setUsernameLoading(true);
-        try {
-          const token = await actionsRef.current.getAccessToken();
-          if (authGenRef.current !== gen) return null;
-          if (!token) return readCachedUsername();
-          const res = await apiFetch("/users/me", { token });
-          if (authGenRef.current !== gen) return null;
-          if (res.ok) {
-            const rawText = await res.text();
-            if (authGenRef.current !== gen) return null;
-            const doc = (rawText ? JSON.parse(rawText) : null) as {
-              id?: string;
-              username?: string;
-              email?: string;
-              upvotedSubmissions?: unknown[];
-            } | null;
-            const fetched = String(doc?.username || "").trim();
-            const fetchedEmail = String(doc?.email || "").trim();
-            if (doc?.id) setUserId(String(doc.id));
-            if (Array.isArray(doc?.upvotedSubmissions)) {
-              const merged = new Set<string>(doc.upvotedSubmissions.map((id) => String(id)));
-              for (const cid of readStoredUpvotedComments(privyId)) {
-                merged.add(cid);
-              }
-              setUpvotedSubmissionIds(merged);
-            }
-            if (fetched) {
-              setCachedUsername(fetched, doc?.id ? String(doc.id) : undefined);
-              setEmailMissing(!fetchedEmail);
-              return fetched;
-            }
-            // Clear stale localStorage("username") BEFORE setting usernameMissing so
-            // mandatory onboarding (`usernameMissing && !username`) is never blocked.
-            setCachedUsername(null, null);
-            setEmailMissing(false);
-            setUsernameMissing(true);
-            return null;
-          }
-          // Transient error (5xx / 429 / 401): do NOT force account creation popup for existing users.
-          return authGenRef.current === gen ? readCachedUsername() : null;
-        } catch {
-          return authGenRef.current === gen ? readCachedUsername() : null;
-        } finally {
-          if (authGenRef.current === gen) {
-            setUsernameLoading(false);
-          }
-          if (usernameFetchPromiseRef.current === p) {
-            usernameFetchPromiseRef.current = null;
-          }
-        }
-      })();
-      usernameFetchPromiseRef.current = p;
-      return p;
+    if (!authenticated || !privyId) {
+      return null;
     }
-    return readCachedUsername();
+    if (usernameFetchPromiseRef.current) {
+      return usernameFetchPromiseRef.current;
+    }
+    const gen = authGenRef.current;
+    let p: Promise<string | null> | null = null;
+    p = (async () => {
+      setUsernameLoading(true);
+      try {
+        const token = await actionsRef.current.getAccessToken();
+        if (authGenRef.current !== gen) return null;
+        if (!token) return readCachedUsername(privyId);
+        const res = await apiFetch("/users/me", { token });
+        if (authGenRef.current !== gen) return null;
+        if (res.ok) {
+          const rawText = await res.text();
+          if (authGenRef.current !== gen) return null;
+          const doc = (rawText ? JSON.parse(rawText) : null) as {
+            id?: string;
+            username?: string;
+            email?: string;
+            upvotedSubmissions?: unknown[];
+          } | null;
+          const fetched = String(doc?.username || "").trim();
+          const fetchedEmail = String(doc?.email || "").trim();
+          if (doc?.id) setUserId(String(doc.id));
+          if (Array.isArray(doc?.upvotedSubmissions)) {
+            const merged = new Set<string>(doc.upvotedSubmissions.map((id) => String(id)));
+            for (const cid of readStoredUpvotedComments(privyId)) {
+              merged.add(cid);
+            }
+            setUpvotedSubmissionIds(merged);
+          }
+          if (fetched) {
+            setCachedUsername(fetched, doc?.id ? String(doc.id) : undefined);
+            setEmailMissing(!fetchedEmail);
+            return fetched;
+          }
+          // Clear stale cached username BEFORE setting usernameMissing so
+          // mandatory onboarding (`usernameMissing && !username`) is never blocked.
+          setCachedUsername(null, null);
+          setEmailMissing(false);
+          setUsernameMissing(true);
+          return null;
+        }
+        // Transient error (5xx / 429 / 401): do NOT force account creation popup for existing users.
+        return authGenRef.current === gen ? readCachedUsername(privyId) : null;
+      } catch {
+        return authGenRef.current === gen ? readCachedUsername(privyId) : null;
+      } finally {
+        if (authGenRef.current === gen) {
+          setUsernameLoading(false);
+        }
+        if (usernameFetchPromiseRef.current === p) {
+          usernameFetchPromiseRef.current = null;
+        }
+      }
+    })();
+    usernameFetchPromiseRef.current = p;
+    return p;
   }, [authenticated, user?.id, setCachedUsername]);
 
   // Fetch self profile + upvoted IDs once whenever authenticated user changes.
@@ -700,6 +734,10 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       upvotedFetchPromiseRef.current = null;
     }
     if (authenticated && user?.id) {
+      const cached = readCachedUsername(user.id);
+      if (cached) {
+        setUsername((prev) => prev ?? cached);
+      }
       const storedComments = readStoredUpvotedComments(user.id);
       if (storedComments.length > 0) {
         setUpvotedSubmissionIds((prev) => {
@@ -719,11 +757,8 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       clearWebDelegatedSession();
       clearWatchdogPosts();
       clearHeadlineProtocolCache();
-      try {
-        localStorage.removeItem("username");
-      } catch {
-        /* ignore */
-      }
+      clearRichMansGrantCache();
+      clearAllStoredUsernames();
     }
   }, [authenticated, user?.id, privyReady, resolveUsername]);
 

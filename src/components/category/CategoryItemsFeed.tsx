@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { useItemVote } from "../../hooks/useItemVote";
 import { SublineModerationLink } from "../ModerationAnchors";
-import { apiFetch } from "../../lib/apiClient";
+import { apiFetch, isAbortError } from "../../lib/apiClient";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import {
   CLIENT_FEED_FRESH_MS,
@@ -81,6 +81,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     return hit ? hit.items : [];
   });
   const [loading, setLoading] = useState<boolean>(() => items.length === 0);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_COUNT);
 
   const { login, authenticated, getAccessToken, user } = usePrivy();
@@ -107,6 +109,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     const cached = isGatedCategory ? undefined : readCachedFeed(mode, feedKey, currentPage);
     const hasFreshCache = Boolean(cached && Date.now() - cached.at < CLIENT_FEED_FRESH_MS);
 
+    setPageError(null);
     if (cached) {
       startTransition(() => setItems(cached.items));
       setLoading(false);
@@ -121,15 +124,19 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         const token = gatedAuthReady ? await getAccessTokenRef.current() : null;
         const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal, token);
         if (controller.signal.aborted || mutatingCountRef.current > 0) return;
+        setPageError(null);
         startTransition(() => setItems(data));
-      } catch {
-        /* aborted or transient network error */
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        if (!silent) {
+          setPageError("Could not load stories right now. Please try again.");
+        }
       } finally {
         if (!silent && !controller.signal.aborted) setLoading(false);
       }
     };
 
-    if (!hasFreshCache) {
+    if (!hasFreshCache || retryTick > 0) {
       void loadLatest(false);
     }
 
@@ -153,7 +160,14 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       document.removeEventListener("visibilitychange", maybeRefresh);
       if (pollInterval !== undefined) window.clearInterval(pollInterval);
     };
-  }, [feedKey, isGatedCategory, mode, currentPage, gatedAuthReady]);
+  }, [feedKey, isGatedCategory, mode, currentPage, gatedAuthReady, retryTick]);
+
+  const handlePageChange = useCallback((nextPage: number) => {
+    setCurrentPage(Math.max(0, nextPage));
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
 
   const handleOptimisticPoints = useCallback((id: string, delta: number) => {
     setItems((prev) =>
@@ -240,7 +254,34 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       {loading && items.length === 0 ? (
         <div style={{ padding: "12px 16px", fontSize: "12px", color: "#666" }}>Loading stories...</div>
       ) : null}
-      <table id="container" style={{ width: "100%" }}>
+      {pageError ? (
+        <div
+          role="alert"
+          style={{
+            padding: "8px 14px",
+            margin: "6px 0",
+            fontSize: "11.5px",
+            color: "#b00020",
+            backgroundColor: "#fdeeee",
+            border: "1px solid #f2bcbc",
+            borderRadius: "4px",
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{pageError}</span>
+          <button
+            type="button"
+            onClick={() => setRetryTick((t) => t + 1)}
+            style={{ fontSize: "11px", padding: "2px 8px", cursor: "pointer" }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+      <table id="container" style={{ width: "100%", opacity: loading && items.length > 0 ? 0.65 : 1 }}>
         <tbody>
           {items.slice(0, visibleCount).map((item, index) => {
             const rowId = String(item._id ?? item.id ?? index);
@@ -264,7 +305,10 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         {index + 1 + rankOffset}.
                       </span>
                       <span style={{ fontSize: "11px", color: "black" }}>
-                        <img
+                        <button
+                          type="button"
+                          aria-label={isUpvoted ? "Upvoted" : "Upvote"}
+                          disabled={isUpvoted}
                           onClick={() =>
                             void handleVote(rowId, true, {
                               protocolCommentId: item.protocolCommentId,
@@ -272,21 +316,34 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                             })
                           }
                           style={{
-                            cursor: "pointer",
-                            marginRight: "8px",
+                            background: "none",
+                            border: "none",
+                            padding: 0,
+                            margin: 0,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            cursor: isUpvoted ? "default" : "pointer",
                             visibility: isUpvoted ? "hidden" : "visible",
                           }}
-                          src="/tpp.png"
-                          height="18"
-                          width="18"
-                          alt="Upvote"
-                          className="cnUpVote"
-                          id={rowId}
-                          loading="lazy"
-                          decoding="async"
-                        />
+                        >
+                          <img
+                            style={{
+                              marginRight: "8px",
+                            }}
+                            src="/tpp.png"
+                            height="18"
+                            width="18"
+                            alt=""
+                            aria-hidden="true"
+                            className="cnUpVote"
+                            id={rowId}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </button>
                       </span>
                       <span
+                        className="tn-title-main"
                         style={{
                           display: "inline-flex",
                           alignItems: "baseline",
@@ -372,9 +429,11 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         author={item.author}
                         onClick={() => void handleDelete(rowId)}
                       />{" "}
-                      <a
+                      <button
+                        type="button"
                         id={`${rowId}$`}
                         className="cnDownVote"
+                        disabled={!isUpvoted}
                         onClick={() =>
                           void handleVote(rowId, false, {
                             protocolCommentId: item.protocolCommentId,
@@ -382,13 +441,19 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                           })
                         }
                         style={{
-                          cursor: "pointer",
+                          background: "none",
+                          border: "none",
+                          padding: 0,
+                          margin: 0,
+                          font: "inherit",
+                          color: "#828282",
+                          cursor: isUpvoted ? "pointer" : "default",
                           visibility: isUpvoted ? "visible" : "hidden",
                           pointerEvents: isUpvoted ? "auto" : "none",
                         }}
                       >
                         | unvote
-                      </a>
+                      </button>
                     </span>
                   </td>
                 </tr>
@@ -418,25 +483,50 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         style={{
           display: "flex",
           flexDirection: "row",
+          alignItems: "center",
+          gap: "8px",
           marginTop: "20px",
           marginLeft: "30px",
         }}
       >
         {currentPage > 0 ? (
-          <div
-            style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
-            onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+          <button
+            type="button"
+            disabled={loading}
+            style={{
+              background: "none",
+              border: "none",
+              padding: "2px 6px",
+              font: "inherit",
+              color: "#828282",
+              marginLeft: "10px",
+              cursor: loading ? "wait" : "pointer",
+            }}
+            onClick={() => handlePageChange(Math.max(0, currentPage - 1))}
           >
             Back
-          </div>
+          </button>
         ) : null}
         {items.length >= FEED_PAGE_SIZE ? (
-          <div
-            style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
-            onClick={() => setCurrentPage((p) => p + 1)}
+          <button
+            type="button"
+            disabled={loading}
+            style={{
+              background: "none",
+              border: "none",
+              padding: "2px 6px",
+              font: "inherit",
+              color: "#828282",
+              marginLeft: "10px",
+              cursor: loading ? "wait" : "pointer",
+            }}
+            onClick={() => handlePageChange(currentPage + 1)}
           >
             Next
-          </div>
+          </button>
+        ) : null}
+        {loading && items.length > 0 ? (
+          <span style={{ fontSize: "11px", color: "#666" }}>Loading page...</span>
         ) : null}
       </div>
     </div>

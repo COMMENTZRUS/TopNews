@@ -466,23 +466,36 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       ]) {
         expect(csp).toContain(requiredToken);
       }
-      // M-15: Production CSP must NOT allow unsafe-inline scripts or localhost SSRF in connect-src
+      // M-15 + L-4: Production CSP must NOT allow unsafe-inline scripts, fairtradedata.org in script-src,
+      // or localhost SSRF in connect-src (keep fairtradedata.org in connect-src only).
       const scriptSrc = csp.match(/script-src\s+[^;]+/)?.[0] ?? "";
       expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(scriptSrc).not.toContain("https://fairtradedata.org");
+      expect(directives["connect-src"]).toContain("https://fairtradedata.org");
       expect(csp).not.toContain("http://localhost:*");
       expect(csp).not.toContain("http://127.0.0.1:*");
 
-      // M13 + Scaling: /assets/(.*) and /sdk/(.*) immutable Cache-Control rules must appear AFTER
-      // the generic static extension rule (which also includes `.js` for boot scripts).
+      // M13 + M-2 + Scaling: /boot-(.*).js, /news.css, /assets/(.*), and /sdk/(.*) Cache-Control rules
+      // must appear AFTER the generic static extension rule so they override the 24h fallback.
       const headerRules = vercelConfig.headers ?? [];
       const genericStaticIdx = headerRules.findIndex((h) =>
         h.source.includes("(png|jpg|jpeg|webp|svg|gif|ico|css|js|woff2)"),
       );
+      const bootJsIdx = headerRules.findIndex((h) => h.source === "/boot-(.*)\\.js");
+      const newsCssIdx = headerRules.findIndex((h) => h.source === "/news.css");
       const assetsImmutableIdx = headerRules.findIndex((h) => h.source === "/assets/(.*)");
       const sdkImmutableIdx = headerRules.findIndex((h) => h.source === "/sdk/(.*)");
       expect(genericStaticIdx).toBeGreaterThanOrEqual(0);
+      expect(bootJsIdx).toBeGreaterThan(genericStaticIdx);
+      expect(newsCssIdx).toBeGreaterThan(genericStaticIdx);
       expect(assetsImmutableIdx).toBeGreaterThan(genericStaticIdx);
       expect(sdkImmutableIdx).toBeGreaterThan(genericStaticIdx);
+      expect(
+        headerRules[bootJsIdx].headers.find((h) => h.key === "Cache-Control")?.value,
+      ).toBe("public, max-age=0, s-maxage=300, must-revalidate");
+      expect(
+        headerRules[newsCssIdx].headers.find((h) => h.key === "Cache-Control")?.value,
+      ).toBe("public, max-age=0, s-maxage=300, must-revalidate");
       expect(
         headerRules[assetsImmutableIdx].headers.some(
           (h) => h.key === "Cache-Control" && h.value.includes("immutable"),
@@ -574,8 +587,9 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(block).toMatch(/pageViews\s*:\s*true/);
       expect(block).toMatch(/clicks\s*:\s*true/);
       expect(block).toMatch(/scrollDepth\s*:\s*true/);
-      expect(block).toMatch(/forms\s*:\s*true/);
-      expect(block).toMatch(/cookies\s*:\s*true/);
+      expect(block).toMatch(/forms\s*:\s*false/);
+      expect(block).toMatch(/cookies\s*:\s*false/);
+      expect(bootFtdp).toMatch(/cookieBridge\s*:\s*false/);
       expect(bootFtdp).toMatch(/namespace\s*:\s*"topnews\.network"/);
       expect(bootFtdp).toMatch(/consentFlags\s*:\s*"15"/);
       expect(bootFtdp).toMatch(/plan\s*:\s*"free-community"/);
@@ -585,11 +599,14 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(bootFtdp).toMatch(/profile\|admin\|humanity/);
       expect(bootFtdp).toMatch(/messages/);
       expect(bootFtdp).toMatch(/notifications/);
+      expect(bootFtdp).toMatch(/user-votes/);
+      expect(bootFtdp).toMatch(/crypto-profile-jobs/);
       expect(bootFtdp).toMatch(/setConsent/);
       expect(bootFtdp).toMatch(/pushState/);
       expect(bootFtdp).toMatch(/popstate/);
+      expect(bootFtdp).toMatch(/\/v1\/records/);
 
-      // Verify vercel.json CSP allows fairtradedata.org (script-src) and ftdp-node-production.up.railway.app (connect-src)
+      // Verify vercel.json CSP allows fairtradedata.org & ftdp-node-production.up.railway.app in connect-src
       const vercelJson = readFileSync(resolve(process.cwd(), "vercel.json"), "utf8");
       expect(vercelJson).toContain("https://fairtradedata.org");
       expect(vercelJson).toContain("https://ftdp-node-production.up.railway.app");

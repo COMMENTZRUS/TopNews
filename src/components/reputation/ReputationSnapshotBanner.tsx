@@ -118,8 +118,8 @@ export const ReputationSnapshotBanner: React.FC<{
   }, []);
 
   useEffect(() => {
+    setWalletProof(null);
     if (!resolvedSolanaWallet) {
-      setWalletProof(null);
       return;
     }
     const controller = new AbortController();
@@ -143,9 +143,11 @@ export const ReputationSnapshotBanner: React.FC<{
           } | null;
         } | null;
         if (controller.signal.aborted) return;
-        if (json?.snapshot && !snapshot) {
+        if (json?.snapshot) {
           const parsedSnap = parseSnapshot(json.snapshot);
-          if (parsedSnap) setSnapshot(parsedSnap);
+          if (parsedSnap) {
+            setSnapshot((prev) => prev ?? parsedSnap);
+          }
         }
         if (json?.entry && typeof json.entry.walletAddress === "string") {
           setWalletProof({
@@ -165,10 +167,13 @@ export const ReputationSnapshotBanner: React.FC<{
         }
       } catch (err) {
         if (isAbortError(err)) return;
+        if (!controller.signal.aborted) {
+          setWalletProof(null);
+        }
       }
     })();
     return () => controller.abort();
-  }, [resolvedSolanaWallet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [resolvedSolanaWallet]);
 
   if (!snapshot) return null;
 

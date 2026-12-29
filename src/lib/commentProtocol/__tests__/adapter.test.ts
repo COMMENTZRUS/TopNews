@@ -26,6 +26,7 @@ import {
 import {
   clearHeadlineProtocolCache,
   deleteHeadlineComment,
+  enrichCommentsWithAuthors,
   evictHeadlineProtocolCache,
   fetchAuthorBadges,
   fetchItemThreadComments,
@@ -1523,6 +1524,381 @@ describe("commentProtocol adapter & constants (Wave B security & integrity)", ()
       const parsed = new URL(requestedUrls[0], "https://topnews.network");
       expect(parsed.searchParams.get("usernames")).toBe("alice,bob_1.2-3");
       expect(parsed.searchParams.get("wallets")).toBe(`${validSol},${validEth}`);
+    });
+
+    it("M-5: resolveHeadlineAnchorFromThread skips spoofed topnews-headline comment by another author and finds the real author anchor", async () => {
+      clearHeadlineProtocolCache();
+      const spoofedId = "1".repeat(64);
+      const realId = "2".repeat(64);
+      const realCid = "bafyrealheadlineanchor12345";
+      const futureIso = new Date(Date.now() + 3600_000).toISOString();
+      const deleteCalls: string[] = [];
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/thread/")) {
+          return new Response(
+            JSON.stringify({
+              comments: [
+                {
+                  id: spoofedId,
+                  cid: "bafyspoofed12345",
+                  client: "topnews-headline",
+                  authorUsername: "attacker",
+                  body: "Spoofed headline",
+                  createdAt: "2026-12-27T00:00:00.000Z",
+                  score: 1,
+                  replies: [],
+                },
+                {
+                  id: realId,
+                  cid: realCid,
+                  client: "topnews-headline",
+                  authorUsername: "Alice",
+                  body: "Real headline",
+                  createdAt: "2026-12-27T00:01:00.000Z",
+                  score: 1,
+                  replies: [],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/extension/session")) {
+          return new Response(
+            JSON.stringify({ sessionToken: "m5-session-tok", expiresAt: futureIso }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (init?.method === "DELETE") {
+          deleteCalls.push(url);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      await deleteHeadlineComment({
+        itemId: "story-m5",
+        pathPrefix: "/crypto",
+        categoryKey: "Crypto",
+        expectedAuthorUsername: "alice",
+        ownerId: "did:privy:alice",
+        accessToken: "tok-alice",
+      });
+      expect(deleteCalls).toHaveLength(1);
+      expect(deleteCalls[0]).toContain(`/api/v1/comment/${realId}`);
+    });
+
+    it("M-22: forwards treeSize through protocolNodeToLegacyComment and verifyLegacyCommentTreeLocally (rejecting out-of-bounds leafIndex >= treeSize)", async () => {
+      const session = await createMockDelegatedSession("did:privy:treesize-test");
+      const target = itemThreadTargetUrl("/crypto", "item-treesize");
+      const signed = await signWebCommentPayload({
+        session,
+        target,
+        body: "Tree size bound test",
+        client: "topnews-web",
+      });
+      const commentId = await sha256HexAsync(JSON.stringify(signed));
+      const cid = `bafy${commentId.slice(0, 16)}`;
+      const cidHash = await sha256HexAsync(cid);
+      const leafHash = await computeCommentLeafHash({
+        id: commentId,
+        appId: TOPNEWS_APP_ID,
+        targetHash: signed.target_hash,
+        cidHash,
+        author: signed.author,
+      });
+      const sibling = await sha256HexAsync("sibling-leaf");
+      const merkleRoot = await computeRfc6962Parent(leafHash, sibling);
+
+      const node: ProtocolCommentNode = {
+        id: commentId,
+        authorWallet: signed.author,
+        authorUsername: "alice",
+        parentId: null,
+        body: signed.body,
+        cid,
+        cidHash,
+        targetHash: signed.target_hash,
+        signature: signed.signature,
+        nonce: signed.nonce,
+        client: signed.client,
+        signedCreatedAt: signed.created_at,
+        createdAt: signed.created_at,
+        score: 1,
+        upvotes: 1,
+        downvotes: 0,
+        commitmentStatus: "committed",
+        merkleRoot,
+        leafHash,
+        leafIndex: 1,
+        merkleProof: [sibling],
+        treeSize: 1, // Invalid: leafIndex (1) >= treeSize (1)
+        replies: [],
+      };
+      const legacy = protocolNodeToLegacyComment(node, "Crypto", "item-treesize");
+      expect(legacy.treeSize).toBe(1);
+      const [verified] = await verifyLegacyCommentTreeLocally([legacy], signed.target_hash);
+      expect(verified.localVerification?.status).toBe("tampered");
+      expect(verified.localVerification?.merkleValid).toBe(false);
+    });
+  });
+
+  describe("commentProtocol cross-site badges, streaks & PoH sync (consolidated L-12)", () => {
+    function makeCrossNode(overrides: Partial<ProtocolCommentNode> = {}): ProtocolCommentNode {
+      return {
+        id: "proto_cross_1",
+        authorWallet: "So11111111111111111111111111111111111111112",
+        authorOwnerWallet: "So11111111111111111111111111111111111111112",
+        authorUsername: "cross_commenter",
+        parentId: null,
+        body: "Hello from Comment Protocol L1!",
+        cid: "bafycross1",
+        score: 5,
+        upvotes: 5,
+        downvotes: 0,
+        commitmentStatus: "pending",
+        createdAt: "2026-12-24T12:00:00.000Z",
+        replies: [],
+        ...overrides,
+      };
+    }
+
+    it("preserves L1 authorBadges, streakDays, PoH flags, and reputationUsdc in protocolNodeToLegacyComment", () => {
+      const childNode = makeCrossNode({
+        id: "proto_cross_reply",
+        parentId: "proto_cross_1",
+        authorUsername: "reply_human",
+        authorHumanityVerified: false,
+        authorGitcoinVerified: true,
+        authorOg69Verified: false,
+        authorStreakDays: 4,
+        authorBadges: [
+          {
+            id: "gitcoin_passport",
+            emoji: "🪪",
+            name: "Gitcoin Passport",
+            description: "Verified via Gitcoin",
+            category: "identity",
+            rarity: "rare",
+          },
+        ],
+      });
+
+      const rootNode = makeCrossNode({
+        authorHumanityVerified: true,
+        authorGitcoinVerified: true,
+        authorOg69Verified: true,
+        authorStreakDays: 12,
+        authorReputationUsdc: 45,
+        authorBadges: [
+          {
+            id: "verified_human",
+            emoji: "🖐️",
+            name: "Humanity Verified",
+            description: "Hand scan verified",
+            category: "identity",
+            rarity: "rare",
+          },
+          {
+            id: "streak_7",
+            emoji: "🔥",
+            name: "7-Day Streak",
+            description: "7 consecutive days",
+            category: "community",
+            rarity: "rare",
+          },
+        ],
+        replies: [childNode],
+      });
+
+      const mapped = protocolNodeToLegacyComment(rootNode, "Crypto", "item-1");
+      expect(mapped.humanityVerified).toBe(true);
+      expect(mapped.gitcoinVerified).toBe(true);
+      expect(mapped.og69Verified).toBe(true);
+      expect(mapped.streakDays).toBe(12);
+      expect(mapped.reputationUsdc).toBe(45);
+      expect(mapped.authorBadges?.map((b) => b.id)).toEqual(["verified_human", "streak_7"]);
+      expect(mapped.replyNodes?.[0].gitcoinVerified).toBe(true);
+      expect(mapped.replyNodes?.[0].humanityVerified).toBe(false);
+      expect(mapped.replyNodes?.[0].streakDays).toBe(4);
+      expect(mapped.replyNodes?.[0].authorBadges?.map((b) => b.id)).toEqual(["gitcoin_passport"]);
+    });
+
+    it("preserves L1 badges, streak, and PoH flags when TopNews-API has no record for a cross-site commenter", async () => {
+      globalThis.fetch = vi.fn(async () =>
+        new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ) as typeof fetch;
+
+      const mapped = protocolNodeToLegacyComment(
+        makeCrossNode({
+          authorUsername: "embed_visitor",
+          authorHumanityVerified: true,
+          authorGitcoinVerified: true,
+          authorOg69Verified: false,
+          authorStreakDays: 9,
+          authorReputationUsdc: 25,
+          authorBadges: [
+            {
+              id: "verified_human",
+              emoji: "🖐️",
+              name: "Humanity Verified",
+              description: "Hand scan verified on L1",
+            },
+            {
+              id: "gitcoin_passport",
+              emoji: "🪪",
+              name: "Gitcoin Passport",
+              description: "Score 20+ on L1",
+            },
+          ],
+        }),
+        "Crypto",
+        "item-2",
+      );
+
+      const [enriched] = await enrichCommentsWithAuthors([mapped], true);
+      expect(enriched.humanityVerified).toBe(true);
+      expect(enriched.gitcoinVerified).toBe(true);
+      expect(enriched.og69Verified).toBe(false);
+      expect(enriched.streakDays).toBe(9);
+      expect(enriched.reputationUsdc).toBe(25);
+      expect(enriched.authorBadges?.map((b) => b.id)).toEqual([
+        "verified_human",
+        "gitcoin_passport",
+      ]);
+    });
+
+    it("merges TopNews-API and L1 badges, streak, and PoH flags without duplicates when both have data", async () => {
+      const ownerWallet = "So11111111111111111111111111111111111111112";
+      globalThis.fetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            [ownerWallet]: {
+              username: "dual_user",
+              reputationUsdc: 120,
+              og69Verified: true,
+              humanityVerified: true,
+              gitcoinVerified: false,
+              streakDays: 5,
+              badges: [
+                {
+                  id: "verified_human",
+                  emoji: "🖐️",
+                  name: "Humanity Verified (TopNews)",
+                  description: "Local TopNews entry preferred",
+                },
+                {
+                  id: "og69_holder",
+                  emoji: "👑",
+                  name: "OG69 Holder",
+                  description: "Verified NFT holder",
+                },
+              ],
+            },
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      ) as typeof fetch;
+
+      const reply = makeCrossNode({
+        id: "proto_reply_merge",
+        parentId: "proto_root_merge",
+        authorWallet: ownerWallet,
+        authorOwnerWallet: ownerWallet,
+        authorUsername: "dual_user",
+        authorGitcoinVerified: true,
+        authorStreakDays: 11,
+        authorBadges: [
+          {
+            id: "gitcoin_passport",
+            emoji: "🪪",
+            name: "Gitcoin Passport",
+            description: "Verified on L1",
+          },
+        ],
+      });
+
+      const root = makeCrossNode({
+        id: "proto_root_merge",
+        authorWallet: ownerWallet,
+        authorOwnerWallet: ownerWallet,
+        authorUsername: "dual_user",
+        authorHumanityVerified: false,
+        authorGitcoinVerified: true,
+        authorOg69Verified: false,
+        authorStreakDays: 14,
+        authorReputationUsdc: 30,
+        authorBadges: [
+          {
+            id: "humanity_verified",
+            emoji: "🖐️",
+            name: "Humanity Verified (L1 alias)",
+            description: "Should deduplicate against verified_human",
+          },
+          {
+            id: "og69_holder",
+            emoji: "👑",
+            name: "OG69 Holder (L1 dup)",
+            description: "Should deduplicate against TopNews entry",
+          },
+          {
+            id: "gitcoin_passport",
+            emoji: "🪪",
+            name: "Gitcoin Passport",
+            description: "Extra L1 badge should be appended",
+          },
+        ],
+        replies: [reply],
+      });
+
+      const mapped = protocolNodeToLegacyComment(root, "Crypto", "item-3");
+      const [enriched] = await enrichCommentsWithAuthors([mapped], true);
+
+      expect(enriched.reputationUsdc).toBe(120);
+      expect(enriched.og69Verified).toBe(true);
+      expect(enriched.humanityVerified).toBe(true);
+      expect(enriched.gitcoinVerified).toBe(true);
+      expect(enriched.streakDays).toBe(14);
+      expect(enriched.authorBadges).toEqual([
+        {
+          id: "verified_human",
+          emoji: "🖐️",
+          name: "Humanity Verified (TopNews)",
+          description: "Local TopNews entry preferred",
+        },
+        {
+          id: "og69_holder",
+          emoji: "👑",
+          name: "OG69 Holder",
+          description: "Verified NFT holder",
+        },
+        {
+          id: "gitcoin_passport",
+          emoji: "🪪",
+          name: "Gitcoin Passport",
+          description: "Extra L1 badge should be appended",
+        },
+      ]);
+
+      const enrichedReply = enriched.replyNodes?.[0];
+      expect(enrichedReply?.humanityVerified).toBe(true);
+      expect(enrichedReply?.gitcoinVerified).toBe(true);
+      expect(enrichedReply?.og69Verified).toBe(true);
+      expect(enrichedReply?.streakDays).toBe(11);
+      expect(enrichedReply?.authorBadges?.map((b) => b.id)).toEqual([
+        "verified_human",
+        "og69_holder",
+        "gitcoin_passport",
+      ]);
     });
   });
 });

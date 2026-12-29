@@ -21,16 +21,26 @@ import type { AuthUserLike, PrivyBridgeSnapshot, WalletLike } from "./authBridge
 import {
   connectInjectedSolanaProvider,
   getInjectedSolanaProvider,
-  getSolanaRpcEndpoint,
 } from "../../lib/solanaRpc";
 import { isEmbeddedWallet, walletDedupeKey } from "../../lib/walletNormalize";
 
 function buildPrivyClientConfig(appId: string): PrivyClientConfig {
   const defaultRpcsPlugin = defaultSolanaRpcsPlugin();
+  const defaultMainnet = defaultRpcsPlugin.getDefaultRpcs({ appId })["solana:mainnet"];
+  const customRpc = (import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim();
   const customWs = (import.meta.env.VITE_SOLANA_WS_URL as string | undefined)?.trim();
+  // H-18: Never point Privy's internal RPC client at TopNews-API's Bearer-gated
+  // `/wallets/solana-rpc` proxy (Privy does not attach TopNews Bearer headers);
+  // use Privy's default RPC while app Connection calls continue via `/wallets/solana-rpc`.
+  const rpc = customRpc
+    ? createSolanaRpc(customRpc)
+    : defaultMainnet?.rpc ??
+      createSolanaRpc(
+        `https://solana-mainnet.rpc.privy.systems?privyAppId=${encodeURIComponent(appId)}`,
+      );
   const rpcSubscriptions = customWs
     ? createSolanaRpcSubscriptions(customWs)
-    : defaultRpcsPlugin.getDefaultRpcs({ appId })["solana:mainnet"]?.rpcSubscriptions ??
+    : defaultMainnet?.rpcSubscriptions ??
       createSolanaRpcSubscriptions(
         `wss://solana-mainnet.rpc.privy.systems?privyAppId=${encodeURIComponent(appId)}`,
       );
@@ -61,7 +71,7 @@ function buildPrivyClientConfig(appId: string): PrivyClientConfig {
     solana: {
       rpcs: {
         "solana:mainnet": {
-          rpc: createSolanaRpc(getSolanaRpcEndpoint()),
+          rpc,
           rpcSubscriptions,
           blockExplorerUrl: "https://solscan.io",
         },

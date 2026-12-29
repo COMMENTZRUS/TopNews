@@ -20,10 +20,14 @@ export function getInjectedEthereumProvider(): EthereumProviderLike | null {
 }
 
 /**
- * Returns all deduplicated linked Solana wallets, prioritizing external wallets over embedded.
+ * Returns all deduplicated Solana wallets, prioritizing linked external -> linked embedded
+ * wallets ahead of any unlinked browser extension when `allowedAddresses` is supplied.
  * NEVER includes EVM wallets.
  */
-export function selectAllSolanaWallets(wallets: WalletLike[]): WalletLike[] {
+export function selectAllSolanaWallets(
+  wallets: WalletLike[],
+  allowedAddresses?: readonly string[],
+): WalletLike[] {
   const byAddr = new Map<string, WalletLike>();
   for (const w of wallets) {
     const addr = (w.address || w.walletAddress || "").trim();
@@ -42,21 +46,50 @@ export function selectAllSolanaWallets(wallets: WalletLike[]): WalletLike[] {
       byAddr.set(addr, w);
     }
   }
-  const external: WalletLike[] = [];
-  const embedded: WalletLike[] = [];
-  for (const w of byAddr.values()) {
-    if (isEmbeddedWallet(w)) embedded.push(w);
-    else external.push(w);
+
+  const allowedSet =
+    allowedAddresses && allowedAddresses.length > 0
+      ? new Set(allowedAddresses.map((a) => a.trim()).filter(Boolean))
+      : null;
+
+  const linkedExternal: WalletLike[] = [];
+  const linkedEmbedded: WalletLike[] = [];
+  const unlinkedExternal: WalletLike[] = [];
+  const unlinkedEmbedded: WalletLike[] = [];
+
+  for (const [addr, w] of byAddr.entries()) {
+    const isEmb = isEmbeddedWallet(w);
+    if (allowedSet) {
+      if (allowedSet.has(addr)) {
+        if (isEmb) linkedEmbedded.push(w);
+        else linkedExternal.push(w);
+      } else {
+        if (isEmb) unlinkedEmbedded.push(w);
+        else unlinkedExternal.push(w);
+      }
+    } else {
+      if (isEmb) linkedEmbedded.push(w);
+      else linkedExternal.push(w);
+    }
   }
-  return [...external, ...embedded];
+
+  if (allowedSet) {
+    const linked = [...linkedExternal, ...linkedEmbedded];
+    return linked.length > 0 ? linked : [...unlinkedExternal, ...unlinkedEmbedded];
+  }
+  return [...linkedExternal, ...linkedEmbedded];
 }
 
 /**
- * Strictly selects a Solana wallet, preferring external wallets (`!w.isEmbedded`) over embedded.
+ * Strictly selects a Solana wallet, preferring linked external -> linked embedded wallets
+ * ahead of any unlinked browser extension when `allowedAddresses` is supplied.
  * NEVER falls back to an EVM wallet (`wallets[0]`).
  */
-export function selectSolanaWallet(wallets: WalletLike[]): WalletLike | null {
-  return selectAllSolanaWallets(wallets)[0] ?? null;
+export function selectSolanaWallet(
+  wallets: WalletLike[],
+  allowedAddresses?: readonly string[],
+): WalletLike | null {
+  return selectAllSolanaWallets(wallets, allowedAddresses)[0] ?? null;
 }
 
 export function selectEthereumWallet(wallets: WalletLike[]): WalletLike | null {

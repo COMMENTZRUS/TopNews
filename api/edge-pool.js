@@ -43,6 +43,46 @@ const CDN_CACHE_HEADERS = {
   "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
   "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
 };
+const PARTIAL_NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store",
+  "CDN-Cache-Control": "no-store",
+  "Vercel-CDN-Cache-Control": "no-store",
+  "X-Pool-Partial": "1",
+};
+const CATEGORY_PATH_PREFIX = {
+  crypto: "/crypto",
+  ai: "/ai",
+  memecoins: "/memecoins",
+  podcasts: "/podcasts",
+  nft: "/nft",
+  desci: "/desci",
+  film: "/film",
+  gaming: "/gaming",
+  "awesome-news": "/awesome-news",
+  "a-rich-mans-news": "/a-rich-mans-news",
+  "brutal-news": "/brutal-news",
+  "good-books": "/denizen/good-books",
+  "open-source-ai": "/denizen/open-source-ai",
+  "cool-hardware": "/denizen/cool-hardware",
+  nature: "/denizen/nature",
+  "health-and-fitness": "/denizen/health-and-fitness",
+  "ai-agriculture": "/denizen/ai-agriculture",
+  "online-courses": "/denizen/online-courses",
+  "travel-destinations": "/denizen/travel-destinations",
+  "dark-ai": "/degen/dark-ai",
+  robotics: "/degen/robotics",
+  cyberhacks: "/degen/cyberhacks",
+  psychedelia: "/degen/psychedelia",
+  "gangsta-rap": "/degen/gangsta-rap",
+  politics: "/degen/politics",
+  sportsbetting: "/degen/sportsbetting",
+  degen: "/degen/degen",
+};
+
+function resolveCategoryPathPrefix(categoryKey) {
+  const clean = String(categoryKey || "").trim().toLowerCase();
+  return CATEGORY_PATH_PREFIX[clean] || `/${clean}`;
+}
 
 function safeBigInt(val) {
   try {
@@ -116,7 +156,7 @@ function mergeUnifiedPool(l1Json, legacyJson, categoryKey, boardTitle) {
         id: p.id,
         categoryKey,
         label: p.label || boardTitle || categoryKey,
-        pathPrefix: legP?.pathPrefix ?? `/${categoryKey.toLowerCase()}`,
+        pathPrefix: legP?.pathPrefix ?? resolveCategoryPathPrefix(categoryKey),
         dailyDistributionBps: bps,
         topN,
         poolShareBps: p.poolShareBps ?? 9650,
@@ -226,6 +266,8 @@ export default async function handler(req) {
 
       const l1Json = l1Res?.ok ? await l1Res.json().catch(() => null) : null;
       const legacyJson = legacyRes?.ok ? await legacyRes.json().catch(() => null) : null;
+      const isPartial = !l1Json?.pool || !legacyJson?.pool;
+      const cacheHeaders = isPartial ? PARTIAL_NO_CACHE_HEADERS : CDN_CACHE_HEADERS;
 
       if (l1Json?.pool) {
         const payload = mergeUnifiedPool(l1Json, legacyJson, cat, label);
@@ -233,7 +275,7 @@ export default async function handler(req) {
           status: 200,
           headers: {
             ...JSON_SECURITY_HEADERS,
-            ...CDN_CACHE_HEADERS,
+            ...cacheHeaders,
           },
         });
       }
@@ -242,7 +284,7 @@ export default async function handler(req) {
           status: 200,
           headers: {
             ...JSON_SECURITY_HEADERS,
-            ...CDN_CACHE_HEADERS,
+            ...PARTIAL_NO_CACHE_HEADERS,
           },
         });
       }

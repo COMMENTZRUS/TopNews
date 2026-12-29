@@ -112,6 +112,11 @@ table.padtab td { padding:0px 10px }
   -ms-filter: "progid:DXImageTransform.Microsoft.Matrix(M11=-1, M12=0, M21=0, M22=-1, DX=0, DY=0, SizingMethod='auto expand')";
 }
 
+/* Prevent horizontal overflow on tablets & narrow viewports <= 820px */
+@media only screen and (max-width: 820px) {
+  #hnmain { width: 100%; min-width: 0; }
+}
+
 /* mobile device */
 @media only screen
 and (min-width : 300px)
@@ -660,7 +665,8 @@ and (max-width : 750px) {
     flex-shrink: 0;
   }
 
-  .titleline > span:nth-of-type(3) {
+  .titleline > .tn-title-main,
+  .titleline > span:nth-of-type(3):not(.sitebit) {
     display: inline !important;
     flex: 1 1 calc(100% - 56px) !important;
     min-width: 0 !important;

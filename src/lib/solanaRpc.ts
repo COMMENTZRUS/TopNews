@@ -175,6 +175,10 @@ export function getAllInjectedSolanaProviders(): Array<{
 export function getInjectedSolanaProvider(
   expectedAddress?: string | null,
   preferredClientType?: string | null,
+  options?: {
+    allowedAddresses?: readonly string[];
+    requireAddressMatch?: boolean;
+  },
 ): {
   provider: InjectedSolanaProvider;
   label: string;
@@ -182,17 +186,47 @@ export function getInjectedSolanaProvider(
   const candidates = getAllInjectedSolanaProviders();
   if (candidates.length === 0) return null;
 
+  const allowedSet =
+    options?.allowedAddresses && options.allowedAddresses.length > 0
+      ? new Set(options.allowedAddresses.map((a) => a.trim()).filter(Boolean))
+      : null;
+
   const targetAddr = (expectedAddress || "").trim();
   if (targetAddr) {
     const exactMatch = candidates.find(
       ({ provider }) => provider.publicKey?.toBase58?.() === targetAddr,
     );
-    if (exactMatch) return exactMatch;
+    if (exactMatch && (!allowedSet || allowedSet.has(targetAddr))) {
+      return exactMatch;
+    }
   }
+
+  if (allowedSet) {
+    const anyAllowedMatch = candidates.find(({ provider }) => {
+      const pk = provider.publicKey?.toBase58?.();
+      return Boolean(pk && allowedSet.has(pk));
+    });
+    if (anyAllowedMatch) return anyAllowedMatch;
+    if (options?.requireAddressMatch) {
+      return null;
+    }
+  } else if (options?.requireAddressMatch) {
+    return null;
+  }
+
+  // Filter out providers already actively connected to a *different* (unlinked) account when
+  // an allowedAddresses list is supplied, so unlinked browser extensions cannot hijack selection.
+  const eligibleCandidates = allowedSet
+    ? candidates.filter(({ provider }) => {
+        const pk = provider.publicKey?.toBase58?.();
+        return !pk || allowedSet.has(pk);
+      })
+    : candidates;
+  if (eligibleCandidates.length === 0) return null;
 
   const clientHint = (preferredClientType || "").trim().toLowerCase();
   if (clientHint) {
-    const hintMatch = candidates.find(({ label, provider }) => {
+    const hintMatch = eligibleCandidates.find(({ label, provider }) => {
       const l = label.toLowerCase();
       if (clientHint.includes("phantom") && (l === "phantom" || provider.isPhantom)) return true;
       if (clientHint.includes("solflare") && (l === "solflare" || provider.isSolflare)) return true;
@@ -202,10 +236,10 @@ export function getInjectedSolanaProvider(
     if (hintMatch) return hintMatch;
   }
 
-  const connected = candidates.find(
-    ({ provider }) => Boolean(provider.publicKey?.toBase58?.()),
+  const connected = eligibleCandidates.find(({ provider }) =>
+    Boolean(provider.publicKey?.toBase58?.()),
   );
-  return connected ?? candidates[0];
+  return connected ?? eligibleCandidates[0];
 }
 
 export async function connectInjectedSolanaProvider(

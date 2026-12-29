@@ -96,7 +96,7 @@ const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 
 const FTDP_SENSITIVE_ROUTE_RE =
-  /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications)(\/|$)/i;
+  /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|crypto-profile-jobs)(\/|$)/i;
 
 function App() {
   const location = useLocation();
@@ -104,12 +104,16 @@ function App() {
     if (typeof window === "undefined") return;
     const win = window as Window & {
       __tnSyncFtdpConsent?: (pathname: string) => void;
+      __tnSyncAnalyticsRoute?: (pathname: string) => void;
       FTDP?: { setConsent?: (flags: string) => void };
     };
     if (typeof win.__tnSyncFtdpConsent === "function") {
       win.__tnSyncFtdpConsent(location.pathname);
     } else if (typeof win.FTDP?.setConsent === "function") {
       win.FTDP.setConsent(FTDP_SENSITIVE_ROUTE_RE.test(location.pathname || "/") ? "0" : "15");
+    }
+    if (typeof win.__tnSyncAnalyticsRoute === "function") {
+      win.__tnSyncAnalyticsRoute(location.pathname);
     }
   }, [location.pathname]);
   return (

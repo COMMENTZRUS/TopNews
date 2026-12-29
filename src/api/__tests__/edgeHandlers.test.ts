@@ -1,0 +1,263 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @ts-expect-error plain ESM Vercel edge/node handlers without .d.ts
+import edgeFeedHandler from "../../../api/edge-feed.js";
+// @ts-expect-error plain ESM Vercel edge/node handlers without .d.ts
+import edgePoolHandler from "../../../api/edge-pool.js";
+// @ts-expect-error plain ESM Vercel edge/node handlers without .d.ts
+import ogItemHandler from "../../../api/og-item.js";
+
+function makeMockRes() {
+  const headers = new Map<string, string>();
+  let statusCode = 200;
+  let body = "";
+  const res = {
+    setHeader(key: string, value: string) {
+      headers.set(key.toLowerCase(), String(value));
+    },
+    status(code: number) {
+      statusCode = code;
+      return res;
+    },
+    send(payload: string) {
+      body = String(payload ?? "");
+      return res;
+    },
+    end() {
+      return res;
+    },
+    getStatus: () => statusCode,
+    getBody: () => body,
+    getHeader: (key: string) => headers.get(key.toLowerCase()),
+  };
+  return res;
+}
+
+describe("Vercel Edge & OG handlers runtime tests (H-17, M-20, L-12)", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  describe("api/edge-feed.js", () => {
+    it("blocks non-GET/HEAD methods, rejects invalid categories, and denies gated a-rich-mans-news", async () => {
+      const postRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?cat=Crypto", { method: "POST" }),
+      );
+      expect(postRes.status).toBe(405);
+      expect(postRes.headers.get("cache-control")).toBe("no-store");
+
+      const gatedRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?cat=a-rich-mans-news"),
+      );
+      expect(gatedRes.status).toBe(403);
+      expect(gatedRes.headers.get("cache-control")).toBe("private, no-store");
+
+      const badCatRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?cat=../etc/passwd"),
+      );
+      expect(badCatRes.status).toBe(400);
+    });
+
+    it("caches complete public feeds and sets no-store when x-feed-counts-complete=0", async () => {
+      globalThis.fetch = vi.fn(async () =>
+        new Response(JSON.stringify([{ _id: "1", title: "BTC" }]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Feed-Counts-Complete": "1",
+          },
+        }),
+      ) as typeof fetch;
+
+      const okRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?mode=main&cat=Crypto&page=0&limit=60"),
+      );
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get("cache-control")).toContain("s-maxage=20");
+      expect(okRes.headers.get("x-feed-counts-complete")).toBe("1");
+
+      globalThis.fetch = vi.fn(async () =>
+        new Response(JSON.stringify([{ _id: "1", title: "BTC" }]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Feed-Counts-Complete": "0",
+          },
+        }),
+      ) as typeof fetch;
+
+      const partialRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?mode=main&cat=Crypto"),
+      );
+      expect(partialRes.status).toBe(200);
+      expect(partialRes.headers.get("cache-control")).toBe("no-store");
+      expect(partialRes.headers.get("x-feed-counts-complete")).toBe("0");
+    });
+  });
+
+  describe("api/edge-pool.js (H-17)", () => {
+    const sampleL1Pool = {
+      pool: {
+        id: "l1-pool-1",
+        label: "Books",
+        dailyDistributionBps: 100,
+        topN: 30,
+        solanaBalanceMicroUsdc: "100000000",
+        ethBalanceMicroUsdc: "0",
+        totalDonatedMicroUsdc: "100000000",
+        totalDistributedMicroUsdc: "0",
+        solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        ethUsdcAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      },
+      epochDate: "2026-12-29",
+      leaderboard: [],
+      recentDonations: [],
+      recentDistributions: [],
+    };
+
+    const sampleLegacyPool = {
+      pool: {
+        id: "leg-pool-1",
+        categoryKey: "good-books",
+        pathPrefix: "/denizen/good-books",
+        solanaBalanceMicroUsdc: "50000000",
+        ethBalanceMicroUsdc: "0",
+        totalDonatedMicroUsdc: "50000000",
+        totalDistributedMicroUsdc: "0",
+      },
+      epochDate: "2026-12-29",
+      leaderboard: [],
+      recentDonations: [],
+    };
+
+    it("caches merged unified=1 response only when BOTH L1 and legacy upstreams succeed", async () => {
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("commentprotocol.com")) {
+          return new Response(JSON.stringify(sampleL1Pool), { status: 200 });
+        }
+        return new Response(JSON.stringify(sampleLegacyPool), { status: 200 });
+      }) as typeof fetch;
+
+      const res = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=good-books&unified=1&label=Books"),
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toContain("s-maxage=30");
+      expect(res.headers.get("x-pool-partial")).toBeNull();
+      const body = (await res.json()) as {
+        dataSource: string;
+        data: { pool: { totalBalanceMicroUsdc: string; pathPrefix: string } };
+      };
+      expect(body.dataSource).toBe("l1");
+      expect(body.data.pool.totalBalanceMicroUsdc).toBe("150000000");
+      expect(body.data.pool.pathPrefix).toBe("/denizen/good-books");
+    });
+
+    it("returns Cache-Control: no-store + X-Pool-Partial: 1 and accurate /denizen/* & /degen/* pathPrefix when one upstream fails", async () => {
+      // Legacy fails while L1 succeeds for a /denizen/* board
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("commentprotocol.com")) {
+          return new Response(JSON.stringify(sampleL1Pool), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: "down" }), { status: 503 });
+      }) as typeof fetch;
+
+      const denizenRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=good-books&unified=1"),
+      );
+      expect(denizenRes.status).toBe(200);
+      expect(denizenRes.headers.get("cache-control")).toBe("no-store");
+      expect(denizenRes.headers.get("x-pool-partial")).toBe("1");
+      const denizenJson = (await denizenRes.json()) as { data: { pool: { pathPrefix: string } } };
+      expect(denizenJson.data.pool.pathPrefix).toBe("/denizen/good-books");
+
+      // Legacy fails while L1 succeeds for a /degen/* board
+      const degenRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=dark-ai&unified=1"),
+      );
+      expect(degenRes.status).toBe(200);
+      expect(degenRes.headers.get("cache-control")).toBe("no-store");
+      expect(degenRes.headers.get("x-pool-partial")).toBe("1");
+      const degenJson = (await degenRes.json()) as { data: { pool: { pathPrefix: string } } };
+      expect(degenJson.data.pool.pathPrefix).toBe("/degen/dark-ai");
+
+      // L1 fails while legacy succeeds
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("commentprotocol.com")) {
+          return new Response("502", { status: 502 });
+        }
+        return new Response(JSON.stringify(sampleLegacyPool), { status: 200 });
+      }) as typeof fetch;
+
+      const legacyOnlyRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=good-books&unified=1"),
+      );
+      expect(legacyOnlyRes.status).toBe(200);
+      expect(legacyOnlyRes.headers.get("cache-control")).toBe("no-store");
+      expect(legacyOnlyRes.headers.get("x-pool-partial")).toBe("1");
+      const legacyOnlyJson = (await legacyOnlyRes.json()) as { dataSource: string };
+      expect(legacyOnlyJson.dataSource).toBe("legacy");
+    });
+
+    it("denies gated a-rich-mans-news board with 403 private, no-store", async () => {
+      const res = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=a-rich-mans-news&unified=1"),
+      );
+      expect(res.status).toBe(403);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    });
+  });
+
+  describe("api/og-item.js (M-20, L-12)", () => {
+    it("escapes HTML metadata for public stories and refuses to fetch or cache a-rich-mans-news", async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            title: 'Test <script>alert("xss")</script> Headline',
+            category: "Crypto",
+            points: 42,
+            author: "alice",
+            text: "Hello & welcome",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const res = makeMockRes();
+      await ogItemHandler(
+        { method: "GET", query: { id: "story_123", path: "crypto" } },
+        res,
+      );
+      expect(res.getStatus()).toBe(200);
+      expect(res.getHeader("cache-control")).toContain("s-maxage=300");
+      expect(res.getHeader("content-security-policy")).toBe(
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+      expect(res.getBody()).not.toContain("<script>");
+      expect(res.getBody()).toContain("&lt;script&gt;");
+      expect(res.getBody()).toContain("https://topnews.network/crypto/item/story_123");
+
+      // Gated board must NOT fetch upstream and must return private, no-store
+      fetchMock.mockClear();
+      const gatedRes = makeMockRes();
+      await ogItemHandler(
+        { method: "GET", query: { id: "secret_1", path: "a-rich-mans-news" } },
+        gatedRes,
+      );
+      expect(gatedRes.getStatus()).toBe(200);
+      expect(gatedRes.getHeader("cache-control")).toBe("private, no-store");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+});

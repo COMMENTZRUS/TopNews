@@ -434,9 +434,11 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
     expect(tipCalls).toHaveLength(1);
   });
 
-  it("M-4: public/boot-ftdp.js skips FTDP.init on sensitive routes and initializes with zero-PII autoCapture on public boards", () => {
+  it("M-4 + C-4 + H-8: public/boot-ftdp.js skips FTDP.init on sensitive routes, disables forms/cookies/cookieBridge, and drops /v1/records fetches on sensitive routes", async () => {
     const ftdpScript = readFileSync(resolve(process.cwd(), "public/boot-ftdp.js"), "utf8");
     const initSpy = vi.fn();
+    const underlyingFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    window.fetch = underlyingFetch as unknown as typeof fetch;
 
     for (const sensitivePath of [
       "/profile",
@@ -445,15 +447,25 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
       "/humanity",
       "/a-rich-mans-news",
       "/a-rich-mans-news/item/1",
+      "/user-votes",
+      "/crypto-profile-jobs",
     ]) {
       window.history.pushState({}, "", sensitivePath);
       (window as unknown as { FTDP?: { init: typeof initSpy } }).FTDP = { init: initSpy };
 
       new Function(ftdpScript)();
       expect(initSpy).not.toHaveBeenCalled();
+
+      // H-8: Deferred FTDP 80ms timer posting to /v1/records on a sensitive route MUST be dropped
+      const droppedRes = await window.fetch("https://ftdp-node-production.up.railway.app/v1/records", {
+        method: "POST",
+        body: JSON.stringify({ event: "page_view" }),
+      });
+      expect(droppedRes.status).toBe(204);
+      expect(underlyingFetch).not.toHaveBeenCalled();
     }
 
-    // Public route: initializes self-hosted SRI FTDP v1.7.0 Free Compliance Suite SDK
+    // Public route: initializes self-hosted SRI FTDP v1.7.0 Free Compliance Suite SDK with forms/cookies/cookieBridge disabled
     window.history.pushState({}, "", "/crypto");
     (window as unknown as { FTDP?: { init: typeof initSpy } }).FTDP = { init: initSpy };
     new Function(ftdpScript)();
@@ -463,14 +475,15 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
       deploymentId: "0xaaeacf84f85627f6c94760b41d5592e0917a866f3c293997c1459eb17365fbe4",
       namespace: "topnews.network",
       consentFlags: "15",
+      cookieBridge: false,
       payoutRail: "solana-usdc",
       contributorSolanaWallet: "dga7yi2pqYoMghGa21GrikdGiHNXZirx9gKSHfGRFmr",
       autoCapture: {
         pageViews: true,
         clicks: true,
         scrollDepth: true,
-        forms: true,
-        cookies: true,
+        forms: false,
+        cookies: false,
       },
       compliance: {
         plan: "free-community",
@@ -479,6 +492,64 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
         defaultListSlug: "default-contacts",
       },
     });
+
+    // Public route allows /v1/records through to underlying fetch
+    const allowedRes = await window.fetch("https://ftdp-node-production.up.railway.app/v1/records", {
+      method: "POST",
+    });
+    expect(allowedRes.status).toBe(200);
+    expect(underlyingFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("M-4 (AuthBridge): resolveUsername returns null when unauthenticated and namespaces cached username by privyUserId", async () => {
+    localStorage.setItem("username", "stale_legacy_user");
+    localStorage.setItem("tn:username:did:privy:other", "other_user");
+    window.history.pushState({}, "", "/profile");
+
+    let latestViewer!: ReturnType<typeof useViewerSession>;
+    function Probe() {
+      latestViewer = useViewerSession();
+      return null;
+    }
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(React.createElement(AuthBridgeProvider, null, React.createElement(Probe)));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Unauthenticated: resolveUsername MUST return null (never stale localStorage("username")!)
+    expect(await latestViewer.resolveUsername()).toBeNull();
+    expect(latestViewer.username).toBeNull();
+
+    // Authenticated as user A when /users/me fails -> must NOT return user B's cached username
+    globalThis.fetch = vi.fn(async () => new Response("Server Error", { status: 500 })) as typeof fetch;
+    await act(async () => {
+      mockPrivySyncCallback!(
+        makeSnapshot({
+          ready: true,
+          authenticated: true,
+          user: { id: "did:privy:user-a" },
+          getAccessToken: vi.fn(async () => "tok-a"),
+        }),
+      );
+      await Promise.resolve();
+    });
+    let resolvedA: string | null = "unset";
+    await act(async () => {
+      resolvedA = await latestViewer.resolveUsername();
+    });
+    expect(resolvedA).toBeNull();
+
+    // When user A has its own namespaced cache, transient /users/me error returns user A's cache
+    localStorage.setItem("tn:username:did:privy:user-a", "alice_a");
+    let resolvedCached: string | null = null;
+    await act(async () => {
+      resolvedCached = await latestViewer.resolveUsername();
+    });
+    expect(resolvedCached).toBe("alice_a");
   });
 
   it("M-6: CommentReplyPage redirects a-rich-mans-news comments loaded on public routes to /a-rich-mans-news/comments/...", async () => {

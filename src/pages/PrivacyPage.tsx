@@ -56,7 +56,7 @@ export default function PrivacyPage() {
           <br />
           Site: <a href="https://topnews.network">https://topnews.network</a>
           <br />
-          Last updated: <time dateTime="2026-12-23">23 December 2026</time>
+          Last updated: <time dateTime="2026-12-29">29 December 2026</time>
         </p>
 
         <h1 style={{ fontSize: "18px", margin: "0 0 10px", color: "#000" }}>Privacy Policy</h1>
@@ -119,19 +119,20 @@ export default function PrivacyPage() {
             stored by TopNews</strong>.
           </li>
           <li>
-            <strong>Analytics, telemetry &amp; ad-cohort technologies.</strong> We use{" "}
-            <strong>Google Analytics 4</strong> (<code>gtag.js</code>) for aggregate traffic and
-            navigation analytics, <strong>Microsoft Clarity</strong> for session replays, heatmaps,
-            and usability diagnostics, <strong>Cloudflare Web Analytics</strong> for privacy-first
-            page performance metrics, and the{" "}
+            <strong>Analytics, telemetry &amp; ad-cohort technologies.</strong> On public news
+            boards, we use <strong>Google Analytics 4</strong> (<code>gtag.js</code>, with
+            sensitive OAuth/checkout query parameters stripped) for aggregate traffic and navigation
+            analytics, <strong>Microsoft Clarity</strong> for usability diagnostics on public pages
+            (with masking on sensitive UI containers), <strong>Cloudflare Web Analytics</strong>{" "}
+            for privacy-first page performance metrics, and the{" "}
             <a href="https://fairtradedata.org/" target="_blank" rel="noopener noreferrer">
               Fair Trade Data Protocol (FTDP)
             </a>{" "}
-            v1.7.0 Free Compliance Suite SDK (<code>fairtradedata.org</code>) to capture anonymous
-            page views, clicks, scroll depth, search/form telemetry, and safe non-PII first-party
-            attribution signals for privacy-safe ad cohorts and compliance proofs—with built-in
-            redaction of credentials/tokens/payment fields and automatic suppression on account,
-            wallet, DM, notification, and admin routes.
+            v1.7.0 Free Compliance Suite SDK to capture anonymous page views, clicks, and scroll
+            depth only (with automatic form capture, cookie reading, and cookie bridging disabled).
+            GA4, Microsoft Clarity, and FTDP are automatically suppressed on private and sensitive
+            routes (account/profile, wallets, DMs, notifications, user votes, profile jobs,
+            token-gated boards, humanity verification callbacks, and admin routes).
           </li>
           <li>
             <strong>Technical &amp; security logs.</strong> Our hosting, CDN, and API infrastructure

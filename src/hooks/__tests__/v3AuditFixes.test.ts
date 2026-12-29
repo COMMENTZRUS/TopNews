@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   TOPNEWS_APP_ID,
   clearWatchdogPosts,
+  clearWebDelegatedSession,
   computeTargetHashAsync,
+  getOrCreateWebDelegatedSession,
   loadWatchdogPosts,
   recordWatchdogPost,
+  signWebCommentPayload,
   type CanonicalCommentV1,
 } from "@commentzrus/protocol-sdk/browser";
 import type { WalletLike } from "../../assets/providers/authBridge";
@@ -723,23 +726,41 @@ describe("TopNews v3 audit fixes (hooks, CommentReplyPage, ForceIncludeWatchdogB
 
   describe("L-V3-7: ForceIncludeWatchdogBar handleManualIngest unverified warning branch", () => {
     it("does not clear prepared state or show false success banner when ingestVerifiedRecord returns false", async () => {
+      // Normalize Node-realm TextEncoder Uint8Array to jsdom-realm Uint8Array for tweetnacl instanceof checks.
+      const origEncode = TextEncoder.prototype.encode;
+      vi.spyOn(TextEncoder.prototype, "encode").mockImplementation(function (
+        this: TextEncoder,
+        input?: string,
+      ) {
+        return new Uint8Array(origEncode.call(this, input));
+      });
+
+      clearWebDelegatedSession();
+      const session = await getOrCreateWebDelegatedSession(
+        async () => "privy-test-token",
+        "did:privy:test-user",
+        {
+          baseUrl: "https://www.commentprotocol.com",
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                sessionToken: "watchdog-test-session",
+                expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+        },
+      );
+      expect(session).not.toBeNull();
       const recordId = "a".repeat(64);
       const target = itemThreadTargetUrl("/crypto", "item-watchdog-ui");
       const targetHash = await computeTargetHashAsync(target.type, target.id);
-      const signedComment: CanonicalCommentV1 = {
-        protocol: "comment-protocol",
-        schema: "comment.v1",
-        author: "So11111111111111111111111111111111111111112",
+      const signedComment: CanonicalCommentV1 = await signWebCommentPayload({
+        session: session!,
         target,
-        target_hash: targetHash,
-        parent: null,
         body: "Missing comment for manual ingest test",
-        body_format: "plain_text",
-        created_at: "2026-12-26T00:00:00.000Z",
-        nonce: "nonce123",
         client: "topnews-web",
-        signature: "sig123",
-      };
+      });
 
       await recordWatchdogPost({
         id: recordId,

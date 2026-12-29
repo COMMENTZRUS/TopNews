@@ -1,5 +1,8 @@
 const DEFAULT_API_ORIGIN = "https://topnews-api-production.up.railway.app";
-const ALLOWED_API_ORIGINS = new Set([DEFAULT_API_ORIGIN]);
+const ALLOWED_API_ORIGINS = new Set([
+  DEFAULT_API_ORIGIN,
+  "https://api.topnews.network",
+]);
 
 function resolveApiOrigin() {
   const raw = String(process.env.TOPNEWS_API_ORIGIN || "").trim();

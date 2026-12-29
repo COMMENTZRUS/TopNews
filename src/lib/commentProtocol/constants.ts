@@ -169,6 +169,7 @@ export type ProtocolCommentNode = SdkProtocolCommentNode & {
     walletAddress?: string | null;
   } | null;
   onChainBatchId?: string | null;
+  treeSize?: number | null;
   arweaveUrl?: string | null;
   forceIncludeTxSig?: string | null;
   hasActiveStake?: boolean;
@@ -238,6 +239,7 @@ export type LegacyComment = {
   leafHash?: string | null;
   merkleRoot?: string | null;
   merkleProof?: string[] | null;
+  treeSize?: number | null;
   arweaveTxId?: string | null;
   arweaveUrl?: string | null;
   source?: CommentSource;
@@ -448,6 +450,7 @@ export function protocolNodeToLegacyComment(
     leafHash: n.leafHash ?? null,
     merkleRoot: n.merkleRoot ?? null,
     merkleProof: Array.isArray(n.merkleProof) ? n.merkleProof : null,
+    treeSize: typeof n.treeSize === "number" && Number.isFinite(n.treeSize) ? n.treeSize : null,
     arweaveTxId: n.arweaveTxId ?? null,
     arweaveUrl: resolvedArweaveUrl,
     source: n.source ?? undefined,

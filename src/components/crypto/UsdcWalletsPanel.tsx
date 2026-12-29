@@ -466,13 +466,17 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const [legacyWithdrawAddr, setLegacyWithdrawAddr] = useState("");
   const [legacyWithdrawChain, setLegacyWithdrawChain] = useState<UsdcChain>("solana");
 
-  // All deduplicated linked Solana wallets (external first, then embedded) for multi-wallet splitter claims (M-11).
+  // All deduplicated linked Solana wallets (linked external -> linked embedded) for multi-wallet splitter claims (M-11, H-9).
   const allSolanaWalletCandidates = useMemo(() => {
     const out: Array<{ solWallet: WalletLike | null; solAddr: string }> = [];
     const seen = new Set<string>();
-    for (const w of selectAllSolanaWallets(wallets)) {
+    const linkedSolAddrs = getLinkedWalletAddressesForChain(user, wallets, "solana");
+    for (const w of selectAllSolanaWallets(wallets, linkedSolAddrs)) {
       const addr = (w.address || w.walletAddress || "").trim();
       if (!addr || seen.has(addr)) continue;
+      if (linkedSolAddrs.length > 0 && !isWalletAddressLinkedForChain("solana", addr, linkedSolAddrs)) {
+        continue;
+      }
       seen.add(addr);
       out.push({ solWallet: w, solAddr: addr });
     }
@@ -969,10 +973,10 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         if (activeFundingConfig.solanaUsdcMint !== CANONICAL_SOLANA_USDC_MINT) {
           throw new Error("Invalid Solana USDC mint configured on server.");
         }
-        const solWallet = selectSolanaWallet(wallets);
+        const linkedSolAddrs = getLinkedWalletAddressesForChain(user, wallets, "solana");
+        const solWallet = selectSolanaWallet(wallets, linkedSolAddrs);
         const fromAddress = solWallet?.address || solWallet?.walletAddress;
         const signTx = solanaSignTransactionFromWallet(solWallet);
-        const linkedSolAddrs = getLinkedWalletAddressesForChain(user, wallets, "solana");
         if (!fromAddress || !signTx || linkedSolAddrs.length === 0) {
           linkWallet("solana-only");
           throw new Error("Connect or link a Solana wallet to send USDC.");
@@ -1240,7 +1244,14 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     primaryOffChainCollectibleMicro < 10_000n &&
     allSolanaWalletCandidates.length === 0;
 
-  const legacyEarningsUsdc = legacyData?.commentEarningsUsdc ?? 0;
+  // M-7: Floor legacyEarningsUsdc to exact cents from micro-USDC so button label & POST payload match.
+  const legacyEarningsRawMicro =
+    legacyData?.commentEarningsMicroUsdc !== undefined
+      ? safeBigInt(legacyData.commentEarningsMicroUsdc, 0n)
+      : BigInt(
+          Math.max(0, Math.floor((legacyData?.commentEarningsUsdc ?? 0) * 1_000_000 + 1e-6)),
+        );
+  const legacyEarningsUsdc = Number(legacyEarningsRawMicro / 10_000n) / 100;
   const legacyTipJarUsdc = legacyData?.tipJarUsdc ?? 0;
   const legacyAccruedMicro = safeBigInt(legacyData?.accruedPrizePoolMicroUsdc, 0n);
   const legacyAccruedUsdc = Number(legacyAccruedMicro) / 1_000_000;
@@ -1669,6 +1680,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   return (
     <div
       id="usdc-wallets"
+      data-clarity-mask="true"
       style={{
         margin: "16px 0",
         padding: "14px",

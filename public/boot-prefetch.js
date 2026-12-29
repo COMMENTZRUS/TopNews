@@ -50,10 +50,25 @@
       dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
     } catch (e) {}
     var isDirty = dirtyUntil > Date.now();
+    var defaultApiOrigin = "https://topnews-api-production.up.railway.app";
+    var resolvedApiOrigin = defaultApiOrigin;
+    try {
+      var metaEl =
+        typeof document !== "undefined" &&
+        document.querySelector &&
+        document.querySelector('meta[name="tn-api-origin"]');
+      var metaRaw = metaEl && metaEl.getAttribute ? String(metaEl.getAttribute("content") || "").trim() : "";
+      if (metaRaw) {
+        var parsedMeta = new URL(metaRaw);
+        if (parsedMeta.protocol === "https:" && !parsedMeta.username && !parsedMeta.password) {
+          resolvedApiOrigin = parsedMeta.origin.replace(/\/+$/, "");
+        }
+      }
+    } catch (e) {}
     var feedOrigin = isLocal
       ? "/api/topnews/items/feed?mode="
       : isDirty
-        ? "https://topnews-api-production.up.railway.app/items/feed?mode="
+        ? resolvedApiOrigin + "/items/feed?mode="
         : "/api/edge-feed?mode=";
     var feedUrl =
       feedOrigin +

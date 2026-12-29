@@ -17,6 +17,7 @@ import {
   itemThreadTargetUrl as sdkItemThreadTargetUrl,
   loadWatchdogPosts,
   removeWatchdogPost,
+  verifyCommentSignatureAsync,
   type WatchdogPostRecord,
 } from "@commentzrus/protocol-sdk/browser";
 import { usePrivy, useWallets } from "../../assets/providers/authBridge";
@@ -472,6 +473,15 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       if (!feePayer && injected) {
         setStatusMsg("Connect your Solana wallet to prepare 1-click broadcast...");
         feePayer = await connectInjectedSolanaProvider(injected.provider, false).catch(() => null);
+      }
+
+      // M-22: Verify the local Ed25519 signature of the watchdog comment before preparing or broadcasting.
+      setStatusMsg("Verifying local Ed25519 comment signature...");
+      const sigOk = await verifyCommentSignatureAsync(record.signedComment).catch(() => false);
+      if (!sigOk) {
+        throw new Error(
+          "Local Ed25519 signature verification failed — refusing to force-include a tampered or malformed comment.",
+        );
       }
 
       const prep = await prepareForceIncludeComment({

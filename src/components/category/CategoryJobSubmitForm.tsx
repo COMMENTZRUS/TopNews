@@ -75,7 +75,7 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
         </tr>
         <tr>
           <td>
-            <form onSubmit={handleSubmit} noValidate>
+            <form onSubmit={handleSubmit} noValidate data-ftdp-ignore="true">
               <table border={0}>
                 <tbody>
                   <tr>

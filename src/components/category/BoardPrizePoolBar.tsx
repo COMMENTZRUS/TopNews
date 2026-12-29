@@ -36,6 +36,7 @@ import {
   getInjectedEthereumProvider,
   getLinkedWalletAddressesForChain,
   isWalletAddressLinkedForChain,
+  selectAllSolanaWallets,
   selectEthereumWallet,
   selectSolanaWallet,
   sendEthereumUsdcTransfer,
@@ -336,6 +337,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const [showTallyProofs, setShowTallyProofs] = useState(false);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const lastLoadAtRef = useRef(0);
+  const personalLoadedKeyRef = useRef<string | null>(null);
   const copiedAddrTimerRef = useRef<number | null>(null);
 
   const [donateChain, setDonateChain] = useState<PayoutChain>("solana");
@@ -368,6 +370,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
   // Reset board-scoped state when switching category boards
   useEffect(() => {
+    personalLoadedKeyRef.current = null;
     setData(null);
     setDataSource(isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy");
     setForbidden(false);
@@ -376,10 +379,25 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     setManualTxHash("");
   }, [categoryKey, isGatedBoard]);
 
-  const privySolWallet = selectSolanaWallet(wallets);
+  useEffect(() => {
+    personalLoadedKeyRef.current = null;
+  }, [authenticated, user?.id]);
+
+  const linkedSolAddrsForUi = getLinkedWalletAddressesForChain(user, wallets, "solana");
+  const privySolWallet =
+    authenticated && linkedSolAddrsForUi.length > 0
+      ? selectSolanaWallet(wallets, linkedSolAddrsForUi)
+      : selectSolanaWallet(wallets);
   const privyEthWallet = selectEthereumWallet(wallets);
+  const validInjectedSolAddress =
+    injectedSolAddress &&
+    (!authenticated ||
+      linkedSolAddrsForUi.length === 0 ||
+      isWalletAddressLinkedForChain("solana", injectedSolAddress, linkedSolAddrsForUi))
+      ? injectedSolAddress
+      : null;
   const activeSolAddress =
-    injectedSolAddress || privySolWallet?.address || privySolWallet?.walletAddress || null;
+    validInjectedSolAddress || privySolWallet?.address || privySolWallet?.walletAddress || null;
   const activeEthAddress =
     injectedEthAddress || privyEthWallet?.address || privyEthWallet?.walletAddress || null;
   const activeChainAddress = donateChain === "solana" ? activeSolAddress : activeEthAddress;
@@ -538,12 +556,22 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadPool({ signal: controller.signal });
+    const shouldIncludePersonal = modalOpen && authenticated;
+    if (shouldIncludePersonal) {
+      personalLoadedKeyRef.current = `${categoryKey}:${user?.id || "auth"}`;
+    }
+    void loadPool({
+      includePersonal: shouldIncludePersonal,
+      signal: controller.signal,
+    });
     const maybeRefresh = () => {
       if (controller.signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       if (Date.now() - lastLoadAtRef.current < 30_000) return;
-      void loadPool({ signal: controller.signal });
+      void loadPool({
+        includePersonal: modalOpen && authenticated,
+        signal: controller.signal,
+      });
     };
     document.addEventListener("visibilitychange", maybeRefresh);
     window.addEventListener("focus", maybeRefresh);
@@ -552,7 +580,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       document.removeEventListener("visibilitychange", maybeRefresh);
       window.removeEventListener("focus", maybeRefresh);
     };
-  }, [loadPool]);
+  }, [loadPool, modalOpen, authenticated, categoryKey, user?.id]);
+
+  // M-6: Ensure personal `me` data loads whenever the modal is open (including `?donate=1` deep-links
+  // or after deferred Privy hydration flips `authenticated` to true).
+  useEffect(() => {
+    if (!modalOpen || !authenticated) return;
+    if (data && data.me) return;
+    const personalKey = `${categoryKey}:${user?.id || "auth"}`;
+    if (personalLoadedKeyRef.current === personalKey) return;
+    personalLoadedKeyRef.current = personalKey;
+    const controller = new AbortController();
+    void loadPool({ includePersonal: true, signal: controller.signal });
+    return () => controller.abort();
+  }, [modalOpen, authenticated, data, categoryKey, user?.id, loadPool]);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -664,34 +705,67 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           );
         }
 
-        const solWallet = privySolWallet;
-        const fromAddress = solWallet?.address || solWallet?.walletAddress;
-        const signTx = solanaSignTransactionFromWallet(solWallet);
+        // H-9: Prefer linked external -> linked embedded wallets over any unlinked browser extension.
+        const linkedSolCandidates = selectAllSolanaWallets(wallets, linkedSolAddrs).filter((w) => {
+          const addr = (w.address || w.walletAddress || "").trim();
+          return Boolean(addr && isWalletAddressLinkedForChain("solana", addr, linkedSolAddrs));
+        });
+        const linkedExternalWallet = linkedSolCandidates.find((w) => !w.isEmbedded) ?? null;
+        const liveLinkedSignerWallet =
+          linkedSolCandidates.find(
+            (w) =>
+              Boolean(solanaSignTransactionFromWallet(w)) &&
+              (w.signerSource === "live" || w.isEmbedded),
+          ) ??
+          linkedSolCandidates.find((w) => Boolean(solanaSignTransactionFromWallet(w))) ??
+          null;
 
         const foundInjected = getInjectedSolanaProvider(
-          activeSolAddress,
-          privySolWallet?.walletClientType,
+          linkedExternalWallet?.address || activeSolAddress,
+          linkedExternalWallet?.walletClientType || privySolWallet?.walletClientType,
+          {
+            allowedAddresses: linkedSolAddrs,
+            requireAddressMatch: !linkedExternalWallet,
+          },
         );
         const injected = foundInjected?.provider ?? null;
 
         let payerAddress: string | undefined;
         let useInjected = false;
+        let unlinkedExtensionAddr: string | null = null;
+        const signTx = solanaSignTransactionFromWallet(liveLinkedSignerWallet);
+
         if (injected) {
           setDonateMsg(`Connecting ${foundInjected?.label || "Solana wallet"}...`);
           const connectedAddr =
             (await connectInjectedSolanaProvider(injected, false).catch(() => null)) ||
             injected.publicKey?.toBase58() ||
-            injectedSolAddress ||
             undefined;
-          if (connectedAddr) {
+          if (connectedAddr && isWalletAddressLinkedForChain("solana", connectedAddr, linkedSolAddrs)) {
             payerAddress = connectedAddr;
             setInjectedSolAddress(connectedAddr);
             useInjected = true;
+          } else if (connectedAddr) {
+            unlinkedExtensionAddr = connectedAddr;
           }
         }
         if (!useInjected) {
-          payerAddress = fromAddress;
-          if (!payerAddress || !signTx) {
+          const fallbackAddr =
+            liveLinkedSignerWallet?.address || liveLinkedSignerWallet?.walletAddress;
+          if (
+            fallbackAddr &&
+            signTx &&
+            isWalletAddressLinkedForChain("solana", fallbackAddr, linkedSolAddrs) &&
+            (liveLinkedSignerWallet?.isEmbedded ||
+              liveLinkedSignerWallet?.signerSource === "live" ||
+              !unlinkedExtensionAddr)
+          ) {
+            payerAddress = fallbackAddr;
+          } else if (unlinkedExtensionAddr) {
+            throw new Error(
+              `Active ${foundInjected?.label || "Solana"} wallet (${shortAddr(unlinkedExtensionAddr)}) is not linked to your account. Switch accounts to a linked Solana wallet (${linkedSolAddrs.map(shortAddr).join(", ")}) or link this wallet first before sending USDC.`,
+            );
+          } else {
             throw new Error(
               "Phantom / Solflare extension was not detected or connection was cancelled. Unlock your extension and retry, or use manual transfer below.",
             );

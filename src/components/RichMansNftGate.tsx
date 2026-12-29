@@ -5,7 +5,15 @@ import { usePopup } from "../assets/providers/popupContext";
 import { apiFetch, isAbortError } from "../lib/apiClient";
 import { shortAddress } from "../lib/usdcFormat";
 import { collectLinkedWallets } from "../lib/walletNormalize";
+import {
+  clearRichMansGrantCache,
+  deleteRichMansSessionGrant,
+  hasFreshRichMansSessionGrant,
+  setRichMansSessionGrant,
+} from "../lib/richMansGrantCache";
 import Popup from "../pages/usernamePopup";
+
+export { clearRichMansGrantCache };
 
 const DEFAULT_OPENSEA_URL =
   (import.meta.env.VITE_RICH_MANS_NFT_OPENSEA_URL as string | undefined)?.trim() ||
@@ -50,24 +58,6 @@ function OpenSeaLogoIcon() {
 }
 
 type AccessStatus = "signed-out" | "checking" | "denied" | "granted";
-
-const SESSION_GRANT_TTL_MS = 10 * 60 * 1000;
-const sessionGrantCache = new Map<string, number>();
-
-function makeGrantCacheKey(userId: string, walletKey: string): string {
-  return `${userId}::${walletKey}`;
-}
-
-function hasFreshSessionGrant(userId: string | undefined | null, walletKey: string): boolean {
-  if (!userId) return false;
-  const ts = sessionGrantCache.get(makeGrantCacheKey(userId, walletKey));
-  if (!ts) return false;
-  if (Date.now() - ts >= SESSION_GRANT_TTL_MS) {
-    sessionGrantCache.delete(makeGrantCacheKey(userId, walletKey));
-    return false;
-  }
-  return true;
-}
 
 interface RichMansAccessResponse {
   hasAccess?: boolean;
@@ -145,7 +135,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const walletKey = walletAddresses.join(",");
 
   const [status, setStatus] = useState<AccessStatus>(() => {
-    if (authenticated && hasFreshSessionGrant(user?.id, walletKey)) {
+    if (authenticated && hasFreshRichMansSessionGrant(user?.id, walletKey)) {
       return "granted";
     }
     if (!ready) return "checking";
@@ -201,7 +191,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         if (!token || signal?.aborted) {
           if (!signal?.aborted) {
             if (user?.id) {
-              sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+              deleteRichMansSessionGrant(user.id, walletKey);
             }
             setStatus("denied");
             setReason("verification_failed");
@@ -219,7 +209,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         if (!res.ok) {
           if (res.status === 401 || res.status === 403) {
             if (user?.id) {
-              sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+              deleteRichMansSessionGrant(user.id, walletKey);
             }
             setStatus("denied");
             setReason("verification_failed");
@@ -233,13 +223,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
         if (data.openSeaUrl) setOpenSeaUrl(safeOpenSeaUrl(data.openSeaUrl));
         if (data.hasAccess) {
           if (user?.id) {
-            sessionGrantCache.set(makeGrantCacheKey(user.id, walletKey), Date.now());
+            setRichMansSessionGrant(user.id, walletKey);
           }
           setStatus("granted");
           setReason(null);
         } else {
           if (user?.id) {
-            sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+            deleteRichMansSessionGrant(user.id, walletKey);
           }
           setStatus("denied");
           setReason(data.reason || "nft_not_found");
@@ -261,12 +251,12 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
     if (!authenticated) {
-      sessionGrantCache.clear();
+      clearRichMansGrantCache();
       setStatus("signed-out");
       setReason(null);
       return;
     }
-    if (hasFreshSessionGrant(user?.id, walletKey)) {
+    if (hasFreshRichMansSessionGrant(user?.id, walletKey)) {
       setStatus("granted");
       setReason(null);
       return;
@@ -290,13 +280,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   }, [status, isPopupOpen, navigate]);
 
   if (status === "granted") {
-    return <>{children}</>;
+    return <div data-clarity-mask="true">{children}</div>;
   }
 
   const handleLabel = username || user?.email?.address || null;
 
   return (
-    <div style={{ minHeight: "100vh", position: "relative" }}>
+    <div data-clarity-mask="true" style={{ minHeight: "100vh", position: "relative" }}>
       {isPopupOpen && <Popup />}
 
       {/* Blurred non-interactive shell behind popup — zero page content rendered */}
@@ -451,7 +441,33 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             )}
           </p>
 
-          {!choseRich && (
+          {status === "checking" && !choseRich && (
+            <div style={{ padding: "8px 0 6px" }}>
+              <p
+                style={{
+                  margin: "0 0 14px",
+                  fontSize: "12.5px",
+                  lineHeight: 1.55,
+                  color: "#555",
+                }}
+              >
+                Checking your connected wallet for an Original Sixty Nine NFT...
+              </p>
+              <Link
+                to="/"
+                style={{
+                  fontSize: "11.5px",
+                  color: "#053eff",
+                  fontWeight: 700,
+                  textDecoration: "underline",
+                }}
+              >
+                ← Back to TopNews
+              </Link>
+            </div>
+          )}
+
+          {status !== "checking" && !choseRich && (
             <div
               style={{
                 display: "grid",
@@ -722,7 +738,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
                           type="button"
                           onClick={() => {
                             if (user?.id) {
-                              sessionGrantCache.delete(makeGrantCacheKey(user.id, walletKey));
+                              deleteRichMansSessionGrant(user.id, walletKey);
                             }
                             void verifyAccess();
                           }}

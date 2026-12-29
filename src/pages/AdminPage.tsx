@@ -284,7 +284,7 @@ export default function AdminPage() {
       ) : error ? (
         <div style={{ color: "#c00" }}>{error}</div>
       ) : data ? (
-        <>
+        <div data-clarity-mask="true">
           {actionError ? (
             <div
               style={{
@@ -557,7 +557,7 @@ export default function AdminPage() {
               </tbody>
             </table>
           </div>
-        </>
+        </div>
       ) : null}
     </HnPageShell>
   );

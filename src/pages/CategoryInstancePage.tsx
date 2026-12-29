@@ -339,7 +339,7 @@ export default function CategoryInstancePage() {
           </tr>
           <tr>
             <td>
-              <form onSubmit={handleCategorySubmit} noValidate>
+              <form onSubmit={handleCategorySubmit} noValidate data-ftdp-ignore="true">
                 <table border={0}>
                   <tbody>
                     <tr>

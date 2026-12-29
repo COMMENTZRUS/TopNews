@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { SublineModerationLink } from "../ModerationAnchors";
@@ -55,6 +55,19 @@ const CryptoSelectedItem: React.FC<{
   const location = useLocation();
   const navigate = useNavigate();
 
+  const isGatedRoute =
+    location.pathname.startsWith("/a-rich-mans-news/") ||
+    categoryKeyProp === "a-rich-mans-news";
+  const gatedAuthReady = isGatedRoute && authenticated;
+  const getAccessTokenRef = useRef(getAccessToken);
+  getAccessTokenRef.current = getAccessToken;
+  const authenticatedRef = useRef(authenticated);
+  authenticatedRef.current = authenticated;
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
+
+  // M-3: Never tear down an already-loaded public story or double-fetch comments when
+  // deferred Privy hydration flips `authenticated` or `getAccessToken` identity.
   useEffect(() => {
     setItem(null);
     setItemComments(undefined);
@@ -69,7 +82,10 @@ const CryptoSelectedItem: React.FC<{
     const controller = new AbortController();
     void (async () => {
       try {
-        const token = authenticated ? await getAccessToken() : null;
+        const token =
+          isGatedRoute && authenticatedRef.current
+            ? await getAccessTokenRef.current().catch(() => null)
+            : null;
         const response = await apiFetch(`/items/${encodeURIComponent(id)}`, {
           method: "GET",
           token,
@@ -77,7 +93,7 @@ const CryptoSelectedItem: React.FC<{
           signal: controller.signal,
         });
         if (response.status === 401 || response.status === 403) {
-          if (!location.pathname.startsWith("/a-rich-mans-news/")) {
+          if (!pathnameRef.current.startsWith("/a-rich-mans-news/")) {
             navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
             return;
           }
@@ -88,7 +104,7 @@ const CryptoSelectedItem: React.FC<{
         if (controller.signal.aborted) return;
         if (
           data?.category === "a-rich-mans-news" &&
-          !location.pathname.startsWith("/a-rich-mans-news/")
+          !pathnameRef.current.startsWith("/a-rich-mans-news/")
         ) {
           navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
           return;
@@ -131,7 +147,7 @@ const CryptoSelectedItem: React.FC<{
       setItemCommentsMeta(null);
       setActiveItemBounty(null);
     };
-  }, [id, authenticated, getAccessToken, location.pathname, navigate, setItemComments, setItemCommentsMeta, setActiveItemBounty]);
+  }, [id, isGatedRoute, gatedAuthReady, navigate, setItemComments, setItemCommentsMeta, setActiveItemBounty]);
 
   const handleOptimisticPoints = useCallback((_itemId: string, delta: number) => {
     setItem((prev) =>
@@ -282,22 +298,33 @@ const CryptoSelectedItem: React.FC<{
                       id={rowId}
                     />
                   </span>
-                  {safeUrl ? (
-                    <a
-                      style={{ color: "black" }}
-                      href={safeUrl}
-                      rel="noopener noreferrer nofollow ugc"
-                    >
-                      {item?.title}
-                    </a>
-                  ) : (
-                    <span style={{ color: "black" }}>{item?.title}</span>
-                  )}
-                  <ItemBountyPill
-                    amount={effectiveBountyAmount}
-                    mint={effectiveBountyMint}
-                    awardedTx={effectiveAwardedTx}
-                  />
+                  <span
+                    className="tn-title-main"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "baseline",
+                      gap: 6,
+                      minWidth: 0,
+                      flex: "1 1 auto",
+                    }}
+                  >
+                    {safeUrl ? (
+                      <a
+                        style={{ color: "black", minWidth: 0 }}
+                        href={safeUrl}
+                        rel="noopener noreferrer nofollow ugc"
+                      >
+                        {item?.title}
+                      </a>
+                    ) : (
+                      <span style={{ color: "black", minWidth: 0 }}>{item?.title}</span>
+                    )}
+                    <ItemBountyPill
+                      amount={effectiveBountyAmount}
+                      mint={effectiveBountyMint}
+                      awardedTx={effectiveAwardedTx}
+                    />
+                  </span>
                   <span className="sitebit comhead">{domain ? `(${domain})` : ""}</span>
                 </span>
               </td>

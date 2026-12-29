@@ -266,6 +266,7 @@ export default function MessagesPage() {
       ) : (
         <div
           className="tn-messages-layout"
+          data-clarity-mask="true"
           style={{ display: "flex", flexWrap: "wrap", gap: "16px", alignItems: "flex-start" }}
         >
           {/* Left: Conversations + New DM */}
@@ -283,7 +284,11 @@ export default function MessagesPage() {
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "8px" }}>Inbox</div>
-            <form onSubmit={handleOpenNew} style={{ display: "flex", gap: "4px", marginBottom: "10px" }}>
+            <form
+              onSubmit={handleOpenNew}
+              data-ftdp-ignore="true"
+              style={{ display: "flex", gap: "4px", marginBottom: "10px" }}
+            >
               <input
                 type="text"
                 value={newRecipient}
@@ -516,7 +521,7 @@ export default function MessagesPage() {
                   )}
                 </div>
 
-                <form onSubmit={(e) => void handleSend(e)}>
+                <form onSubmit={(e) => void handleSend(e)} data-ftdp-ignore="true">
                   <textarea
                     rows={3}
                     value={draft}
