@@ -225,6 +225,12 @@ const SelectedItemComments: React.FC<{
             onReadMeta: (meta) => {
               if (!cancelled) setReadMeta(meta);
             },
+            onPartialComments: (partial) => {
+              if (cancelled) return;
+              setIndexerComments(partial);
+              setThreadLoaded(true);
+              lastLoadedItemIdRef.current = routeItemId;
+            },
           },
           legacyIdsRef.current,
           token,
@@ -441,6 +447,18 @@ const SelectedItemComments: React.FC<{
           filterIsAll={threadFilter === "all"}
           onIngested={() => setLocalRefresh((n) => n + 1)}
         />
+      ) : null}
+      {!threadLoaded && comments.length === 0 ? (
+        <div
+          style={{
+            fontSize: "11px",
+            color: "#828282",
+            padding: "8px 4px",
+            fontFamily: "Verdana, Geneva, sans-serif",
+          }}
+        >
+          Loading comments...
+        </div>
       ) : null}
       {pageComments.map((comment) => {
         if (!comment) return null;

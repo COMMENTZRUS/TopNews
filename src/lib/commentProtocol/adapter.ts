@@ -78,7 +78,7 @@ export type ThreadReadMeta = {
 
 function buildThreadReadClient(
   baseUrl: string,
-  threadOpts?: { sort?: string; filter?: string },
+  threadOpts?: { sort?: string; filter?: string; forceFresh?: boolean },
 ): CommentProtocolClient {
   return new CommentProtocolClient(baseUrl, TOPNEWS_APP_ID, {
     fetchImpl: (input, init) => {
@@ -92,12 +92,13 @@ function buildThreadReadClient(
         const extra = new URLSearchParams();
         if (threadOpts.sort) extra.set("sort", threadOpts.sort);
         if (threadOpts.filter) extra.set("filter", threadOpts.filter);
+        if (threadOpts.forceFresh) extra.set("fresh", "1");
         const qs = extra.toString();
         if (qs) {
           url = `${url}${url.includes("?") ? "&" : "?"}${qs}`;
         }
       }
-      return fetch(url, { ...init, cache: "no-store" });
+      return fetch(url, { ...init, cache: threadOpts?.forceFresh ? "no-store" : "default" });
     },
   });
 }
@@ -108,7 +109,11 @@ function buildThreadReadClient(
  * the optional user-configured self-hosted community indexer override validated via
  * `@commentzrus/protocol-sdk/browser`.
  */
-function createReadClient(threadOpts?: { sort?: string; filter?: string }): CommentProtocolClient {
+function createReadClient(threadOpts?: {
+  sort?: string;
+  filter?: string;
+  forceFresh?: boolean;
+}): CommentProtocolClient {
   const customOrigin = loadCustomIndexerOrigin();
   const baseUrl = customOrigin ?? getCommentProtocolApiBase();
   return buildThreadReadClient(baseUrl, threadOpts);
@@ -546,6 +551,24 @@ function applyReputationAndSort(
   });
 }
 
+function readCachedBadgeSnapshotForNodes(
+  nodes: LegacyComment[],
+): Record<string, AuthorBadgeInfo> {
+  const authors = new Set<string>();
+  const wallets = new Set<string>();
+  collectAuthorsAndWallets(nodes, authors, wallets);
+  const snapshot: Record<string, AuthorBadgeInfo> = {};
+  for (const u of authors) {
+    const hit = readCachedAuthorBadge(u);
+    if (hit) snapshot[u] = hit;
+  }
+  for (const w of wallets) {
+    const hit = readCachedAuthorBadge(w);
+    if (hit) snapshot[w] = hit;
+  }
+  return snapshot;
+}
+
 export async function enrichCommentsWithAuthors(
   nodes: LegacyComment[],
   sortByReputation: boolean,
@@ -579,9 +602,34 @@ async function fetchDualOriginProtocolThreads(
   legacyHash: string | null,
   category: string,
   itemId: string,
+  allowBootPrefetch = false,
 ): Promise<{ comments: LegacyComment[]; expectedHashById: Map<string, string> }> {
+  const fetchPrimary = async (): Promise<ProtocolCommentNode[]> => {
+    if (allowBootPrefetch && typeof window !== "undefined") {
+      const win = window as Window & {
+        __tnPrefetchThread?: {
+          targetKey: string;
+          promise: Promise<{ hash: string; comments: ProtocolCommentNode[] } | null>;
+        };
+      };
+      if (win.__tnPrefetchThread) {
+        const early = win.__tnPrefetchThread;
+        win.__tnPrefetchThread = undefined;
+        try {
+          const hit = await early.promise;
+          if (hit && hit.hash === primaryHash && Array.isArray(hit.comments)) {
+            return hit.comments;
+          }
+        } catch {
+          /* fall back to readClient */
+        }
+      }
+    }
+    return readClient.fetchThread(primaryHash, TOPNEWS_APP_ID) as Promise<ProtocolCommentNode[]>;
+  };
+
   const [primaryResult, legacyResult] = await Promise.allSettled([
-    readClient.fetchThread(primaryHash, TOPNEWS_APP_ID) as Promise<ProtocolCommentNode[]>,
+    fetchPrimary(),
     legacyHash
       ? (readClient.fetchThread(legacyHash, TOPNEWS_APP_ID) as Promise<ProtocolCommentNode[]>)
       : Promise.resolve([] as ProtocolCommentNode[]),
@@ -793,11 +841,14 @@ type CachedThreadEntry = {
   at: number;
 };
 
+type InFlightThreadEntry = {
+  promise: Promise<{ comments: LegacyComment[]; meta: ThreadReadMeta }>;
+  partial?: { comments: LegacyComment[]; meta: ThreadReadMeta };
+  partialListeners: Set<(comments: LegacyComment[], meta: ThreadReadMeta) => void>;
+};
+
 const publicThreadCache = new Map<string, CachedThreadEntry>();
-const publicThreadInFlight = new Map<
-  string,
-  Promise<{ comments: LegacyComment[]; meta: ThreadReadMeta }>
->();
+const publicThreadInFlight = new Map<string, InFlightThreadEntry>();
 
 function makePublicThreadCacheKey(
   prefix: string,
@@ -906,6 +957,7 @@ export async function fetchItemThreadComments(
     sort?: ThreadSort;
     filter?: ThreadFilter;
     onReadMeta?: (meta: ThreadReadMeta) => void;
+    onPartialComments?: (comments: LegacyComment[]) => void;
     forceFresh?: boolean;
   },
   legacyCommentIds?: string[],
@@ -943,6 +995,7 @@ export async function fetchItemThreadComments(
   const threadOpts = {
     sort: opts?.sort ?? "reputation",
     filter: opts?.filter ?? "all",
+    forceFresh: Boolean(opts?.forceFresh),
   };
   const customOrigin = loadCustomIndexerOrigin();
   const cacheKey = makePublicThreadCacheKey(
@@ -954,15 +1007,48 @@ export async function fetchItemThreadComments(
     customOrigin,
   );
 
-  // Coalesce concurrent hover-prefetch + page-mount thread loads into one network request.
+  // Coalesce concurrent hover-prefetch + page-mount thread loads into one network request,
+  // while immediately delivering partial comments to newly mounted UI callers.
   if (!opts?.forceFresh && import.meta.env.MODE !== "test") {
     const inFlight = publicThreadInFlight.get(cacheKey);
     if (inFlight) {
-      const res = await inFlight;
-      opts?.onReadMeta?.(res.meta);
-      return res.comments;
+      let listener: ((comments: LegacyComment[], meta: ThreadReadMeta) => void) | null = null;
+      if (opts?.onPartialComments) {
+        if (inFlight.partial) {
+          opts.onReadMeta?.(inFlight.partial.meta);
+          opts.onPartialComments(inFlight.partial.comments);
+        } else {
+          listener = (comments, meta) => {
+            opts.onReadMeta?.(meta);
+            opts.onPartialComments?.(comments);
+          };
+          inFlight.partialListeners.add(listener);
+        }
+      }
+      try {
+        const res = await inFlight.promise;
+        opts?.onReadMeta?.(res.meta);
+        return res.comments;
+      } finally {
+        if (listener) inFlight.partialListeners.delete(listener);
+      }
     }
   }
+
+  const partialListeners = new Set<(comments: LegacyComment[], meta: ThreadReadMeta) => void>();
+  if (opts?.onPartialComments) {
+    partialListeners.add((comments, meta) => {
+      opts.onReadMeta?.(meta);
+      opts.onPartialComments?.(comments);
+    });
+  }
+  const entry: InFlightThreadEntry = {
+    promise: Promise.resolve({
+      comments: [],
+      meta: { customIndexerOrigin: customOrigin, readError: null, usedFallbackToCanonical: false },
+    }),
+    partialListeners,
+  };
 
   const loadThread = async (): Promise<{ comments: LegacyComment[]; meta: ThreadReadMeta }> => {
     const fetchProtocolComments = async (): Promise<{
@@ -985,12 +1071,18 @@ export async function fetchItemThreadComments(
 
       try {
         const readClient = createReadClient(threadOpts);
+        const allowBootPrefetch =
+          !customOrigin &&
+          !threadOpts.forceFresh &&
+          threadOpts.sort === "reputation" &&
+          threadOpts.filter === "all";
         const result = await fetchDualOriginProtocolThreads(
           readClient,
           primaryHash,
           legacyHash,
           cat,
           id,
+          allowBootPrefetch,
         );
         return {
           ...result,
@@ -1073,12 +1165,30 @@ export async function fetchItemThreadComments(
       return { comments: [], meta: protocolResult.meta };
     }
 
-    const enriched = await enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
-    const verified = await verifyLegacyCommentTreeLocally(
-      enriched,
-      protocolResult.expectedHashById,
-    );
-    return { comments: verified, meta: protocolResult.meta };
+    // Progressive render: paint comments IMMEDIATELY once Comment Protocol L1 responds (~90-300ms)
+    // using any already-cached author badges + L1 metadata instead of blocking 1-2s on /wallets/author-badges.
+    const sortByReputation = threadOpts.sort === "reputation";
+    const cachedBadges = readCachedBadgeSnapshotForNodes(merged);
+    const instant = applyReputationAndSort(merged, cachedBadges, sortByReputation);
+    entry.partial = { comments: instant, meta: protocolResult.meta };
+    for (const listener of entry.partialListeners) {
+      try {
+        listener(instant, protocolResult.meta);
+      } catch {
+        /* ignore subscriber error */
+      }
+    }
+
+    // Run TopNews author badge enrichment AND local Ed25519 + Merkle verification IN PARALLEL.
+    const authors = new Set<string>();
+    const wallets = new Set<string>();
+    collectAuthorsAndWallets(merged, authors, wallets);
+    const [badgeMap, verifiedTree] = await Promise.all([
+      fetchAuthorBadges(Array.from(authors), Array.from(wallets)),
+      verifyLegacyCommentTreeLocally(merged, protocolResult.expectedHashById),
+    ]);
+    const finalComments = applyReputationAndSort(verifiedTree, badgeMap, sortByReputation);
+    return { comments: finalComments, meta: protocolResult.meta };
   };
 
   const promise = loadThread()
@@ -1097,13 +1207,14 @@ export async function fetchItemThreadComments(
       return result;
     })
     .finally(() => {
-      if (publicThreadInFlight.get(cacheKey) === promise) {
+      if (publicThreadInFlight.get(cacheKey) === entry) {
         publicThreadInFlight.delete(cacheKey);
       }
     });
 
+  entry.promise = promise;
   if (import.meta.env.MODE !== "test") {
-    publicThreadInFlight.set(cacheKey, promise);
+    publicThreadInFlight.set(cacheKey, entry);
   }
   const result = await promise;
   opts?.onReadMeta?.(result.meta);

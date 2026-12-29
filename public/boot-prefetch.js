@@ -77,6 +77,56 @@
               return null;
             })
         };
+
+        // Also prefetch the Comment Protocol L1 thread in parallel at t=0ms (unless user set a custom indexer).
+        var hasCustomIndexer = false;
+        try {
+          hasCustomIndexer = Boolean(window.localStorage.getItem("tn_custom_indexer_origin"));
+        } catch (e) {}
+        if (
+          !isLocal &&
+          !hasCustomIndexer &&
+          typeof crypto !== "undefined" &&
+          crypto.subtle &&
+          typeof crypto.subtle.digest === "function" &&
+          typeof TextEncoder !== "undefined"
+        ) {
+          var targetInput =
+            "url:https://topnews.network" +
+            itemMatch[1].toLowerCase() +
+            "/item/" +
+            encodeURIComponent(rawItemId);
+          var encoded = new TextEncoder().encode(targetInput);
+          window.__tnPrefetchThread = {
+            targetKey: itemMatch[1] + ":" + rawItemId,
+            promise: crypto.subtle
+              .digest("SHA-256", encoded)
+              .then(function (buf) {
+                var bytes = new Uint8Array(buf);
+                var hex = "";
+                for (var i = 0; i < bytes.length; i++) {
+                  hex += bytes[i].toString(16).padStart(2, "0");
+                }
+                return fetch(
+                  "https://www.commentprotocol.com/api/v1/thread/" +
+                    hex +
+                    "?appId=topnews&sort=reputation&filter=all",
+                  { method: "GET", cache: "default" }
+                )
+                  .then(function (r) {
+                    return r.ok ? r.json() : null;
+                  })
+                  .then(function (data) {
+                    return data && Array.isArray(data.comments)
+                      ? { hash: hex, comments: data.comments }
+                      : null;
+                  });
+              })
+              .catch(function () {
+                return null;
+              })
+          };
+        }
       }
       return;
     }
