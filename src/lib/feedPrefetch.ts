@@ -90,6 +90,10 @@ export function isFeedDirty(): boolean {
 declare global {
   interface Window {
     __tnPrefetchFeed?: EarlyPrefetchHandle;
+    __tnPrefetchItem?: {
+      id: string;
+      promise: Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null>;
+    };
   }
 }
 
@@ -495,13 +499,28 @@ export function isItemCacheFresh(entry: CachedItemDetail | undefined): boolean {
   return Boolean(entry && entry.full && Date.now() - entry.at < ITEM_DETAIL_CACHE_FRESH_MS);
 }
 
-/** Fetch public item detail with deduplication and short RAM caching. */
+/** Fetch public item detail with early boot-prefetch consumption, deduplication, and short RAM caching. */
 export async function fetchPublicItemDetail(
   itemId: string,
   signal?: AbortSignal,
 ): Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null> {
   const id = (itemId || "").trim();
   if (!id) return null;
+
+  if (typeof window !== "undefined" && window.__tnPrefetchItem?.id === id) {
+    const early = window.__tnPrefetchItem;
+    window.__tnPrefetchItem = undefined;
+    try {
+      const earlyItem = await early.promise;
+      if (earlyItem && !isGatedCategoryKey(String(earlyItem.category || ""))) {
+        seedCachedItem(earlyItem, true);
+        return earlyItem;
+      }
+    } catch {
+      /* fall through to standard fetch */
+    }
+  }
+
   const existing = inFlightItemRequests.get(id);
   if (existing) return existing;
 

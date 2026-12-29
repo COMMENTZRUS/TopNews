@@ -9,6 +9,7 @@ import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
 import {
   fetchSingleComment,
   isPrivateHeadlineBoard,
+  warmWebDelegatedSession,
   type LegacyComment,
 } from "../lib/commentProtocol/adapter";
 import {
@@ -23,13 +24,18 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { authenticated, getAccessToken } = usePrivy();
+  const { authenticated, user, getAccessToken } = usePrivy();
 
   const instance = useMemo(
     () => matchCategoryByPathname(pathname) ?? CATEGORY_INSTANCES[0],
     [pathname],
   );
   const { pathPrefix, categoryKey, title, accent } = instance;
+
+  useEffect(() => {
+    if (!authenticated || !user?.id || isPrivateHeadlineBoard(categoryKey, pathPrefix)) return;
+    warmWebDelegatedSession(getAccessToken, user.id);
+  }, [authenticated, user?.id, getAccessToken, categoryKey, pathPrefix]);
 
   const [comment, setComment] = useState<LegacyComment | null>(null);
   const [loading, setLoading] = useState(true);

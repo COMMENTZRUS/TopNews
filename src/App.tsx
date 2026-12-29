@@ -1,10 +1,13 @@
 import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { HubSlugReplaceRedirect } from "./components/HubSlugReplaceRedirect";
-import { RichMansNftGate } from "./components/RichMansNftGate";
 import { CATEGORY_INSTANCES, LEGACY_CATEGORY_REDIRECTS } from "./lib/categoryInstances";
 import TopNewsNetwork from "./pages/TopNewsNetwork";
 import CategoryInstancePage from "./pages/CategoryInstancePage";
+
+const RichMansNftGate = lazy(() =>
+  import("./components/RichMansNftGate").then((m) => ({ default: m.RichMansNftGate })),
+);
 
 const PUBLIC_CATEGORY_INSTANCES = CATEGORY_INSTANCES.filter(
   (inst) => inst.categoryKey !== "a-rich-mans-news",

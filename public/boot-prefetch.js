@@ -32,24 +32,8 @@
       "/degen/sportsbetting": "sportsbetting",
       "/degen/degen": "degen"
     };
-    var mode = "main";
-    var cat = map[p];
-    if (!cat) {
-      var m = p.match(/^(.+)\/(new|ask|show)$/);
-      if (m && map[m[1]]) {
-        cat = map[m[1]];
-        mode = m[2] === "new" ? "newest" : m[2];
-      }
-    }
-    if (!cat) return;
-    var key = mode + ":" + cat + ":0";
     var isLocal =
       location.hostname === "localhost" || location.hostname === "127.0.0.1";
-    var dirtyUntil = 0;
-    try {
-      dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
-    } catch (e) {}
-    var isDirty = dirtyUntil > Date.now();
     var defaultApiOrigin = "https://topnews-api-production.up.railway.app";
     var resolvedApiOrigin = defaultApiOrigin;
     try {
@@ -65,6 +49,54 @@
         }
       }
     } catch (e) {}
+
+    // Direct public story permalink prefetch (starts GET /items/:id before JS finishes parsing).
+    var itemMatch = p.match(/^(.+)\/item\/([^/]+)$/);
+    if (itemMatch && map[itemMatch[1]] && itemMatch[1] !== "/a-rich-mans-news") {
+      var rawItemId = "";
+      try {
+        rawItemId = decodeURIComponent(itemMatch[2]).trim();
+      } catch (e) {
+        rawItemId = itemMatch[2].trim();
+      }
+      if (rawItemId && /^[a-zA-Z0-9_-]{1,128}$/.test(rawItemId)) {
+        var itemUrl =
+          (isLocal ? "/api/topnews" : resolvedApiOrigin) +
+          "/items/" +
+          encodeURIComponent(rawItemId);
+        window.__tnPrefetchItem = {
+          id: rawItemId,
+          promise: fetch(itemUrl, {
+            credentials: isLocal ? "same-origin" : "omit",
+            cache: "default"
+          })
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .catch(function () {
+              return null;
+            })
+        };
+      }
+      return;
+    }
+
+    var mode = "main";
+    var cat = map[p];
+    if (!cat) {
+      var m = p.match(/^(.+)\/(new|ask|show)$/);
+      if (m && map[m[1]]) {
+        cat = map[m[1]];
+        mode = m[2] === "new" ? "newest" : m[2];
+      }
+    }
+    if (!cat) return;
+    var key = mode + ":" + cat + ":0";
+    var dirtyUntil = 0;
+    try {
+      dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
+    } catch (e) {}
+    var isDirty = dirtyUntil > Date.now();
     var feedOrigin = isLocal
       ? "/api/topnews/items/feed?mode="
       : isDirty
@@ -96,5 +128,25 @@
           return null;
         })
     };
+
+    // Prefetch unified edge prize pool in parallel with the board feed on production.
+    if (!isLocal) {
+      var poolUrl =
+        "/api/edge-pool?cat=" +
+        encodeURIComponent(cat) +
+        "&unified=1&label=" +
+        encodeURIComponent(cat);
+      window.__tnPrefetchPool = {
+        key: cat,
+        unified: true,
+        promise: fetch(poolUrl, { credentials: "same-origin" })
+          .then(function (r) {
+            return r.ok ? r.json() : null;
+          })
+          .catch(function () {
+            return null;
+          })
+      };
+    }
   } catch (e) {}
 })();

@@ -520,20 +520,42 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         const forceFresh = Boolean(opts?.forceFresh);
         const includePersonal = Boolean(opts?.includePersonal);
 
-        // 1. Consume early inline HTML edge-pool prefetch on first paint when available (legacy mode only).
-        if (!isUnifiedL1MoneyEnabled() && !forceFresh && !isGated && typeof window !== "undefined") {
+        // 1. Consume early inline HTML edge-pool prefetch on first paint when available (unified or legacy).
+        if (!forceFresh && !isGated && typeof window !== "undefined") {
           const win = window as Window & {
-            __tnPrefetchPool?: { key: string; promise: Promise<PoolDetailResponse | null> };
+            __tnPrefetchPool?: {
+              key: string;
+              unified?: boolean;
+              promise: Promise<
+                | { dataSource?: "l1" | "legacy"; data?: PoolDetailResponse }
+                | PoolDetailResponse
+                | null
+              >;
+            };
           };
-          if (win.__tnPrefetchPool?.key === categoryKey) {
+          const wantsUnified = isUnifiedL1MoneyEnabled();
+          if (
+            win.__tnPrefetchPool?.key === categoryKey &&
+            Boolean(win.__tnPrefetchPool.unified) === wantsUnified
+          ) {
             const early = win.__tnPrefetchPool;
             win.__tnPrefetchPool = undefined;
-            const earlyJson = await early.promise.catch(() => null);
-            if (!signal?.aborted && earlyJson && earlyJson.pool) {
-              setForbidden(false);
-              setDataSource("legacy");
-              setData(earlyJson);
-              if (!authenticated || !includePersonal) return;
+            const earlyPayload = await early.promise.catch(() => null);
+            if (!signal?.aborted && earlyPayload) {
+              if ("data" in earlyPayload && earlyPayload.data?.pool) {
+                const src = earlyPayload.dataSource === "legacy" ? "legacy" : "l1";
+                setForbidden(false);
+                setDataSource(src);
+                setData(earlyPayload.data);
+                writeCachedPublicPool(categoryKey, src, earlyPayload.data);
+                if (!authenticated || !includePersonal) return;
+              } else if ("pool" in earlyPayload && earlyPayload.pool) {
+                setForbidden(false);
+                setDataSource("legacy");
+                setData(earlyPayload);
+                writeCachedPublicPool(categoryKey, "legacy", earlyPayload);
+                if (!authenticated || !includePersonal) return;
+              }
             }
           }
         }
