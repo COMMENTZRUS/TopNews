@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CrossHubItemRow, type CrossHubItem } from "../components/category/CrossHubItemRow";
 import { HnPageShell } from "../components/layout/HnPageShell";
+import { getApiBase } from "../lib/apiBase";
 import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
 
 export default function TopAcrossHubsPage() {
@@ -11,30 +12,81 @@ export default function TopAcrossHubsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let lastFetchAt = 0;
     setError(null);
-    void (async () => {
+
+    const loadTop = async (silent: boolean) => {
+      lastFetchAt = Date.now();
       try {
         const res = await apiFetch("/items/top-today?limit=60", {
+          cache: silent ? "no-store" : "default",
           signal: controller.signal,
         });
         if (!res.ok) {
-          if (!controller.signal.aborted) {
+          if (!silent && !controller.signal.aborted) {
             setError(await extractApiError(res, `Failed to load top stories (${res.status})`));
           }
           return;
         }
         const rows = (await res.json()) as CrossHubItem[];
-        if (!controller.signal.aborted) setItems(Array.isArray(rows) ? rows : []);
+        if (!controller.signal.aborted) {
+          setError(null);
+          setItems(Array.isArray(rows) ? rows : []);
+        }
       } catch (err) {
         if (isAbortError(err)) return;
-        if (!controller.signal.aborted) {
+        if (!silent && !controller.signal.aborted) {
           setError("Network error loading top stories.");
         }
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!silent && !controller.signal.aborted) setLoading(false);
       }
-    })();
-    return () => controller.abort();
+    };
+
+    void loadTop(false);
+
+    let eventSource: EventSource | null = null;
+    const canStream = typeof EventSource !== "undefined" && import.meta.env.MODE !== "test";
+    const closeStream = () => {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
+    const openStream = () => {
+      if (!canStream || controller.signal.aborted || eventSource) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      try {
+        const es = new EventSource(`${getApiBase()}/items/stream`);
+        es.addEventListener("feed", () => {
+          if (!controller.signal.aborted) void loadTop(true);
+        });
+        eventSource = es;
+      } catch {
+        /* fallback to focus refresh */
+      }
+    };
+    openStream();
+
+    const onActive = () => {
+      if (controller.signal.aborted) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        closeStream();
+        return;
+      }
+      openStream();
+      if (Date.now() - lastFetchAt < 5_000) return;
+      void loadTop(true);
+    };
+    window.addEventListener("focus", onActive);
+    document.addEventListener("visibilitychange", onActive);
+
+    return () => {
+      controller.abort();
+      closeStream();
+      window.removeEventListener("focus", onActive);
+      document.removeEventListener("visibilitychange", onActive);
+    };
   }, []);
 
   return (

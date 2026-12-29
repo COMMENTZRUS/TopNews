@@ -4,12 +4,14 @@ import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { useItemVote } from "../../hooks/useItemVote";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { apiFetch, isAbortError } from "../../lib/apiClient";
+import { getApiBase } from "../../lib/apiBase";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import {
   CLIENT_FEED_FRESH_MS,
   FEED_PAGE_SIZE,
   fetchFeedPage,
   invalidateAllCachedFeeds,
+  markFeedMutated,
   prefetchStoryRoute,
   readCachedFeed,
   seedCachedItem,
@@ -24,8 +26,8 @@ import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
 const INITIAL_VISIBLE_COUNT = 20;
-const FEED_POLL_INTERVAL_MS = 60_000;
-const FEED_FOCUS_REFRESH_DEBOUNCE_MS = 15_000;
+const FEED_POLL_INTERVAL_MS = 20_000;
+const FEED_FOCUS_REFRESH_DEBOUNCE_MS = 3_000;
 
 export type { CategoryItemsListMode };
 
@@ -118,12 +120,19 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       setLoading(true);
     }
 
-    const loadLatest = async (silent: boolean) => {
+    const loadLatest = async (silent: boolean, forceFresh = false) => {
       if (mutatingCountRef.current > 0) return;
       lastRefreshAtRef.current = Date.now();
       try {
         const token = gatedAuthReady ? await getAccessTokenRef.current() : null;
-        const data = await fetchFeedPage(currentPage, feedKey, mode, controller.signal, token);
+        const data = await fetchFeedPage(
+          currentPage,
+          feedKey,
+          mode,
+          controller.signal,
+          token,
+          forceFresh,
+        );
         if (controller.signal.aborted || mutatingCountRef.current > 0) return;
         setPageError(null);
         startTransition(() => setItems(data));
@@ -141,24 +150,81 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       void loadLatest(false);
     }
 
-    const maybeRefresh = () => {
-      if (controller.signal.aborted) return;
+    // Live SSE subscription on page 0 of public boards so new/deleted stories appear in real time (<300ms).
+    let eventSource: EventSource | null = null;
+    let sseConnected = false;
+    const canStream =
+      currentPage === 0 &&
+      !isGatedCategory &&
+      typeof EventSource !== "undefined" &&
+      import.meta.env.MODE !== "test";
+
+    const closeStream = () => {
+      sseConnected = false;
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
+
+    const openStream = () => {
+      if (!canStream || controller.signal.aborted || eventSource) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      try {
+        const es = new EventSource(
+          `${getApiBase()}/items/stream?cat=${encodeURIComponent(feedKey)}`,
+        );
+        es.onopen = () => {
+          sseConnected = true;
+        };
+        es.addEventListener("feed", () => {
+          if (controller.signal.aborted) return;
+          markFeedMutated();
+          void loadLatest(true, true);
+        });
+        es.onerror = () => {
+          sseConnected = false;
+        };
+        eventSource = es;
+      } catch {
+        sseConnected = false;
+      }
+    };
+
+    openStream();
+
+    const onVisibilityOrFocus = () => {
+      if (controller.signal.aborted) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        closeStream();
+        return;
+      }
+      openStream();
       if (Date.now() - lastRefreshAtRef.current < FEED_FOCUS_REFRESH_DEBOUNCE_MS) return;
       void loadLatest(true);
     };
 
-    window.addEventListener("focus", maybeRefresh);
-    document.addEventListener("visibilitychange", maybeRefresh);
+    const maybePoll = () => {
+      if (controller.signal.aborted) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      // When SSE is actively connected, skip redundant 20s polls unless 60s have elapsed as a safety net.
+      const minGap = sseConnected ? 60_000 : FEED_POLL_INTERVAL_MS - 500;
+      if (Date.now() - lastRefreshAtRef.current < minGap) return;
+      void loadLatest(true);
+    };
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
     const pollInterval =
       currentPage === 0 && !isGatedCategory
-        ? window.setInterval(maybeRefresh, FEED_POLL_INTERVAL_MS)
+        ? window.setInterval(maybePoll, FEED_POLL_INTERVAL_MS)
         : undefined;
 
     return () => {
       controller.abort();
-      window.removeEventListener("focus", maybeRefresh);
-      document.removeEventListener("visibilitychange", maybeRefresh);
+      closeStream();
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
       if (pollInterval !== undefined) window.clearInterval(pollInterval);
     };
   }, [feedKey, isGatedCategory, mode, currentPage, gatedAuthReady, retryTick]);

@@ -80,7 +80,7 @@ describe("Vercel Edge & OG handlers runtime tests (H-17, M-20, L-12)", () => {
         new Request("https://topnews.network/api/edge-feed?mode=main&cat=Crypto&page=0&limit=60"),
       );
       expect(okRes.status).toBe(200);
-      expect(okRes.headers.get("cache-control")).toContain("s-maxage=30");
+      expect(okRes.headers.get("cache-control")).toContain("s-maxage=5");
       expect(okRes.headers.get("x-feed-counts-complete")).toBe("1");
 
       globalThis.fetch = vi.fn(async () =>

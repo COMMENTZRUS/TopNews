@@ -4,7 +4,12 @@ import { usePrivy, useViewerSession, useWallets } from "../assets/providers/auth
 import CategoryItemsFeed from "../components/category/CategoryItemsFeed";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, extractApiError } from "../lib/apiClient";
-import { invalidateAllCachedFeeds, type CategoryItemsListMode } from "../lib/feedPrefetch";
+import {
+  invalidateAllCachedFeeds,
+  prependItemToCachedFeeds,
+  type CategoryItemsListMode,
+  type FeedItem,
+} from "../lib/feedPrefetch";
 import {
   matchCategoryByPathname,
   matchCategoryInstance,
@@ -310,7 +315,11 @@ export default function CategoryInstancePage() {
       setUrlMetaNotice(null);
       setShowBountyForm(false);
       setBountyAmountDraft("");
-      invalidateAllCachedFeeds();
+      if (createdItem && createdItemId && !isPrivateHeadlineBoard(categoryKey, pathPrefix)) {
+        prependItemToCachedFeeds(categoryKey, createdItem as FeedItem);
+      } else {
+        invalidateAllCachedFeeds();
+      }
       navigate(pathPrefix);
     } catch {
       alert("Network error submitting story. Please check your connection and try again.");

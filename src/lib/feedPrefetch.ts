@@ -24,7 +24,7 @@ export type FeedItem = {
 };
 
 export const FEED_PAGE_SIZE = 60;
-export const CLIENT_FEED_FRESH_MS = 15_000;
+export const CLIENT_FEED_FRESH_MS = 3_000;
 const CLIENT_FEED_STALE_MS = 10 * 60_000;
 const ITEM_DETAIL_CACHE_FRESH_MS = 30_000;
 const ITEM_DETAIL_CACHE_STALE_MS = 5 * 60_000;
@@ -231,6 +231,30 @@ export function invalidateAllCachedFeeds(): void {
   }
 }
 
+/**
+ * Optimistically prepends a newly submitted story into page 0 of both `main` and `newest`
+ * cached feeds for its board (and marks feeds dirty so background fetches bypass edge cache).
+ * Gives the submitter 0ms instant visibility with zero loading flash.
+ */
+export function prependItemToCachedFeeds(categoryKey: string, item: FeedItem): void {
+  if (!item || isGatedCategoryKey(categoryKey)) return;
+  const newId = String(item._id ?? item.id ?? "").trim();
+  if (!newId) return;
+  markFeedMutated();
+  for (const mode of ["main", "newest"] as const) {
+    const existing = readCachedFeed(mode, categoryKey, 0)?.items ?? [];
+    const deduped = existing.filter((row) => String(row._id ?? row.id ?? "").trim() !== newId);
+    // Use `at: 0` so CategoryItemsFeed still runs a background fresh fetch immediately while painting this item in 0ms.
+    const key = feedCacheKey(mode, categoryKey, 0);
+    const entry: CachedFeedEntry = {
+      items: [item, ...deduped].slice(0, FEED_PAGE_SIZE),
+      at: Date.now() - CLIENT_FEED_FRESH_MS - 1,
+    };
+    memoryFeedCache.set(key, entry);
+    writeSessionFeed(key, entry);
+  }
+}
+
 function preserveKnownCommentCounts(
   incoming: FeedItem[],
   previous?: FeedItem[],
@@ -260,11 +284,12 @@ export async function fetchFeedPage(
   mode: CategoryItemsListMode,
   signal?: AbortSignal,
   accessToken?: string | null,
+  forceFresh = false,
 ): Promise<FeedItem[]> {
   const safePage = Math.max(0, pageNum || 0);
   const cacheKey = `${mode}:${categoryKey}:${safePage}`;
   const isGated = isGatedCategoryKey(categoryKey);
-  const dirty = isFeedDirty();
+  const dirty = forceFresh || isFeedDirty();
   const inFlightKey = dirty ? `${cacheKey}:fresh` : cacheKey;
   const canShareInFlight = !isGated && !accessToken;
 
