@@ -146,7 +146,8 @@
           clicks: true,
           scrollDepth: true,
           forms: false,
-          cookies: false
+          cookies: false,
+          ecommerce: true
         },
         compliance: {
           plan: "free-community",
