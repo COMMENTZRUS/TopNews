@@ -5,11 +5,17 @@ import { SublineModerationLink } from "../ModerationAnchors";
 import { usePopup } from "../../assets/providers/popupContext";
 import { useItemVote } from "../../hooks/useItemVote";
 import { apiFetch, isAbortError } from "../../lib/apiClient";
-import { invalidateAllCachedFeeds } from "../../lib/feedPrefetch";
+import {
+  fetchPublicItemDetail,
+  invalidateAllCachedFeeds,
+  invalidateCachedItem,
+  isItemCacheFresh,
+  readCachedItem,
+  seedCachedItem,
+} from "../../lib/feedPrefetch";
 import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
-import { deleteHeadlineComment } from "../../lib/commentProtocol/adapter";
 import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 
 interface Item {
@@ -45,11 +51,6 @@ const CryptoSelectedItem: React.FC<{
   itemId: itemIdProp,
   liveCommentCount = null,
 }) => {
-  const [item, setItem] = useState<Item | null>(null);
-  const [loading, setLoading] = useState(true);
-  const { login, authenticated, getAccessToken, user } = usePrivy();
-  const { username, upvotedSubmissionIds } = useViewerSession();
-  const { setItemComments, setItemCommentsMeta, activeItemBounty, setActiveItemBounty } = usePopup();
   const { id: routeId } = useParams<{ id: string }>();
   const id = itemIdProp ?? routeId;
   const location = useLocation();
@@ -58,6 +59,14 @@ const CryptoSelectedItem: React.FC<{
   const isGatedRoute =
     location.pathname.startsWith("/a-rich-mans-news/") ||
     categoryKeyProp === "a-rich-mans-news";
+  const initialCached = !isGatedRoute && id ? readCachedItem(id) : undefined;
+  const [item, setItem] = useState<Item | null>(() =>
+    initialCached ? (initialCached.item as Item) : null,
+  );
+  const [loading, setLoading] = useState<boolean>(() => !initialCached);
+  const { login, authenticated, getAccessToken, user } = usePrivy();
+  const { username, upvotedSubmissionIds } = useViewerSession();
+  const { setItemComments, setItemCommentsMeta, activeItemBounty, setActiveItemBounty } = usePopup();
   const gatedAuthReady = isGatedRoute && authenticated;
   const getAccessTokenRef = useRef(getAccessToken);
   getAccessTokenRef.current = getAccessToken;
@@ -69,38 +78,78 @@ const CryptoSelectedItem: React.FC<{
   // M-3: Never tear down an already-loaded public story or double-fetch comments when
   // deferred Privy hydration flips `authenticated` or `getAccessToken` identity.
   useEffect(() => {
-    setItem(null);
     setItemComments(undefined);
     setActiveItemBounty(null);
     if (!id) {
+      setItem(null);
       setItemCommentsMeta(null);
       setLoading(false);
       return;
     }
+
+    const cachedEntry = !isGatedRoute ? readCachedItem(id) : undefined;
+    if (cachedEntry) {
+      const cachedItem = cachedEntry.item as Item;
+      setItem(cachedItem);
+      setLoading(false);
+      if (
+        typeof cachedItem.bountyAmount === "number" &&
+        cachedItem.bountyAmount > 0 &&
+        (cachedItem.bountyMint === "SOL" || cachedItem.bountyMint === "USDC")
+      ) {
+        setActiveItemBounty({
+          itemId: String(cachedItem._id ?? cachedItem.id ?? id),
+          itemAuthor: cachedItem.author,
+          bountyAmount: cachedItem.bountyAmount,
+          bountyMint: cachedItem.bountyMint,
+          bountyWinnerCommentId: cachedItem.bountyWinnerCommentId ?? null,
+          bountyAwardedTx: cachedItem.bountyAwardedTx ?? null,
+        });
+      }
+      if (isItemCacheFresh(cachedEntry)) {
+        setItemComments(Array.isArray(cachedItem.comments) ? cachedItem.comments : undefined);
+        setItemCommentsMeta({ itemId: id, status: "ready" });
+        return () => {
+          setItemComments(undefined);
+          setItemCommentsMeta(null);
+          setActiveItemBounty(null);
+        };
+      }
+    } else {
+      setItem(null);
+      setLoading(true);
+    }
+
     setItemCommentsMeta({ itemId: id, status: "loading" });
-    setLoading(true);
     const controller = new AbortController();
     void (async () => {
       try {
-        const token =
-          isGatedRoute && authenticatedRef.current
-            ? await getAccessTokenRef.current().catch(() => null)
-            : null;
-        const response = await apiFetch(`/items/${encodeURIComponent(id)}`, {
-          method: "GET",
-          token,
-          cache: "default",
-          signal: controller.signal,
-        });
-        if (response.status === 401 || response.status === 403) {
-          if (!pathnameRef.current.startsWith("/a-rich-mans-news/")) {
-            navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
-            return;
-          }
-          throw new Error(`Error: ${response.status}`);
+        let data: Item | null = null;
+        if (!isGatedRoute) {
+          // Coalesce with hover prefetch for instant public story resolution.
+          data = (await fetchPublicItemDetail(id, controller.signal)) as Item | null;
         }
-        if (!response.ok) throw new Error(`Error: ${response.status}`);
-        const data = (await response.json()) as Item | null;
+        if (!data && !controller.signal.aborted) {
+          const token =
+            isGatedRoute && authenticatedRef.current
+              ? await getAccessTokenRef.current().catch(() => null)
+              : null;
+          const response = await apiFetch(`/items/${encodeURIComponent(id)}`, {
+            method: "GET",
+            token,
+            cache: "default",
+            signal: controller.signal,
+          });
+          if (response.status === 401 || response.status === 403) {
+            if (!pathnameRef.current.startsWith("/a-rich-mans-news/")) {
+              navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
+              return;
+            }
+            throw new Error(`Error: ${response.status}`);
+          }
+          if (!response.ok) throw new Error(`Error: ${response.status}`);
+          data = (await response.json()) as Item | null;
+        }
         if (controller.signal.aborted) return;
         if (
           data?.category === "a-rich-mans-news" &&
@@ -108,6 +157,9 @@ const CryptoSelectedItem: React.FC<{
         ) {
           navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
           return;
+        }
+        if (data && data.category !== "a-rich-mans-news") {
+          seedCachedItem(data, true);
         }
         setItem(data);
         setItemComments(Array.isArray(data?.comments) ? data.comments : undefined);
@@ -133,7 +185,7 @@ const CryptoSelectedItem: React.FC<{
         if (isAbortError(error)) return;
         console.error("Fetch error:", error);
         if (!controller.signal.aborted) {
-          setItem(null);
+          if (!cachedEntry) setItem(null);
           setItemComments(undefined);
           setItemCommentsMeta({ itemId: id, status: "ready" });
         }
@@ -195,17 +247,24 @@ const CryptoSelectedItem: React.FC<{
         const resolvedDeletePrefix =
           (deletedItem?.category ? pathPrefixForCategoryKey(deletedItem.category) : "") ||
           pathPrefix;
-        void deleteHeadlineComment({
-          itemId: targetItemId,
-          pathPrefix: resolvedDeletePrefix,
-          categoryKey: deletedItem?.category ?? feedKey,
-          protocolCommentId: deletedItem?.protocolCommentId ?? null,
-          protocolCommentCid: deletedItem?.protocolCommentCid ?? null,
-          expectedAuthorUsername: deletedItem?.author ?? null,
-          ownerId: user?.id ?? null,
-          accessToken: token,
-          getAccessToken,
-        });
+        void import("../../lib/commentProtocol/adapter")
+          .then(({ deleteHeadlineComment }) =>
+            deleteHeadlineComment({
+              itemId: targetItemId,
+              pathPrefix: resolvedDeletePrefix,
+              categoryKey: deletedItem?.category ?? feedKey,
+              protocolCommentId: deletedItem?.protocolCommentId ?? null,
+              protocolCommentCid: deletedItem?.protocolCommentCid ?? null,
+              expectedAuthorUsername: deletedItem?.author ?? null,
+              ownerId: user?.id ?? null,
+              accessToken: token,
+              getAccessToken,
+            }),
+          )
+          .catch(() => {
+            /* non-blocking protocol cleanup */
+          });
+        invalidateCachedItem(targetItemId);
         invalidateAllCachedFeeds();
         setItem(null);
       }

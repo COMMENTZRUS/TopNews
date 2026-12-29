@@ -24,8 +24,11 @@ export type FeedItem = {
 };
 
 export const FEED_PAGE_SIZE = 60;
-export const CLIENT_FEED_FRESH_MS = 4_000;
+export const CLIENT_FEED_FRESH_MS = 15_000;
 const CLIENT_FEED_STALE_MS = 10 * 60_000;
+const ITEM_DETAIL_CACHE_FRESH_MS = 30_000;
+const ITEM_DETAIL_CACHE_STALE_MS = 5 * 60_000;
+const MAX_CACHED_ITEMS = 120;
 const SESSION_STORAGE_PREFIX = "tn_feed_v4:";
 const FEED_DIRTY_STORAGE_KEY = "tn_feed_dirty_until";
 const FEED_DIRTY_WINDOW_MS = 30_000;
@@ -426,4 +429,146 @@ export function prefetchCategoryRoute(
   void fetchFeedPage(0, def.categoryKey, mode).catch(() => {
     /* ignore prefetch errors */
   });
+}
+
+// ---------------------------------------------------------------------------
+// Story / Item Detail In-Memory Cache + Hover Prefetch (0ms story transitions)
+// ---------------------------------------------------------------------------
+type CachedItemDetail = {
+  item: FeedItem & { text?: string; bountyWinnerCommentId?: string | null };
+  full: boolean;
+  at: number;
+};
+
+const itemDetailCache = new Map<string, CachedItemDetail>();
+const inFlightItemRequests = new Map<
+  string,
+  Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null>
+>();
+let storyPageChunkPrefetched = false;
+
+function pruneItemDetailCache(): void {
+  if (itemDetailCache.size <= MAX_CACHED_ITEMS) return;
+  const oldestKey = itemDetailCache.keys().next().value;
+  if (oldestKey) itemDetailCache.delete(oldestKey);
+}
+
+/** Seed a story from an already-loaded feed row so clicking into it paints in 0ms. */
+export function seedCachedItem(
+  item: FeedItem & { text?: string; bountyWinnerCommentId?: string | null },
+  full = false,
+): void {
+  if (!item || isGatedCategoryKey(String(item.category || ""))) return;
+  const id = String(item._id ?? item.id ?? "").trim();
+  if (!id) return;
+  const existing = itemDetailCache.get(id);
+  // Don't downgrade a fresh full detail record to a leaner feed-row seed.
+  if (existing && existing.full && !full && Date.now() - existing.at < ITEM_DETAIL_CACHE_STALE_MS) {
+    return;
+  }
+  itemDetailCache.set(id, { item, full, at: Date.now() });
+  pruneItemDetailCache();
+}
+
+export function readCachedItem(
+  itemId: string,
+): CachedItemDetail | undefined {
+  const id = (itemId || "").trim();
+  if (!id) return undefined;
+  const hit = itemDetailCache.get(id);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > ITEM_DETAIL_CACHE_STALE_MS) {
+    itemDetailCache.delete(id);
+    return undefined;
+  }
+  return hit;
+}
+
+export function invalidateCachedItem(itemId: string): void {
+  const id = (itemId || "").trim();
+  if (!id) return;
+  itemDetailCache.delete(id);
+  inFlightItemRequests.delete(id);
+}
+
+export function isItemCacheFresh(entry: CachedItemDetail | undefined): boolean {
+  return Boolean(entry && entry.full && Date.now() - entry.at < ITEM_DETAIL_CACHE_FRESH_MS);
+}
+
+/** Fetch public item detail with deduplication and short RAM caching. */
+export async function fetchPublicItemDetail(
+  itemId: string,
+  signal?: AbortSignal,
+): Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null> {
+  const id = (itemId || "").trim();
+  if (!id) return null;
+  const existing = inFlightItemRequests.get(id);
+  if (existing) return existing;
+
+  const base = getApiBase();
+  const promise = fetch(`${base}/items/${encodeURIComponent(id)}`, {
+    method: "GET",
+    cache: "default",
+    signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => null)) as
+        | (FeedItem & { text?: string; bountyWinnerCommentId?: string | null })
+        | null;
+      if (data && !isGatedCategoryKey(String(data.category || ""))) {
+        seedCachedItem(data, true);
+      }
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (inFlightItemRequests.get(id) === promise) {
+        inFlightItemRequests.delete(id);
+      }
+    });
+
+  inFlightItemRequests.set(id, promise);
+  return promise;
+}
+
+/**
+ * Prefetch the CategoryItemPage route chunk, item detail, and Comment Protocol thread
+ * on pointer hover / focus / touch so navigating into a story feels instantaneous.
+ */
+export function prefetchStoryRoute(
+  pathPrefix: string,
+  categoryKey: string,
+  item: FeedItem,
+): void {
+  if (isGatedCategoryKey(categoryKey)) return;
+  const id = String(item._id ?? item.id ?? "").trim();
+  if (!id) return;
+
+  seedCachedItem(item, false);
+
+  if (!storyPageChunkPrefetched) {
+    storyPageChunkPrefetched = true;
+    void import("../pages/CategoryItemPage").catch(() => {
+      storyPageChunkPrefetched = false;
+    });
+  }
+
+  const cached = readCachedItem(id);
+  if (!isItemCacheFresh(cached)) {
+    void fetchPublicItemDetail(id);
+  }
+
+  // Warm the Comment Protocol thread cache in parallel (skipped in test environments).
+  if (import.meta.env.MODE !== "test") {
+    void import("./commentProtocol/adapter")
+      .then(({ prefetchItemThreadComments }) => {
+        if (typeof prefetchItemThreadComments === "function") {
+          prefetchItemThreadComments(pathPrefix, id, categoryKey);
+        }
+      })
+      .catch(() => {
+        /* ignore prefetch errors */
+      });
+  }
 }

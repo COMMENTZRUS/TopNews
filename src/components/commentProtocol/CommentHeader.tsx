@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import type { HandleVoteCommentOptions } from "../../hooks/useCommentVote";
-import { isPrivateHeadlineBoard } from "../../lib/commentProtocol/adapter";
+import { isPrivateHeadlineBoard } from "../../lib/gatedBoard";
 import type { LegacyComment } from "../../lib/commentProtocol/constants";
 import { timeSince } from "../../lib/safeUrl";
 import { Og69Badge } from "../Og69Badge";

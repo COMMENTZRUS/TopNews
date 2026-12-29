@@ -69,7 +69,7 @@ interface RenderRepliesProps {
   itemId?: string;
   depth?: number;
   bounty?: ItemBountyInfo | null;
-  onReplyPosted?: () => void;
+  onReplyPosted?: (parentId?: string, created?: LegacyComment) => void;
   onBountyAwarded?: (winnerCommentId: string, txSignature: string) => void;
 }
 
@@ -246,9 +246,9 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           itemId={resolvedItemId}
                           pathPrefix={replyPrefix}
                           onCancel={() => setReplyingToId(null)}
-                          onSuccess={() => {
+                          onSuccess={(created) => {
                             setReplyingToId(null);
-                            onReplyPosted?.();
+                            onReplyPosted?.(reply._id, created);
                           }}
                         />
                       ) : null}

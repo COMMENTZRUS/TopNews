@@ -2,8 +2,7 @@ import { useCallback, useRef } from "react";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { apiFetch } from "../lib/apiClient";
 import { pathPrefixForCategoryKey } from "../lib/categoryInstances";
-import { voteHeadlineComment } from "../lib/commentProtocol/adapter";
-import { isGatedRichMansCategoryOrPath } from "../lib/commentProtocol/constants";
+import { isGatedRichMansCategoryOrPath } from "../lib/gatedBoard";
 import { invalidateAllCachedFeeds } from "../lib/feedPrefetch";
 
 export interface ItemVoteAnchor {
@@ -117,18 +116,24 @@ export function useItemVote<
           const protocolCommentCid =
             serverId && serverCid ? serverCid : callerId && callerCid ? callerCid : null;
 
-          void voteHeadlineComment({
-            itemId,
-            pathPrefix: resolvedPathPrefix,
-            categoryKey: serverCategory || null,
-            isUpvote,
-            accessToken: token,
-            ownerId: user?.id ?? null,
-            protocolCommentId,
-            protocolCommentCid,
-            expectedAuthorUsername: updated?.author ?? null,
-            getAccessToken,
-          });
+          void import("../lib/commentProtocol/adapter")
+            .then(({ voteHeadlineComment }) =>
+              voteHeadlineComment({
+                itemId,
+                pathPrefix: resolvedPathPrefix,
+                categoryKey: serverCategory || null,
+                isUpvote,
+                accessToken: token,
+                ownerId: user?.id ?? null,
+                protocolCommentId,
+                protocolCommentCid,
+                expectedAuthorUsername: updated?.author ?? null,
+                getAccessToken,
+              }),
+            )
+            .catch(() => {
+              /* non-blocking protocol mirror */
+            });
         }
       } catch (error) {
         console.error("Vote error:", error);

@@ -1,24 +1,35 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
+import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
 import SelectedItemComments from "../components/crypto/cryptoSelectedItemComments";
 import { CommentPostError } from "../components/commentProtocol/CommentPostError";
 import { HumanityPayoutPrompt } from "../components/commentProtocol/HumanityPayoutPrompt";
 import { CategoryNavLinks, HnPageShell } from "../components/layout/HnPageShell";
 import { useProtocolCommentSubmit } from "../hooks/useProtocolCommentSubmit";
-import { type LegacyComment } from "../lib/commentProtocol/adapter";
+import { warmWebDelegatedSession, type LegacyComment } from "../lib/commentProtocol/adapter";
 import { categoryInstanceForKey } from "../lib/categoryInstances";
+import { isPrivateHeadlineBoard } from "../lib/gatedBoard";
 
 export default function CategoryItemPage({ categoryKey }: { categoryKey: string }) {
   const { id } = useParams<{ id: string }>();
   const instance = useMemo(() => categoryInstanceForKey(categoryKey), [categoryKey]);
   const { pathPrefix, title, accent } = instance;
+  const { authenticated, user, getAccessToken } = usePrivy();
+  const { username } = useViewerSession();
+  const isPrivateBoard = isPrivateHeadlineBoard(instance.categoryKey, pathPrefix);
 
   const [bodyInput, setBodyInput] = useState("");
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [optimisticComments, setOptimisticComments] = useState<LegacyComment[]>([]);
   const [liveCommentCount, setLiveCommentCount] = useState<number | null>(null);
   const { posting, postError, setPostError, submitComment } = useProtocolCommentSubmit();
+
+  // Pre-warm the Ed25519 delegated session key in the background so posting signs in <2ms.
+  useEffect(() => {
+    if (!authenticated || !user?.id || isPrivateBoard) return;
+    warmWebDelegatedSession(getAccessToken, user.id);
+  }, [authenticated, user?.id, getAccessToken, isPrivateBoard]);
 
   useEffect(() => {
     localStorage.setItem("tnCommentCategory", instance.categoryKey);
@@ -30,15 +41,47 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
   }, [id, pathPrefix, instance.categoryKey, setPostError]);
 
   const handleSubmitComment = async () => {
+    const trimmed = bodyInput.trim();
+    if (!trimmed) return;
+    const canOptimisticInsert = Boolean(authenticated && username);
+    const pendingId = canOptimisticInsert
+      ? `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      : null;
+
+    if (pendingId) {
+      const pendingNode: LegacyComment = {
+        _id: pendingId,
+        author: username || "",
+        hasCanonicalAuthor: Boolean(username),
+        comment: trimmed,
+        createdAt: new Date().toISOString(),
+        points: 1,
+        replies: [],
+        replyNodes: [],
+        item: id || "",
+        category: instance.categoryKey,
+        isLegacy: isPrivateBoard,
+      };
+      setBodyInput("");
+      setOptimisticComments((prev) => [pendingNode, ...prev]);
+    }
+
     const created = await submitComment({
-      body: bodyInput,
+      body: trimmed,
       pathPrefix,
       itemId: id || "",
     });
     if (created) {
-      setBodyInput("");
-      setOptimisticComments((prev) => [created, ...prev]);
+      if (!pendingId) setBodyInput("");
+      setOptimisticComments((prev) => {
+        const withoutPending = pendingId ? prev.filter((c) => c._id !== pendingId) : prev;
+        return [created, ...withoutPending.filter((c) => c._id !== created._id)];
+      });
       setRefreshSignal((n) => n + 1);
+    } else if (pendingId) {
+      // Roll back pending comment and restore draft text if submit failed or was cancelled.
+      setOptimisticComments((prev) => prev.filter((c) => c._id !== pendingId));
+      setBodyInput((cur) => (cur ? cur : trimmed));
     }
   };
 
@@ -76,6 +119,11 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
                         cols={80}
                         wrap="virtual"
                         value={bodyInput}
+                        onFocus={() => {
+                          if (authenticated && user?.id && !isPrivateBoard) {
+                            warmWebDelegatedSession(getAccessToken, user.id);
+                          }
+                        }}
                         onChange={(e) => setBodyInput(e.target.value)}
                       />
                       <br />

@@ -10,6 +10,7 @@ import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
 import {
   fetchItemThreadComments,
   isPrivateHeadlineBoard,
+  readCachedItemThread,
   type LegacyComment,
   type ThreadReadMeta,
 } from "../../lib/commentProtocol/adapter";
@@ -29,6 +30,33 @@ function countCommentTree(comment: LegacyComment): number {
     );
   }
   return comment.replies?.length ?? 0;
+}
+
+function mergeOptimisticRepliesIntoTree(
+  nodes: LegacyComment[],
+  byParent: Record<string, LegacyComment[]>,
+): LegacyComment[] {
+  if (Object.keys(byParent).length === 0) return nodes;
+  return nodes.map((node) => {
+    const existingChildren = node.replyNodes ?? [];
+    const mappedChildren =
+      existingChildren.length > 0
+        ? mergeOptimisticRepliesIntoTree(existingChildren, byParent)
+        : existingChildren;
+    const extras = byParent[node._id];
+    if (!extras || extras.length === 0) {
+      return mappedChildren !== existingChildren ? { ...node, replyNodes: mappedChildren } : node;
+    }
+    const existingIds = new Set(mappedChildren.map((c) => c._id));
+    const pending = extras.filter((r) => r._id && !existingIds.has(r._id));
+    if (pending.length === 0) {
+      return mappedChildren !== existingChildren ? { ...node, replyNodes: mappedChildren } : node;
+    }
+    return {
+      ...node,
+      replyNodes: [...pending, ...mappedChildren],
+    };
+  });
 }
 
 const SelectedItemComments: React.FC<{
@@ -57,17 +85,35 @@ const SelectedItemComments: React.FC<{
       ? localStorage.getItem("tnItemPathPrefix") || "/crypto"
       : "/crypto");
 
+  const isPrivateBoard = isPrivateHeadlineBoard(categoryKeyProp, resolvedPathPrefix);
+  const initialCachedThread = !isPrivateBoard
+    ? readCachedItemThread(resolvedPathPrefix, routeItemId, {
+        sort: "reputation",
+        filter: "all",
+      })
+    : null;
+
   // Keep indexer-fetched comments separate from optimistic comments so Watchdog never masks censorship (H7).
-  const [indexerComments, setIndexerComments] = useState<LegacyComment[]>([]);
+  const [indexerComments, setIndexerComments] = useState<LegacyComment[]>(
+    () => initialCachedThread?.comments ?? [],
+  );
   const [optimisticPointDeltas, setOptimisticPointDeltas] = useState<Record<string, number>>({});
-  const [threadLoaded, setThreadLoaded] = useState(false);
-  const [readMeta, setReadMeta] = useState<ThreadReadMeta | null>(null);
+  const [optimisticRepliesByParent, setOptimisticRepliesByParent] = useState<
+    Record<string, LegacyComment[]>
+  >({});
+  const [threadLoaded, setThreadLoaded] = useState<boolean>(() => Boolean(initialCachedThread));
+  const [readMeta, setReadMeta] = useState<ThreadReadMeta | null>(
+    () => initialCachedThread?.meta ?? null,
+  );
   const [pageNumber, setPageNumber] = useState(0);
   const [threadSort, setThreadSort] = useState<ThreadSort>("reputation");
   const [threadFilter, setThreadFilter] = useState<ThreadFilter>("all");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
+  const lastLoadedItemIdRef = useRef<string | undefined>(
+    initialCachedThread ? routeItemId : undefined,
+  );
 
   const { authenticated, getAccessToken } = usePrivy();
   const { username, upvotedSubmissionIds } = useViewerSession();
@@ -79,9 +125,11 @@ const SelectedItemComments: React.FC<{
   const onTotalCountChangeRef = useRef(onTotalCountChange);
   onTotalCountChangeRef.current = onTotalCountChange;
 
-  // M7 + Scaling: Wait for sibling `CryptoSelectedItem` metadata load for the same `routeItemId`
-  // so `fetchItemThreadComments` runs ONCE per item with legacy IDs instead of firing twice.
+  // Parallelism: Public boards fetch Comment Protocol threads immediately in parallel with
+  // `GET /items/:id` (cutting 400-800ms waterfall). Only the private Postgres-only board waits
+  // for `CryptoSelectedItem` metadata.
   const waitingForItemMeta =
+    isPrivateBoard &&
     Boolean(routeItemId) &&
     (hasSiblingItemMeta
       ? !(itemCommentsMeta?.itemId === routeItemId && itemCommentsMeta?.status === "ready")
@@ -98,17 +146,34 @@ const SelectedItemComments: React.FC<{
   const legacyIdsRef = useRef<string[] | undefined>(undefined);
   legacyIdsRef.current = legacyCommentIds ?? undefined;
 
-  const isPrivateBoard = isPrivateHeadlineBoard(categoryKeyProp, resolvedPathPrefix);
   const needsAuthForLegacy = (Boolean(legacyIdsKey) || isPrivateBoard) && authenticated;
 
-  // M7: Reset per-thread UI state when navigating between items.
+  // M7: Reset per-thread UI state ONLY when navigating between items (hydrating from cache when available).
   useEffect(() => {
     setPageNumber(0);
     setCollapsedIds(new Set());
     setReplyingToId(null);
     setOptimisticPointDeltas({});
-    setReadMeta(null);
-  }, [routeItemId]);
+    setOptimisticRepliesByParent({});
+    const cached = !isPrivateBoard
+      ? readCachedItemThread(resolvedPathPrefix, routeItemId, {
+          sort: "reputation",
+          filter: "all",
+        })
+      : null;
+    if (cached) {
+      setIndexerComments(cached.comments);
+      setReadMeta(cached.meta);
+      setThreadLoaded(true);
+      lastLoadedItemIdRef.current = routeItemId;
+    } else {
+      setReadMeta(null);
+      if (lastLoadedItemIdRef.current !== routeItemId) {
+        setIndexerComments([]);
+        setThreadLoaded(false);
+      }
+    }
+  }, [routeItemId, isPrivateBoard, resolvedPathPrefix]);
 
   useEffect(() => {
     setPageNumber(0);
@@ -116,11 +181,34 @@ const SelectedItemComments: React.FC<{
 
   useEffect(() => {
     if (waitingForItemMeta) {
-      setThreadLoaded(false);
+      if (lastLoadedItemIdRef.current !== routeItemId) {
+        setThreadLoaded(false);
+      }
       return;
     }
     let cancelled = false;
-    setThreadLoaded(false);
+    const isItemSwitch = lastLoadedItemIdRef.current !== routeItemId;
+    const cached =
+      !isPrivateBoard && refreshSignal === 0 && localRefresh === 0
+        ? readCachedItemThread(resolvedPathPrefix, routeItemId, {
+            sort: threadSort,
+            filter: threadFilter,
+            legacyCommentIds: legacyIdsRef.current,
+          })
+        : null;
+
+    if (cached) {
+      setIndexerComments(cached.comments);
+      setReadMeta(cached.meta);
+      setThreadLoaded(true);
+      lastLoadedItemIdRef.current = routeItemId;
+      if (cached.fresh && !legacyIdsKey) {
+        return;
+      }
+    } else if (isItemSwitch) {
+      setThreadLoaded(false);
+    }
+
     void (async () => {
       try {
         const token = needsAuthForLegacy
@@ -133,6 +221,7 @@ const SelectedItemComments: React.FC<{
           {
             sort: threadSort,
             filter: threadFilter,
+            forceFresh: refreshSignal > 0 || localRefresh > 0,
             onReadMeta: (meta) => {
               if (!cancelled) setReadMeta(meta);
             },
@@ -143,10 +232,11 @@ const SelectedItemComments: React.FC<{
         if (cancelled) return;
         setIndexerComments(fetched || []);
         setThreadLoaded(true);
+        lastLoadedItemIdRef.current = routeItemId;
       } catch (error) {
         console.error("Error fetching comments:", error);
         if (!cancelled) {
-          setIndexerComments([]);
+          if (isItemSwitch) setIndexerComments([]);
           setReadMeta({
             customIndexerOrigin: null,
             readError: error instanceof Error ? error.message : "Failed to load comments.",
@@ -164,6 +254,7 @@ const SelectedItemComments: React.FC<{
     resolvedPathPrefix,
     routeItemId,
     categoryKeyProp,
+    isPrivateBoard,
     threadSort,
     threadFilter,
     legacyIdsKey,
@@ -172,19 +263,33 @@ const SelectedItemComments: React.FC<{
     localRefresh,
   ]);
 
-  const comments = useMemo(() => {
-    if (threadFilter !== "all" || optimisticComments.length === 0) {
-      return indexerComments;
+  const handleOptimisticReplyPosted = useCallback((parentId: string | null, created?: LegacyComment) => {
+    if (created && parentId) {
+      setOptimisticRepliesByParent((prev) => {
+        const cur = prev[parentId] ?? [];
+        return {
+          ...prev,
+          [parentId]: [created, ...cur.filter((r) => r._id !== created._id)],
+        };
+      });
     }
-    const fetchedIds = new Set(indexerComments.map((c) => c._id));
+    setLocalRefresh((n) => n + 1);
+  }, []);
+
+  const comments = useMemo(() => {
+    const withReplies = mergeOptimisticRepliesIntoTree(indexerComments, optimisticRepliesByParent);
+    if (threadFilter !== "all" || optimisticComments.length === 0) {
+      return withReplies;
+    }
+    const fetchedIds = new Set(withReplies.map((c) => c._id));
     const pending = optimisticComments
       .filter((c) => c._id && !fetchedIds.has(c._id))
       .map((c) => {
         const delta = optimisticPointDeltas[c._id] ?? 0;
         return delta !== 0 ? { ...c, points: c.points + delta } : c;
       });
-    return [...pending, ...indexerComments];
-  }, [indexerComments, optimisticComments, optimisticPointDeltas, threadFilter]);
+    return [...pending, ...withReplies];
+  }, [indexerComments, optimisticComments, optimisticPointDeltas, optimisticRepliesByParent, threadFilter]);
 
   useEffect(() => {
     if (!threadLoaded || threadFilter !== "all" || !onTotalCountChangeRef.current) return;
@@ -398,9 +503,9 @@ const SelectedItemComments: React.FC<{
                           itemId={resolvedItemId}
                           pathPrefix={resolvedPathPrefix}
                           onCancel={() => setReplyingToId(null)}
-                          onSuccess={() => {
+                          onSuccess={(created) => {
                             setReplyingToId(null);
-                            setLocalRefresh((n) => n + 1);
+                            handleOptimisticReplyPosted(comment._id, created);
                           }}
                         />
                       ) : null}
@@ -417,7 +522,9 @@ const SelectedItemComments: React.FC<{
                   pathPrefix={resolvedPathPrefix}
                   itemId={resolvedItemId}
                   bounty={threadBounty}
-                  onReplyPosted={() => setLocalRefresh((n) => n + 1)}
+                  onReplyPosted={(parentId, created) =>
+                    handleOptimisticReplyPosted(parentId ?? null, created)
+                  }
                   onBountyAwarded={handleBountyAwarded}
                 />
               </div>

@@ -10,13 +10,26 @@ import React, {
   useState,
 } from "react";
 import { apiFetch } from "../../lib/apiClient";
-import {
-  clearWatchdogPosts,
-  clearWebDelegatedSession,
-} from "@commentzrus/protocol-sdk/browser";
-import { clearHeadlineProtocolCache } from "../../lib/commentProtocol/adapter";
 import { getResolvedPrivyAppId } from "../../lib/privyAppId";
 import { clearRichMansGrantCache } from "../../lib/richMansGrantCache";
+
+function clearProtocolSessionCaches(): void {
+  void import("@commentzrus/protocol-sdk/browser")
+    .then(({ clearWebDelegatedSession, clearWatchdogPosts }) => {
+      clearWebDelegatedSession();
+      clearWatchdogPosts();
+    })
+    .catch(() => {
+      /* ignore dynamic cleanup errors */
+    });
+  void import("../../lib/commentProtocol/adapter")
+    .then(({ clearHeadlineProtocolCache }) => {
+      clearHeadlineProtocolCache();
+    })
+    .catch(() => {
+      /* ignore dynamic cleanup errors */
+    });
+}
 
 const PrivyAuthMount = lazy(() => import("./privyMount"));
 
@@ -414,8 +427,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       usernameFetchPromiseRef.current = null;
       upvotedFetchPromiseRef.current = null;
       if (switchedAccounts) {
-        clearWebDelegatedSession();
-        clearWatchdogPosts();
+        clearProtocolSessionCaches();
         clearRichMansGrantCache();
         clearAllStoredUsernames();
         setUsername(null);
@@ -553,9 +565,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       } catch {
         /* ignore */
       }
-      clearWebDelegatedSession();
-      clearWatchdogPosts();
-      clearHeadlineProtocolCache();
+      clearProtocolSessionCaches();
       clearAllStoredUpvotedComments();
       clearRichMansGrantCache();
       clearAllStoredUsernames();
@@ -754,9 +764,7 @@ export const AuthBridgeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setUsernameMissing(false);
       setEmailMissing(false);
       setUpvotedSubmissionIds(new Set());
-      clearWebDelegatedSession();
-      clearWatchdogPosts();
-      clearHeadlineProtocolCache();
+      clearProtocolSessionCaches();
       clearRichMansGrantCache();
       clearAllStoredUsernames();
     }

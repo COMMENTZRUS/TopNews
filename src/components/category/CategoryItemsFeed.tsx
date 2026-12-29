@@ -10,7 +10,9 @@ import {
   FEED_PAGE_SIZE,
   fetchFeedPage,
   invalidateAllCachedFeeds,
+  prefetchStoryRoute,
   readCachedFeed,
+  seedCachedItem,
   type CategoryItemsListMode,
   type FeedItem,
 } from "../../lib/feedPrefetch";
@@ -18,7 +20,6 @@ import { itemThreadHref, primeItemThreadNavigation, threadCommentCount } from ".
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
 import { displayItemEmoji } from "../../lib/submitEmojis";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
-import { deleteHeadlineComment } from "../../lib/commentProtocol/adapter";
 
 const PanoramaFilmReelAd = lazy(() => import("../PanoramaFilmReelAd"));
 const PANORAMA_FILM_REEL_EVERY_N_ROWS = 20;
@@ -226,19 +227,25 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
         token,
       });
       if (!response.ok) throw new Error("Delete failed");
-      void deleteHeadlineComment({
-        itemId: id,
-        pathPrefix: deletedRow?.category
-          ? pathPrefixForCategoryKey(deletedRow.category)
-          : itemPathPrefix,
-        categoryKey: deletedRow?.category ?? feedKey,
-        protocolCommentId: deletedRow?.protocolCommentId ?? null,
-        protocolCommentCid: deletedRow?.protocolCommentCid ?? null,
-        expectedAuthorUsername: deletedRow?.author ?? null,
-        ownerId: user?.id ?? null,
-        accessToken: token,
-        getAccessToken,
-      });
+      void import("../../lib/commentProtocol/adapter")
+        .then(({ deleteHeadlineComment }) =>
+          deleteHeadlineComment({
+            itemId: id,
+            pathPrefix: deletedRow?.category
+              ? pathPrefixForCategoryKey(deletedRow.category)
+              : itemPathPrefix,
+            categoryKey: deletedRow?.category ?? feedKey,
+            protocolCommentId: deletedRow?.protocolCommentId ?? null,
+            protocolCommentCid: deletedRow?.protocolCommentCid ?? null,
+            expectedAuthorUsername: deletedRow?.author ?? null,
+            ownerId: user?.id ?? null,
+            accessToken: token,
+            getAccessToken,
+          }),
+        )
+        .catch(() => {
+          /* non-blocking protocol cleanup */
+        });
     } catch (error) {
       console.error("Delete error:", error);
       setItems(prevSnapshot);
@@ -364,7 +371,10 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                           <Link
                             style={{ color: "black", minWidth: 0 }}
                             to={itemThreadHref(itemPathPrefix, rowId)}
+                            onPointerEnter={() => prefetchStoryRoute(itemPathPrefix, feedKey, item)}
+                            onFocus={() => prefetchStoryRoute(itemPathPrefix, feedKey, item)}
                             onClick={() => {
+                              seedCachedItem(item, false);
                               primeItemThreadNavigation(itemPathPrefix, feedKey, rowId);
                             }}
                           >
@@ -418,7 +428,12 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         style={{ cursor: "pointer" }}
                         to={itemThreadHref(itemPathPrefix, rowId)}
                         id={`${rowId}*`}
-                        onClick={() => primeItemThreadNavigation(itemPathPrefix, feedKey, rowId)}
+                        onPointerEnter={() => prefetchStoryRoute(itemPathPrefix, feedKey, item)}
+                        onFocus={() => prefetchStoryRoute(itemPathPrefix, feedKey, item)}
+                        onClick={() => {
+                          seedCachedItem(item, false);
+                          primeItemThreadNavigation(itemPathPrefix, feedKey, rowId);
+                        }}
                       >
                         | {(() => {
                           const c = threadCommentCount(item);

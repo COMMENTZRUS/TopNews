@@ -143,9 +143,9 @@ export default async function handler(req) {
       status: 200,
       headers: {
         ...JSON_SECURITY_HEADERS,
-        "Cache-Control": "public, max-age=0, s-maxage=20, stale-while-revalidate=60",
-        "CDN-Cache-Control": "public, s-maxage=20, stale-while-revalidate=60",
-        "Vercel-CDN-Cache-Control": "public, s-maxage=20, stale-while-revalidate=60",
+        "Cache-Control": "public, max-age=5, s-maxage=30, stale-while-revalidate=300",
+        "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=300",
+        "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=300",
         "X-Feed-Counts-Complete": "1",
       },
     });

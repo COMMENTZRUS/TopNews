@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { computeTargetHashAsync } from "@commentzrus/protocol-sdk/browser";
-import { isPrivateHeadlineBoard } from "../../lib/commentProtocol/adapter";
+import { isPrivateHeadlineBoard } from "../../lib/gatedBoard";
 import {
   TOPNEWS_APP_ID,
   getActiveReadProtocolBaseUrl,

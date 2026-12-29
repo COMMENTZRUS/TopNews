@@ -39,9 +39,9 @@ const JSON_SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 const CDN_CACHE_HEADERS = {
-  "Cache-Control": "public, max-age=15, s-maxage=30, stale-while-revalidate=120",
-  "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
-  "Vercel-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+  "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=600",
+  "CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=600",
+  "Vercel-CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=600",
 };
 const PARTIAL_NO_CACHE_HEADERS = {
   "Cache-Control": "no-store",

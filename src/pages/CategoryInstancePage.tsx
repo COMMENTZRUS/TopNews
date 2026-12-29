@@ -11,10 +11,8 @@ import {
   pathPrefixForCategoryKey,
 } from "../lib/categoryInstances";
 import { itemThreadHref, primeItemThreadNavigation } from "../lib/itemThreadPath";
-import { isPrivateHeadlineBoard, postHeadlineComment } from "../lib/commentProtocol/adapter";
-import { isGatedRichMansCategoryOrPath } from "../lib/commentProtocol/constants";
+import { isGatedRichMansCategoryOrPath, isPrivateHeadlineBoard } from "../lib/gatedBoard";
 import { DEFAULT_ITEM_EMOJI } from "../lib/submitEmojis";
-import { selectSolanaWallet } from "../lib/usdcTransfers";
 
 const CategoryJobSubmitForm = lazy(() => import("../components/category/CategoryJobSubmitForm"));
 const CategoryJobsFeed = lazy(() => import("../components/category/CategoryJobsFeed"));
@@ -281,6 +279,10 @@ export default function CategoryInstancePage() {
         !isPrivateHeadlineBoard(categoryKey, pathPrefix) &&
         !isGatedRichMansCategoryOrPath(categoryKey, pathPrefix)
       ) {
+        const [{ postHeadlineComment }, { selectSolanaWallet }] = await Promise.all([
+          import("../lib/commentProtocol/adapter"),
+          import("../lib/usdcTransfers"),
+        ]);
         const primarySolanaWallet = selectSolanaWallet(wallets);
         const ownerWallet =
           primarySolanaWallet?.address || primarySolanaWallet?.walletAddress || null;

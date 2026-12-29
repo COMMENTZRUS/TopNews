@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { usePrivy } from "../../assets/providers/authBridge";
 import { useProtocolCommentSubmit } from "../../hooks/useProtocolCommentSubmit";
+import { warmWebDelegatedSession, type LegacyComment } from "../../lib/commentProtocol/adapter";
+import { isPrivateHeadlineBoard } from "../../lib/gatedBoard";
 import { CommentPostError } from "./CommentPostError";
 import { HumanityPayoutPrompt } from "./HumanityPayoutPrompt";
 
@@ -9,7 +12,7 @@ type Props = {
   parentAuthorWallet?: string | null;
   itemId: string;
   pathPrefix: string;
-  onSuccess: () => void;
+  onSuccess: (created?: LegacyComment) => void;
   onCancel: () => void;
 };
 
@@ -23,7 +26,13 @@ export function InlineReplyBox({
   onCancel,
 }: Props) {
   const [body, setBody] = useState("");
+  const { authenticated, user, getAccessToken } = usePrivy();
   const { posting, postError, submitComment } = useProtocolCommentSubmit();
+
+  useEffect(() => {
+    if (!authenticated || !user?.id || isPrivateHeadlineBoard(null, pathPrefix)) return;
+    warmWebDelegatedSession(getAccessToken, user.id);
+  }, [authenticated, user?.id, getAccessToken, pathPrefix]);
 
   const handleSubmit = async () => {
     const created = await submitComment({
@@ -37,7 +46,7 @@ export function InlineReplyBox({
     });
     if (created) {
       setBody("");
-      onSuccess();
+      onSuccess(created);
     }
   };
 

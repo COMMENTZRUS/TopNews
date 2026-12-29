@@ -5,7 +5,7 @@ import { usePrivy, useWallets } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, extractErrorMessage, isAbortError } from "../../lib/apiClient";
 import { CATEGORY_INSTANCES } from "../../lib/categoryInstances";
 import { safeArweaveUrl } from "../../lib/commentProtocol/constants";
-import { isPrivateHeadlineBoard } from "../../lib/commentProtocol/adapter";
+import { isPrivateHeadlineBoard } from "../../lib/gatedBoard";
 import {
   cpMoneyFetch,
   isUnifiedL1MoneyEnabled,
@@ -119,6 +119,59 @@ export type BoardPrizePoolLoadResult =
   | { status: "ok"; dataSource: "l1" | "legacy"; data: PoolDetailResponse }
   | { status: "forbidden" }
   | { status: "unavailable" };
+
+const POOL_CACHE_FRESH_MS = 45_000;
+const POOL_CACHE_STALE_MS = 10 * 60_000;
+const POOL_SESSION_PREFIX = "tn_pool_v1:";
+
+type CachedPoolEntry = {
+  dataSource: "l1" | "legacy";
+  data: PoolDetailResponse;
+  at: number;
+};
+
+const memoryPoolCache = new Map<string, CachedPoolEntry>();
+
+function readCachedPublicPool(categoryKey: string): CachedPoolEntry | undefined {
+  if (isPrivateHeadlineBoard(categoryKey)) return undefined;
+  const key = categoryKey.trim().toLowerCase();
+  const mem = memoryPoolCache.get(key);
+  if (mem && Date.now() - mem.at <= POOL_CACHE_STALE_MS) return mem;
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.sessionStorage.getItem(`${POOL_SESSION_PREFIX}${key}`);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as CachedPoolEntry;
+    if (!parsed?.data?.pool || typeof parsed.at !== "number") return undefined;
+    if (Date.now() - parsed.at > POOL_CACHE_STALE_MS) {
+      window.sessionStorage.removeItem(`${POOL_SESSION_PREFIX}${key}`);
+      return undefined;
+    }
+    memoryPoolCache.set(key, parsed);
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedPublicPool(
+  categoryKey: string,
+  dataSource: "l1" | "legacy",
+  data: PoolDetailResponse,
+): void {
+  if (isPrivateHeadlineBoard(categoryKey) || !data?.pool) return;
+  const key = categoryKey.trim().toLowerCase();
+  const sanitized: PoolDetailResponse = { ...data, me: null };
+  const entry: CachedPoolEntry = { dataSource, data: sanitized, at: Date.now() };
+  memoryPoolCache.set(key, entry);
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(`${POOL_SESSION_PREFIX}${key}`, JSON.stringify(entry));
+    } catch {
+      /* ignore quota errors */
+    }
+  }
+}
 
 /**
  * Fetches board prize pool details.
@@ -324,9 +377,10 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const { search } = useLocation();
   const isGatedBoard = isPrivateHeadlineBoard(categoryKey);
 
-  const [data, setData] = useState<PoolDetailResponse | null>(null);
+  const initialPoolCache = isGatedBoard ? undefined : readCachedPublicPool(categoryKey);
+  const [data, setData] = useState<PoolDetailResponse | null>(() => initialPoolCache?.data ?? null);
   const [dataSource, setDataSource] = useState<"l1" | "legacy">(() =>
-    isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy",
+    initialPoolCache?.dataSource ?? (isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy"),
   );
   const [forbidden, setForbidden] = useState(false);
   const [modalOpen, setModalOpen] = useState<boolean>(
@@ -368,11 +422,14 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     }
   }, [search]);
 
-  // Reset board-scoped state when switching category boards
+  // Reset board-scoped state when switching category boards (hydrating instantly from cache for public boards)
   useEffect(() => {
     personalLoadedKeyRef.current = null;
-    setData(null);
-    setDataSource(isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy");
+    const cached = isGatedBoard ? undefined : readCachedPublicPool(categoryKey);
+    setData(cached?.data ?? null);
+    setDataSource(
+      cached?.dataSource ?? (isUnifiedL1MoneyEnabled() && !isGatedBoard ? "l1" : "legacy"),
+    );
     setForbidden(false);
     setDonateMsg(null);
     setDonateErr(null);
@@ -505,15 +562,18 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               | null;
             if (!signal?.aborted && edgePayload) {
               if ("data" in edgePayload && edgePayload.data?.pool) {
+                const src = edgePayload.dataSource === "legacy" ? "legacy" : "l1";
                 setForbidden(false);
-                setDataSource(edgePayload.dataSource === "legacy" ? "legacy" : "l1");
+                setDataSource(src);
                 setData(edgePayload.data);
+                writeCachedPublicPool(categoryKey, src, edgePayload.data);
                 return;
               }
               if ("pool" in edgePayload && edgePayload.pool) {
                 setForbidden(false);
                 setDataSource("legacy");
                 setData(edgePayload);
+                writeCachedPublicPool(categoryKey, "legacy", edgePayload);
                 return;
               }
             }
@@ -540,6 +600,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           setForbidden(false);
           setDataSource(result.dataSource);
           setData(result.data);
+          writeCachedPublicPool(categoryKey, result.dataSource, result.data);
         } else if (isGated) {
           setData(null);
         }
@@ -560,10 +621,18 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     if (shouldIncludePersonal) {
       personalLoadedKeyRef.current = `${categoryKey}:${user?.id || "auth"}`;
     }
-    void loadPool({
-      includePersonal: shouldIncludePersonal,
-      signal: controller.signal,
-    });
+    const cached = isGatedBoard ? undefined : readCachedPublicPool(categoryKey);
+    const hasFreshPublicCache = Boolean(
+      cached && !shouldIncludePersonal && Date.now() - cached.at < POOL_CACHE_FRESH_MS,
+    );
+    if (!hasFreshPublicCache) {
+      void loadPool({
+        includePersonal: shouldIncludePersonal,
+        signal: controller.signal,
+      });
+    } else {
+      lastLoadAtRef.current = cached!.at;
+    }
     const maybeRefresh = () => {
       if (controller.signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -580,7 +649,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
       document.removeEventListener("visibilitychange", maybeRefresh);
       window.removeEventListener("focus", maybeRefresh);
     };
-  }, [loadPool, modalOpen, authenticated, categoryKey, user?.id]);
+  }, [loadPool, modalOpen, authenticated, categoryKey, isGatedBoard, user?.id]);
 
   // M-6: Ensure personal `me` data loads whenever the modal is open (including `?donate=1` deep-links
   // or after deferred Privy hydration flips `authenticated` to true).

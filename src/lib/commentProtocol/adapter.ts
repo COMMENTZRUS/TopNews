@@ -39,7 +39,6 @@ import {
   type ProtocolCommentNode,
   type ProtocolCommentProof,
 } from "./constants";
-import { ensureOnChainProfile } from "./profile";
 import { apiFetch, extractApiError } from "../apiClient";
 import { categoryKeyForPathPrefix } from "../categoryInstances";
 import { invalidateAllCachedFeeds } from "../feedPrefetch";
@@ -367,6 +366,27 @@ export type AuthorBadgeInfo = {
 
 const AUTHOR_BADGE_USERNAME_RE = /^[a-zA-Z0-9_.\- ]{1,64}$/;
 const AUTHOR_BADGE_WALLET_RE = /^(?:0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const AUTHOR_BADGE_CACHE_TTL_MS = 60_000;
+const AUTHOR_BADGE_CACHE_MAX = 500;
+const authorBadgeCache = new Map<string, { info: AuthorBadgeInfo; at: number }>();
+
+function readCachedAuthorBadge(key: string): AuthorBadgeInfo | undefined {
+  const hit = authorBadgeCache.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > AUTHOR_BADGE_CACHE_TTL_MS) {
+    authorBadgeCache.delete(key);
+    return undefined;
+  }
+  return hit.info;
+}
+
+function writeCachedAuthorBadge(key: string, info: AuthorBadgeInfo): void {
+  if (authorBadgeCache.size >= AUTHOR_BADGE_CACHE_MAX) {
+    const oldest = authorBadgeCache.keys().next().value;
+    if (oldest) authorBadgeCache.delete(oldest);
+  }
+  authorBadgeCache.set(key, { info, at: Date.now() });
+}
 
 export async function fetchAuthorBadges(
   usernames: string[],
@@ -380,8 +400,27 @@ export async function fetchAuthorBadges(
   );
   if (cleanUsernames.length === 0 && cleanWallets.length === 0) return {};
 
-  const usernameChunks = chunkIds(cleanUsernames, AUTHOR_BADGES_BATCH_SIZE);
-  const walletChunks = chunkIds(cleanWallets, AUTHOR_BADGES_BATCH_SIZE);
+  const merged: Record<string, AuthorBadgeInfo> = {};
+  const missingUsernames: string[] = [];
+  const missingWallets: string[] = [];
+
+  for (const u of cleanUsernames) {
+    const cached = readCachedAuthorBadge(u);
+    if (cached) merged[u] = cached;
+    else missingUsernames.push(u);
+  }
+  for (const w of cleanWallets) {
+    const cached = readCachedAuthorBadge(w);
+    if (cached) merged[w] = cached;
+    else missingWallets.push(w);
+  }
+
+  if (missingUsernames.length === 0 && missingWallets.length === 0) {
+    return merged;
+  }
+
+  const usernameChunks = chunkIds(missingUsernames, AUTHOR_BADGES_BATCH_SIZE);
+  const walletChunks = chunkIds(missingWallets, AUTHOR_BADGES_BATCH_SIZE);
   const batchCount = Math.max(usernameChunks.length, walletChunks.length);
 
   const batchResults = await Promise.all(
@@ -393,7 +432,9 @@ export async function fetchAuthorBadges(
         const params = new URLSearchParams();
         if (uBatch.length > 0) params.set("usernames", uBatch.join(","));
         if (wBatch.length > 0) params.set("wallets", wBatch.join(","));
-        const res = await apiFetch(`/wallets/author-badges?${params.toString()}`);
+        const res = await apiFetch(`/wallets/author-badges?${params.toString()}`, {
+          cache: "default",
+        });
         if (!res.ok) return {};
         const data = (await res.json()) as Record<string, AuthorBadgeInfo> | null;
         return data && typeof data === "object" ? data : {};
@@ -403,9 +444,13 @@ export async function fetchAuthorBadges(
     }),
   );
 
-  const merged: Record<string, AuthorBadgeInfo> = {};
   for (const part of batchResults) {
-    Object.assign(merged, part);
+    for (const [key, info] of Object.entries(part)) {
+      if (info && typeof info === "object") {
+        merged[key] = info;
+        writeCachedAuthorBadge(key, info);
+      }
+    }
   }
   return merged;
 }
@@ -738,6 +783,121 @@ async function fetchPrivateBoardThreadComments(
   return sortPrivateBoardComments(enriched, sort);
 }
 
+const THREAD_CACHE_FRESH_MS = 20_000;
+const THREAD_CACHE_STALE_MS = 3 * 60_000;
+const THREAD_CACHE_MAX_ENTRIES = 60;
+
+type CachedThreadEntry = {
+  comments: LegacyComment[];
+  meta: ThreadReadMeta;
+  at: number;
+};
+
+const publicThreadCache = new Map<string, CachedThreadEntry>();
+const publicThreadInFlight = new Map<
+  string,
+  Promise<{ comments: LegacyComment[]; meta: ThreadReadMeta }>
+>();
+
+function makePublicThreadCacheKey(
+  prefix: string,
+  id: string,
+  sort: ThreadSort,
+  filter: ThreadFilter,
+  legacyIds: string[] | undefined,
+  customOrigin: string | null,
+): string {
+  const legacyKey = Array.isArray(legacyIds) && legacyIds.length > 0 ? legacyIds.join(",") : "";
+  return `${customOrigin ?? ""}|${prefix}|${id}|${sort}|${filter}|${legacyKey}`;
+}
+
+export function readCachedItemThread(
+  pathPrefix?: string,
+  itemId?: string,
+  opts?: { sort?: ThreadSort; filter?: ThreadFilter; legacyCommentIds?: string[] },
+): { comments: LegacyComment[]; meta: ThreadReadMeta; fresh: boolean } | null {
+  const prefix = pathPrefix ?? getPathPrefix();
+  const id = itemId ?? getItemId();
+  if (!id || isPrivateHeadlineBoard(null, prefix)) return null;
+  const sort = opts?.sort ?? "reputation";
+  const filter = opts?.filter ?? "all";
+  const customOrigin = loadCustomIndexerOrigin();
+  const key = makePublicThreadCacheKey(
+    prefix,
+    id,
+    sort,
+    filter,
+    opts?.legacyCommentIds,
+    customOrigin,
+  );
+  let hit = publicThreadCache.get(key);
+  // Also allow reusing a prefetched protocol-only cache entry when caller has no legacy IDs.
+  if (!hit && opts?.legacyCommentIds?.length) {
+    hit = publicThreadCache.get(
+      makePublicThreadCacheKey(prefix, id, sort, filter, undefined, customOrigin),
+    );
+  }
+  if (!hit) return null;
+  const age = Date.now() - hit.at;
+  if (age > THREAD_CACHE_STALE_MS) {
+    publicThreadCache.delete(key);
+    return null;
+  }
+  return { comments: hit.comments, meta: hit.meta, fresh: age < THREAD_CACHE_FRESH_MS };
+}
+
+export function invalidateCachedItemThread(pathPrefix?: string, itemId?: string): void {
+  const prefix = pathPrefix ?? getPathPrefix();
+  const id = itemId ?? getItemId();
+  if (!id) return;
+  const needle = `|${prefix}|${id}|`;
+  for (const key of Array.from(publicThreadCache.keys())) {
+    if (key.includes(needle)) publicThreadCache.delete(key);
+  }
+  for (const key of Array.from(publicThreadInFlight.keys())) {
+    if (key.includes(needle)) publicThreadInFlight.delete(key);
+  }
+}
+
+export function prefetchItemThreadComments(
+  pathPrefix: string,
+  itemId: string,
+  category?: string,
+): void {
+  if (!itemId || isPrivateHeadlineBoard(category, pathPrefix)) return;
+  const cached = readCachedItemThread(pathPrefix, itemId);
+  if (cached?.fresh) return;
+  void fetchItemThreadComments(pathPrefix, itemId, category).catch(() => {
+    /* best-effort hover prefetch */
+  });
+}
+
+const sessionWarmInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Silently pre-mints & caches the ephemeral Ed25519 delegated session key before the user clicks
+ * "Add Comment" / "Post reply" so comment signing completes in < 2ms with zero network roundtrip.
+ */
+export function warmWebDelegatedSession(
+  getAccessToken: () => Promise<string | null>,
+  ownerId?: string | null,
+): void {
+  const cleanOwner = (ownerId || "").trim();
+  if (!cleanOwner) return;
+  if (sessionWarmInFlight.has(cleanOwner)) return;
+  const p = getOrCreateWebDelegatedSession(getAccessToken, cleanOwner, {
+    baseUrl: getCommentProtocolApiBase(),
+  })
+    .then(() => undefined)
+    .catch(() => undefined)
+    .finally(() => {
+      if (sessionWarmInFlight.get(cleanOwner) === p) {
+        sessionWarmInFlight.delete(cleanOwner);
+      }
+    });
+  sessionWarmInFlight.set(cleanOwner, p);
+}
+
 export async function fetchItemThreadComments(
   pathPrefix?: string,
   itemId?: string,
@@ -746,6 +906,7 @@ export async function fetchItemThreadComments(
     sort?: ThreadSort;
     filter?: ThreadFilter;
     onReadMeta?: (meta: ThreadReadMeta) => void;
+    forceFresh?: boolean;
   },
   legacyCommentIds?: string[],
   accessToken?: string | null,
@@ -784,117 +945,169 @@ export async function fetchItemThreadComments(
     filter: opts?.filter ?? "all",
   };
   const customOrigin = loadCustomIndexerOrigin();
+  const cacheKey = makePublicThreadCacheKey(
+    prefix,
+    id,
+    threadOpts.sort,
+    threadOpts.filter,
+    legacyCommentIds,
+    customOrigin,
+  );
 
-  const fetchProtocolComments = async (): Promise<{
-    comments: LegacyComment[];
-    expectedHashById: Map<string, string>;
-    meta: ThreadReadMeta;
-  }> => {
-    const target = itemThreadTargetUrl(prefix, id);
-    const primaryHash = await computeTargetHashAsync(target.type, target.id);
-    // H8: Always merge historical toptop.network threads alongside topnews.network threads
-    // using sdkItemThreadTargetUrl for consistent URL encoding.
-    let legacyHash: string | null = null;
-    if (target.id.includes("://topnews.network")) {
-      const legacyTarget = sdkItemThreadTargetUrl("https://toptop.network", prefix, id);
-      const computedLegacy = await computeTargetHashAsync(legacyTarget.type, legacyTarget.id);
-      if (computedLegacy !== primaryHash) {
-        legacyHash = computedLegacy;
-      }
+  // Coalesce concurrent hover-prefetch + page-mount thread loads into one network request.
+  if (!opts?.forceFresh && import.meta.env.MODE !== "test") {
+    const inFlight = publicThreadInFlight.get(cacheKey);
+    if (inFlight) {
+      const res = await inFlight;
+      opts?.onReadMeta?.(res.meta);
+      return res.comments;
     }
+  }
 
-    try {
-      const readClient = createReadClient(threadOpts);
-      const result = await fetchDualOriginProtocolThreads(
-        readClient,
-        primaryHash,
-        legacyHash,
-        cat,
-        id,
-      );
-      return {
-        ...result,
-        meta: {
-          customIndexerOrigin: customOrigin,
-          readError: null,
-          usedFallbackToCanonical: false,
-        },
-      };
-    } catch (primaryErr) {
-      const errMessage =
-        primaryErr instanceof Error && primaryErr.message
-          ? primaryErr.message
-          : "Network or CSP error while loading comments";
-
-      if (customOrigin) {
-        try {
-          const canonicalClient = buildThreadReadClient(getCommentProtocolApiBase(), threadOpts);
-          const fallbackResult = await fetchDualOriginProtocolThreads(
-            canonicalClient,
-            primaryHash,
-            legacyHash,
-            cat,
-            id,
-          );
-          return {
-            ...fallbackResult,
-            meta: {
-              customIndexerOrigin: customOrigin,
-              readError: `Custom indexer (${customOrigin}) failed (${errMessage}). Showing default Comment Protocol indexer.`,
-              usedFallbackToCanonical: true,
-            },
-          };
-        } catch {
-          return {
-            comments: [],
-            expectedHashById: new Map(),
-            meta: {
-              customIndexerOrigin: customOrigin,
-              readError: `Custom indexer (${customOrigin}) failed (${errMessage}).`,
-              usedFallbackToCanonical: false,
-            },
-          };
+  const loadThread = async (): Promise<{ comments: LegacyComment[]; meta: ThreadReadMeta }> => {
+    const fetchProtocolComments = async (): Promise<{
+      comments: LegacyComment[];
+      expectedHashById: Map<string, string>;
+      meta: ThreadReadMeta;
+    }> => {
+      const target = itemThreadTargetUrl(prefix, id);
+      const primaryHash = await computeTargetHashAsync(target.type, target.id);
+      // H8: Always merge historical toptop.network threads alongside topnews.network threads
+      // using sdkItemThreadTargetUrl for consistent URL encoding.
+      let legacyHash: string | null = null;
+      if (target.id.includes("://topnews.network")) {
+        const legacyTarget = sdkItemThreadTargetUrl("https://toptop.network", prefix, id);
+        const computedLegacy = await computeTargetHashAsync(legacyTarget.type, legacyTarget.id);
+        if (computedLegacy !== primaryHash) {
+          legacyHash = computedLegacy;
         }
       }
 
-      return {
-        comments: [],
-        expectedHashById: new Map(),
-        meta: {
-          customIndexerOrigin: null,
-          readError: `Could not reach Comment Protocol indexer (${errMessage}).`,
-          usedFallbackToCanonical: false,
-        },
-      };
+      try {
+        const readClient = createReadClient(threadOpts);
+        const result = await fetchDualOriginProtocolThreads(
+          readClient,
+          primaryHash,
+          legacyHash,
+          cat,
+          id,
+        );
+        return {
+          ...result,
+          meta: {
+            customIndexerOrigin: customOrigin,
+            readError: null,
+            usedFallbackToCanonical: false,
+          },
+        };
+      } catch (primaryErr) {
+        const errMessage =
+          primaryErr instanceof Error && primaryErr.message
+            ? primaryErr.message
+            : "Network or CSP error while loading comments";
+
+        if (customOrigin) {
+          try {
+            const canonicalClient = buildThreadReadClient(getCommentProtocolApiBase(), threadOpts);
+            const fallbackResult = await fetchDualOriginProtocolThreads(
+              canonicalClient,
+              primaryHash,
+              legacyHash,
+              cat,
+              id,
+            );
+            return {
+              ...fallbackResult,
+              meta: {
+                customIndexerOrigin: customOrigin,
+                readError: `Custom indexer (${customOrigin}) failed (${errMessage}). Showing default Comment Protocol indexer.`,
+                usedFallbackToCanonical: true,
+              },
+            };
+          } catch {
+            return {
+              comments: [],
+              expectedHashById: new Map(),
+              meta: {
+                customIndexerOrigin: customOrigin,
+                readError: `Custom indexer (${customOrigin}) failed (${errMessage}).`,
+                usedFallbackToCanonical: false,
+              },
+            };
+          }
+        }
+
+        return {
+          comments: [],
+          expectedHashById: new Map(),
+          meta: {
+            customIndexerOrigin: null,
+            readError: `Could not reach Comment Protocol indexer (${errMessage}).`,
+            usedFallbackToCanonical: false,
+          },
+        };
+      }
+    };
+
+    const shouldFetchLegacy =
+      Array.isArray(legacyCommentIds) &&
+      legacyCommentIds.length > 0 &&
+      threadOpts.filter !== "verified_human";
+
+    const [protocolResult, legacyList] = await Promise.all([
+      fetchProtocolComments(),
+      shouldFetchLegacy
+        ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id, accessToken)
+        : Promise.resolve([]),
+    ]);
+
+    const merged: LegacyComment[] = [];
+    const seen = new Set<string>();
+    for (const c of [...protocolResult.comments, ...legacyList]) {
+      if (!c._id || seen.has(c._id)) continue;
+      seen.add(c._id);
+      merged.push(c);
     }
+
+    if (merged.length === 0) {
+      return { comments: [], meta: protocolResult.meta };
+    }
+
+    const enriched = await enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
+    const verified = await verifyLegacyCommentTreeLocally(
+      enriched,
+      protocolResult.expectedHashById,
+    );
+    return { comments: verified, meta: protocolResult.meta };
   };
 
-  const shouldFetchLegacy =
-    Array.isArray(legacyCommentIds) &&
-    legacyCommentIds.length > 0 &&
-    threadOpts.filter !== "verified_human";
+  const promise = loadThread()
+    .then((result) => {
+      if (!result.meta.readError && import.meta.env.MODE !== "test") {
+        if (publicThreadCache.size >= THREAD_CACHE_MAX_ENTRIES) {
+          const oldest = publicThreadCache.keys().next().value;
+          if (oldest) publicThreadCache.delete(oldest);
+        }
+        publicThreadCache.set(cacheKey, {
+          comments: result.comments,
+          meta: result.meta,
+          at: Date.now(),
+        });
+      }
+      return result;
+    })
+    .finally(() => {
+      if (publicThreadInFlight.get(cacheKey) === promise) {
+        publicThreadInFlight.delete(cacheKey);
+      }
+    });
 
-  const [protocolResult, legacyList] = await Promise.all([
-    fetchProtocolComments(),
-    shouldFetchLegacy
-      ? fetchLegacyCommentsByIds(legacyCommentIds, cat, id, accessToken)
-      : Promise.resolve([]),
-  ]);
-
-  opts?.onReadMeta?.(protocolResult.meta);
-
-  const merged: LegacyComment[] = [];
-  const seen = new Set<string>();
-  for (const c of [...protocolResult.comments, ...legacyList]) {
-    if (!c._id || seen.has(c._id)) continue;
-    seen.add(c._id);
-    merged.push(c);
+  if (import.meta.env.MODE !== "test") {
+    publicThreadInFlight.set(cacheKey, promise);
   }
-
-  if (merged.length === 0) return [];
-
-  const enriched = await enrichCommentsWithAuthors(merged, threadOpts.sort === "reputation");
-  return verifyLegacyCommentTreeLocally(enriched, protocolResult.expectedHashById);
+  const result = await promise;
+  opts?.onReadMeta?.(result.meta);
+  return result.comments;
 }
 
 type PostedCommentResult = Awaited<ReturnType<CommentProtocolClient["postComment"]>> & {
@@ -1117,18 +1330,22 @@ export async function postItemComment(input: {
   });
 
   invalidateAllCachedFeeds();
+  invalidateCachedItemThread(prefix, id);
 
-  const sideEffectToken = await resolveFreshAccessToken();
-  if (sideEffectToken) {
-    // Wait briefly so Railway clears its comment-count & feed caches and returns updated
-    // Humanity Protocol prize pool eligibility status.
-    await Promise.race([
-      apiFetch("/users/me/comment-gate/record", {
+  // Fire Railway cache-invalidation + Humanity gate recording + notifications asynchronously
+  // so posting a comment returns to the UI immediately after Comment Protocol L1 accepts it.
+  const postedCommentId = posted.id;
+  const signedBody = signed.body;
+  const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signedBody);
+  void (async () => {
+    const sideEffectToken = await resolveFreshAccessToken();
+    if (sideEffectToken) {
+      void apiFetch("/users/me/comment-gate/record", {
         method: "POST",
         token: sideEffectToken,
         json: {
           itemId: id,
-          commentId: posted.id,
+          commentId: postedCommentId,
           category: resolvedCategory,
           pathPrefix: prefix,
         },
@@ -1144,56 +1361,56 @@ export async function postItemComment(input: {
         })
         .catch(() => {
           /* counter update is best-effort */
-        }),
-      new Promise<void>((resolve) => setTimeout(resolve, 1200)),
-    ]);
+        });
 
-    const signedBody = signed.body;
-    const postedCommentId = posted.id;
-    const hasMention = /@[A-Za-z0-9_.-]{2,32}/.test(signedBody);
-    if (input.parentId || input.parentAuthor || input.parentAuthorWallet || hasMention) {
-      void (async () => {
-        try {
-          let parentAuthor = input.parentAuthor ?? null;
-          let parentAuthorWallet = input.parentAuthorWallet ?? null;
-          if (input.parentId && !parentAuthor && !parentAuthorWallet) {
-            const parentNode = (await createReadClient()
-              .fetchComment(input.parentId)
-              .catch(() => null)) as ProtocolCommentNode | null;
-            if (parentNode) {
-              parentAuthor = parentNode.authorUsername ?? null;
-              parentAuthorWallet =
-                parentNode.authorOwnerWallet ?? parentNode.authorWallet ?? null;
+      if (input.parentId || input.parentAuthor || input.parentAuthorWallet || hasMention) {
+        void (async () => {
+          try {
+            let parentAuthor = input.parentAuthor ?? null;
+            let parentAuthorWallet = input.parentAuthorWallet ?? null;
+            if (input.parentId && !parentAuthor && !parentAuthorWallet) {
+              const parentNode = (await createReadClient()
+                .fetchComment(input.parentId)
+                .catch(() => null)) as ProtocolCommentNode | null;
+              if (parentNode) {
+                parentAuthor = parentNode.authorUsername ?? null;
+                parentAuthorWallet =
+                  parentNode.authorOwnerWallet ?? parentNode.authorWallet ?? null;
+              }
             }
+            await apiFetch("/notifications/comment-activity", {
+              method: "POST",
+              token: sideEffectToken,
+              json: {
+                commentId: postedCommentId,
+                body: signedBody,
+                itemId: id,
+                pathPrefix: prefix,
+                parentAuthor,
+                parentAuthorWallet,
+              },
+            });
+          } catch {
+            /* notification dispatch is best-effort */
           }
-          await apiFetch("/notifications/comment-activity", {
-            method: "POST",
-            token: sideEffectToken,
-            json: {
-              commentId: postedCommentId,
-              body: signedBody,
-              itemId: id,
-              pathPrefix: prefix,
-              parentAuthor,
-              parentAuthorWallet,
-            },
-          });
-        } catch {
-          /* notification dispatch is best-effort */
-        }
-      })();
+        })();
+      }
     }
-  }
 
-  if (!usedDelegatedSession && input.signTransaction && authorWalletUsed) {
-    void ensureOnChainProfile({
-      wallet: authorWalletUsed,
-      signTransaction: input.signTransaction,
-      accessToken: sideEffectToken,
-    }).catch(() => {
-      /* profile creation is best-effort */
-    });
-  }
+    if (!usedDelegatedSession && input.signTransaction && authorWalletUsed) {
+      void import("./profile")
+        .then(({ ensureOnChainProfile }) =>
+          ensureOnChainProfile({
+            wallet: authorWalletUsed,
+            signTransaction: input.signTransaction!,
+            accessToken: sideEffectToken,
+          }),
+        )
+        .catch(() => {
+          /* profile creation is best-effort */
+        });
+    }
+  })();
 
   const resolvedArweaveUrl = safeArweaveUrl(posted.arweaveTxId, posted.arweaveUrl);
   const localVerification = await verifyCommentLocally(

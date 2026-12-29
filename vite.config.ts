@@ -67,5 +67,25 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: "dist",
     chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(
+              id,
+            )
+          ) {
+            return "react-vendor";
+          }
+          if (
+            /[\\/]vite-plugin-node-polyfills[\\/]shims[\\/](buffer|process|global)/.test(id) ||
+            /[\\/]node_modules[\\/](buffer|process|ieee754|base64-js)[\\/]/.test(id)
+          ) {
+            return "polyfills-core";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 }));

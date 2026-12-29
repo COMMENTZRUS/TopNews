@@ -45,8 +45,8 @@ describe("Scaling routing & Vercel static/edge config invariants", () => {
       path.resolve(__dirname, "../../api/edge-pool.js"),
       "utf8",
     );
-    expect(edgeFeedSrc).toContain("s-maxage=20, stale-while-revalidate=60");
-    expect(edgePoolSrc).toContain("s-maxage=30, stale-while-revalidate=120");
+    expect(edgeFeedSrc).toContain("s-maxage=30, stale-while-revalidate=300");
+    expect(edgePoolSrc).toContain("s-maxage=60, stale-while-revalidate=600");
     expect(edgePoolSrc).toContain("mergeUnifiedPool");
   });
 
