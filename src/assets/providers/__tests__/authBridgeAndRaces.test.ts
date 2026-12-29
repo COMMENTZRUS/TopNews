@@ -461,7 +461,7 @@ describe("M-1, M-3, M-4 & M-6 runtime tests (jsdom)", () => {
     expect(initSpy.mock.calls[0][0]).toMatchObject({
       endpoint: "https://ftdp-node-production.up.railway.app",
       deploymentId: "0xaaeacf84f85627f6c94760b41d5592e0917a866f3c293997c1459eb17365fbe4",
-      namespace: "topnews.net",
+      namespace: "topnews.network",
       consentFlags: "15",
       payoutRail: "solana-usdc",
       contributorSolanaWallet: "dga7yi2pqYoMghGa21GrikdGiHNXZirx9gKSHfGRFmr",

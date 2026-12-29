@@ -349,7 +349,7 @@ describe("UsdcWalletsPanel & boot-ftdp SPA regressions (H-17, H-19, M-18, M-19, 
         init: vi.fn((cfg: { consentFlags: string }) => {
           currentConsent = cfg.consentFlags;
           events.push(`init:${currentConsent}`);
-          // Simulate ftdp-snippet-v1.7.0.js patching history.pushState inside init()
+          // Simulate ftdp-snippet-v1.7.0-r2.js patching history.pushState inside init()
           const prevPush = window.history.pushState;
           window.history.pushState = function (...args: Parameters<History["pushState"]>) {
             const ret = prevPush.apply(this, args);
