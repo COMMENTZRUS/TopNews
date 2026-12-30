@@ -562,8 +562,8 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
         .filter((body) => body.length > 0);
       expect(scriptBodies).toEqual([]);
 
-      // H-V3-3: Self-hosted immutable FTDP v1.7.0-r2 snippet under public/sdk/ with exact matching sha384 SRI
-      const snippetPath = resolve(process.cwd(), "public/sdk/ftdp-snippet-v1.7.0-r2.js");
+      // H-V3-3: Self-hosted immutable FTDP v1.7.0-r3 snippet under public/sdk/ with exact matching sha384 SRI
+      const snippetPath = resolve(process.cwd(), "public/sdk/ftdp-snippet-v1.7.0-r3.js");
       expect(existsSync(snippetPath)).toBe(true);
       const snippetBytes = readFileSync(snippetPath);
       expect(snippetBytes.length).toBeGreaterThan(0);
@@ -572,7 +572,7 @@ describe("@commentzrus/protocol-sdk/browser integration", () => {
       expect(indexHtml).not.toContain("https://fairtradedata.org/sdk/ftdp-snippet.js");
       const headHtml = indexHtml.split("</head>")[0] ?? "";
       const ftdpTagMatch = headHtml.match(
-        /<script\s+[^>]*src="\/sdk\/ftdp-snippet-v1\.7\.0-r2\.js"[^>]*>/,
+        /<script\s+[^>]*src="\/sdk\/ftdp-snippet-v1\.7\.0-r3\.js"[^>]*>/,
       );
       expect(ftdpTagMatch).not.toBeNull();
       expect(ftdpTagMatch![0]).toContain(`integrity="${expectedSri}"`);
