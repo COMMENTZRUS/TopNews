@@ -2144,6 +2144,7 @@ export async function fetchRecentComments(
   opts?: {
     legacyPage?: number;
     onMeta?: (meta: RecentCommentsPageMeta) => void;
+    onPartialComments?: (comments: LegacyComment[]) => void;
   },
 ): Promise<LegacyComment[]> {
   const safePage = Math.max(0, Math.floor(page || 0));
@@ -2166,28 +2167,53 @@ export async function fetchRecentComments(
       )
       .catch(() => [] as LegacyComment[]);
 
+    privateComments.sort(
+      (a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""),
+    );
+    if (privateComments.length > 0) {
+      opts?.onPartialComments?.(privateComments);
+    }
     opts?.onMeta?.({
       protocolCount: 0,
       legacyCount: privateComments.length,
       hasMore: privateComments.length >= RECENT_COMMENTS_PAGE_SIZE,
     });
 
-    privateComments.sort(
-      (a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""),
-    );
     return enrichCommentsWithAuthors(privateComments, false);
   }
 
   const readClient = createReadClient();
 
-  const protocolComments = await readClient
-    .fetchRecentComments({
-      appId: TOPNEWS_APP_ID,
-      category: categoryKey,
-      // M-1: Comment Protocol /recent is strictly 1-indexed (page=1 -> offset 0).
-      page: safePage + 1,
-      limit: RECENT_COMMENTS_PAGE_SIZE,
-    })
+  let prefetchedRaw: unknown[] | null = null;
+  if (safePage === 0 && typeof window !== "undefined") {
+    const win = window as Window & {
+      __tnPrefetchRecentComments?: {
+        category?: string;
+        page?: number;
+        promise?: Promise<unknown[] | null>;
+      };
+    };
+    const slot = win.__tnPrefetchRecentComments;
+    if (
+      slot &&
+      slot.page === 0 &&
+      slot.category?.toLowerCase() === categoryKey.toLowerCase() &&
+      slot.promise
+    ) {
+      delete win.__tnPrefetchRecentComments;
+      prefetchedRaw = await slot.promise.catch(() => null);
+    }
+  }
+
+  const protocolComments = await (prefetchedRaw
+    ? Promise.resolve(prefetchedRaw)
+    : readClient.fetchRecentComments({
+        appId: TOPNEWS_APP_ID,
+        category: categoryKey,
+        // M-1: Comment Protocol /recent is strictly 1-indexed (page=1 -> offset 0).
+        page: safePage + 1,
+        limit: RECENT_COMMENTS_PAGE_SIZE,
+      }))
     .then((rows) =>
       Array.isArray(rows)
         ? rows
@@ -2218,14 +2244,6 @@ export async function fetchRecentComments(
       .catch(() => []);
   }
 
-  opts?.onMeta?.({
-    protocolCount: protocolComments.length,
-    legacyCount: legacyComments.length,
-    hasMore:
-      protocolComments.length >= RECENT_COMMENTS_PAGE_SIZE ||
-      legacyComments.length >= RECENT_COMMENTS_PAGE_SIZE,
-  });
-
   const seen = new Set<string>();
   const merged: LegacyComment[] = [];
   for (const c of [...protocolComments, ...legacyComments]) {
@@ -2234,8 +2252,32 @@ export async function fetchRecentComments(
     merged.push(c);
   }
   merged.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
-  const enriched = await enrichCommentsWithAuthors(merged, false);
-  return verifyLegacyCommentTreeLocally(enriched);
+
+  // Paint comments immediately before waiting on badge enrichment & cryptographic verification
+  // so /crypto/comments never stalls showing a lone "Next" link.
+  if (merged.length > 0) {
+    opts?.onPartialComments?.(merged);
+  }
+  opts?.onMeta?.({
+    protocolCount: protocolComments.length,
+    legacyCount: legacyComments.length,
+    hasMore:
+      merged.length > 0 &&
+      (protocolComments.length >= RECENT_COMMENTS_PAGE_SIZE ||
+        legacyComments.length >= RECENT_COMMENTS_PAGE_SIZE),
+  });
+
+  if (merged.length === 0) return [];
+
+  const [enriched, verified] = await Promise.all([
+    enrichCommentsWithAuthors(merged, false),
+    verifyLegacyCommentTreeLocally(merged),
+  ]);
+  const verifyById = new Map(verified.map((c) => [c._id, c.localVerification]));
+  return enriched.map((c) => ({
+    ...c,
+    localVerification: verifyById.get(c._id) ?? c.localVerification,
+  }));
 }
 
 export async function fetchSingleComment(

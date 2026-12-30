@@ -131,6 +131,55 @@
       return;
     }
 
+    // Direct public category comments feed prefetch (starts GET /comments/recent at t=0ms).
+    var commentsMatch = p.match(/^(.+)\/comments$/);
+    if (commentsMatch && map[commentsMatch[1]] && commentsMatch[1] !== "/a-rich-mans-news") {
+      var commentsCat = map[commentsMatch[1]];
+      var hasCustomIdx = false;
+      try {
+        hasCustomIdx = Boolean(window.localStorage.getItem("tn_custom_indexer_origin"));
+      } catch (e) {}
+      if (!isLocal && !hasCustomIdx) {
+        var recentUrl =
+          "https://www.commentprotocol.com/api/v1/apps/topnews/comments/recent?appId=topnews&category=" +
+          encodeURIComponent(commentsCat) +
+          "&page=1&limit=30";
+        window.__tnPrefetchRecentComments = {
+          category: commentsCat,
+          page: 0,
+          promise: fetch(recentUrl, { method: "GET", cache: "default" })
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .then(function (data) {
+              return data && Array.isArray(data.comments) ? data.comments : null;
+            })
+            .catch(function () {
+              return null;
+            })
+        };
+      }
+      if (!isLocal) {
+        var commentsPoolUrl =
+          "/api/edge-pool?cat=" +
+          encodeURIComponent(commentsCat) +
+          "&unified=1&label=" +
+          encodeURIComponent(commentsCat);
+        window.__tnPrefetchPool = {
+          key: commentsCat,
+          unified: true,
+          promise: fetch(commentsPoolUrl, { credentials: "same-origin" })
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .catch(function () {
+              return null;
+            })
+        };
+      }
+      return;
+    }
+
     var mode = "main";
     var cat = map[p];
     if (!cat) {

@@ -18,6 +18,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
   const apiCategory = categoryKey;
   const basePathPrefix = pathPrefix ?? pathPrefixForCategoryKey(apiCategory);
   const [comments, setComments] = useState<LegacyComment[]>([]);
+  const [loading, setLoading] = useState(true);
   const [pageNumber, setPageNumber] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -29,11 +30,15 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
   useEffect(() => {
     setPageNumber(0);
     setHasMore(false);
+    setComments([]);
+    setLoading(true);
     legacyPageMapRef.current = new Map([[0, 0]]);
   }, [apiCategory]);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setHasMore(false);
     void (async () => {
       try {
         const token =
@@ -43,6 +48,11 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
         const legacyPage = legacyPageMapRef.current.get(pageNumber) ?? 0;
         const list = await fetchRecentComments(apiCategory, pageNumber, token, {
           legacyPage,
+          onPartialComments: (partial) => {
+            if (cancelled) return;
+            setComments(partial);
+            setLoading(false);
+          },
           onMeta: (meta) => {
             if (cancelled) return;
             setHasMore(meta.hasMore);
@@ -50,12 +60,16 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
             legacyPageMapRef.current.set(pageNumber + 1, nextLegacyPage);
           },
         });
-        if (!cancelled) setComments(list || []);
+        if (!cancelled) {
+          setComments(list || []);
+          setLoading(false);
+        }
       } catch (error) {
         console.error("Error fetching comments:", error);
         if (!cancelled) {
           setComments([]);
           setHasMore(false);
+          setLoading(false);
         }
       }
     })();
@@ -78,6 +92,16 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
 
   return (
     <div>
+      {loading && comments.length === 0 ? (
+        <div style={{ color: "#828282", fontSize: "9pt", padding: "12px 16px" }}>
+          Loading comments…
+        </div>
+      ) : null}
+      {!loading && comments.length === 0 ? (
+        <div style={{ color: "#828282", fontSize: "9pt", padding: "12px 16px" }}>
+          {pageNumber > 0 ? "No more comments." : "No comments yet."}
+        </div>
+      ) : null}
       {comments.map((comment) => {
         const canVote =
           !comment.isLegacy || isPrivateHeadlineBoard(comment.category, basePathPrefix);
@@ -172,7 +196,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
             Back
           </div>
         ) : null}
-        {hasMore ? (
+        {!loading && hasMore && comments.length > 0 ? (
           <div
             id="next-page"
             style={{ color: "#828282", marginLeft: "10px", cursor: "pointer" }}
