@@ -25,6 +25,20 @@ export default function SearchPage() {
     setLoading(true);
     void (async () => {
       try {
+        if (typeof window !== "undefined") {
+          const win = window as Window & {
+            __tnPrefetchSearch?: { q?: string; promise?: Promise<CrossHubItem[] | null> };
+          };
+          const slot = win.__tnPrefetchSearch;
+          if (slot && slot.q === q && slot.promise) {
+            delete win.__tnPrefetchSearch;
+            const prefetched = await slot.promise.catch(() => null);
+            if (!controller.signal.aborted && Array.isArray(prefetched)) {
+              setResults(prefetched);
+              return;
+            }
+          }
+        }
         const res = await apiFetch(
           `/items/search?q=${encodeURIComponent(q)}&limit=50`,
           { signal: controller.signal },
@@ -62,6 +76,7 @@ export default function SearchPage() {
   return (
     <HnPageShell
       accentColor="#053eff"
+      pageHeading="Search TopNews"
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>

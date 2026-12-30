@@ -466,6 +466,11 @@ and (max-width : 750px) {
   overflow: hidden;
   pointer-events: none;
   box-sizing: border-box;
+  user-select: none;
+}
+
+.panorama-film-caption::after {
+  content: attr(data-caption);
 }
 
 /* Mobile responsiveness polish */

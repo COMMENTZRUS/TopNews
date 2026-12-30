@@ -414,7 +414,10 @@ const CryptoSelectedItem: React.FC<{
                     fontSize: "10px",
                   }}
                 >
-                  <span className="score">{item?.points ?? 0} points</span> | by{" "}
+                  <span className="score">
+                    {item?.points ?? 0} {(item?.points ?? 0) === 1 ? "point" : "points"}
+                  </span>{" "}
+                  | by{" "}
                   {item?.author ? (
                     <Link
                       className="cnUser"

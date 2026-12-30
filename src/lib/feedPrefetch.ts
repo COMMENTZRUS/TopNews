@@ -337,36 +337,12 @@ export async function fetchFeedPage(
       ? { Authorization: `Bearer ${accessToken}` }
       : {};
 
-    const canUseEdgeFeed =
-      !import.meta.env.DEV && !isGated && !accessToken && safePage <= 5 && !dirty;
-    if (canUseEdgeFeed) {
-      try {
-        const edgeRes = await fetch(`/api/edge-feed?${params.toString()}`, {
-          method: "GET",
-          signal: fetchSignal,
-        });
-        if (edgeRes.ok) {
-          const data = (await edgeRes.json()) as FeedItem[];
-          const rawItems = Array.isArray(data) ? data : [];
-          const countsComplete = edgeRes.headers.get("x-feed-counts-complete") !== "0";
-          const existingCached = readCachedFeed(mode, categoryKey, safePage)?.items;
-          const items = countsComplete
-            ? rawItems
-            : preserveKnownCommentCounts(rawItems, existingCached);
-          if (countsComplete) {
-            writeCachedFeed(mode, categoryKey, safePage, items);
-          }
-          return items;
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") throw err;
-      }
-    }
-
     if (dirty) {
       params.set("fresh", "1");
     }
 
+    // Prefer direct Railway GET /items/feed first (always warm ~150-300ms, avoids
+    // Vercel serverless cold-start latency on /api/edge-feed).
     try {
       const getRes = await fetch(`${base}/items/feed?${params.toString()}`, {
         method: "GET",
@@ -391,6 +367,32 @@ export async function fetchFeedPage(
       }
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") throw err;
+    }
+
+    const canUseEdgeFeed =
+      !import.meta.env.DEV && !isGated && !accessToken && safePage <= 5 && !dirty;
+    if (canUseEdgeFeed) {
+      try {
+        const edgeRes = await fetch(`/api/edge-feed?${params.toString()}`, {
+          method: "GET",
+          signal: fetchSignal,
+        });
+        if (edgeRes.ok) {
+          const data = (await edgeRes.json()) as FeedItem[];
+          const rawItems = Array.isArray(data) ? data : [];
+          const countsComplete = edgeRes.headers.get("x-feed-counts-complete") !== "0";
+          const existingCached = readCachedFeed(mode, categoryKey, safePage)?.items;
+          const items = countsComplete
+            ? rawItems
+            : preserveKnownCommentCounts(rawItems, existingCached);
+          if (countsComplete) {
+            writeCachedFeed(mode, categoryKey, safePage, items);
+          }
+          return items;
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") throw err;
+      }
     }
 
     // Graceful fallback for older API deployments without GET /items/feed.

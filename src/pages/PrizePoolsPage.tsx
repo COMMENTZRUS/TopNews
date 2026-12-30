@@ -174,7 +174,10 @@ export default function PrizePoolsPage() {
     return () => controller.abort();
   }, [authenticated, getAccessToken]);
 
-  const totalBoards = data?.totalBoardsInNetwork ?? CATEGORY_INSTANCES.length;
+  const totalBoards =
+    data?.pools?.length ??
+    data?.boardCount ??
+    CATEGORY_INSTANCES.filter((c) => c.categoryKey !== "a-rich-mans-news").length;
   const visiblePools = (data?.pools ?? []).filter(
     (p) => hubFilter === "all" || p.hub === hubFilter,
   );

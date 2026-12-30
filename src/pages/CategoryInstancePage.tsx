@@ -446,7 +446,7 @@ export default function CategoryInstancePage() {
                               {duplicateItem.title}
                             </Link>
                             {typeof duplicateItem.points === "number"
-                              ? ` (${duplicateItem.points} points)`
+                              ? ` (${duplicateItem.points} ${duplicateItem.points === 1 ? "point" : "points"})`
                               : ""}
                           </div>
                         ) : null}

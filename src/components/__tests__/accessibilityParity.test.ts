@@ -6,6 +6,7 @@ import { CommentHeader } from "../commentProtocol/CommentHeader";
 import { ThreadTrustControls } from "../commentProtocol/ThreadTrustControls";
 import { TopNewsMenuShell } from "../TopNewsMenuShell";
 import { HnPageShell } from "../layout/HnPageShell";
+import { displayItemEmoji } from "../../lib/submitEmojis";
 import type { EarnedEmojiBadge, LegacyComment } from "../../lib/commentProtocol/constants";
 
 vi.mock("../../pages/header", () => ({
@@ -117,5 +118,32 @@ describe("Accessibility & Semantic HTML parity", () => {
     expect(html).toContain("High reputation only");
     expect(html).toContain("Staked claims only");
     expect(html).toContain('aria-pressed="true"');
+  });
+
+  it("pluralizes 1 point vs N points in CommentHeader and normalizes broken gendered ZWJ emojis", () => {
+    const singlePointComment: LegacyComment = {
+      _id: "c_pt_1",
+      author: "bob",
+      comment: "singular point",
+      createdAt: new Date().toISOString(),
+      points: 1,
+      replies: [],
+      item: "item_1",
+      category: "Crypto",
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(CommentHeader, {
+          comment: singlePointComment,
+          isUpvoted: false,
+          onVote: vi.fn(),
+        }),
+      ),
+    );
+    expect(html).toContain("1 point");
+    expect(html).not.toContain("1 points");
+    expect(displayItemEmoji("🏃‍♂️")).toBe("🏃");
   });
 });

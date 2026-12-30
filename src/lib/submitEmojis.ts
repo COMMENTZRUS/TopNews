@@ -228,8 +228,12 @@ export function orderedEmojiChoicesForTitle(title: string): readonly string[] {
 
 export function displayItemEmoji(raw: unknown): string {
   if (typeof raw !== "string") return DEFAULT_ITEM_EMOJI;
-  const t = raw.trim();
-  if (!t) return DEFAULT_ITEM_EMOJI;
-  if (isAllowedHeadlineEmoji(t)) return t;
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_ITEM_EMOJI;
+  // Normalize gendered ZWJ sequences (e.g. 🏃‍♂️ / 🏃‍♀️) to their universal base pictograph (🏃)
+  // so they never split into broken two-glyph sequences (🏃♂️) on Linux/headless font stacks.
+  const normalized = trimmed.replace(/\u200D[\u2640\u2642]\uFE0F?/gu, "");
+  if (isAllowedHeadlineEmoji(normalized)) return normalized;
+  if (isAllowedHeadlineEmoji(trimmed)) return trimmed;
   return DEFAULT_ITEM_EMOJI;
 }

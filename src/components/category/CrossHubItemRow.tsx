@@ -7,6 +7,7 @@ import {
   threadCommentCount,
 } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
+import { displayItemEmoji } from "../../lib/submitEmojis";
 import { ItemBountyPill } from "../commentProtocol/BountyBadge";
 
 export interface CrossHubItem {
@@ -52,7 +53,11 @@ export function CrossHubItemRow({
     <>
       <div style={asTableRow ? { fontSize: "10pt" } : undefined}>
         <span style={{ color: "#828282", marginRight: "6px" }}>{index + 1}.</span>
-        {showEmoji && item.emoji ? <span style={{ marginRight: "4px" }}>{item.emoji}</span> : null}
+        {showEmoji && item.emoji ? (
+          <span style={{ marginRight: "4px" }} aria-hidden>
+            {displayItemEmoji(item.emoji)}
+          </span>
+        ) : null}
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: "#000" }}>
             {item.title}
@@ -93,7 +98,7 @@ export function CrossHubItemRow({
           marginTop: "2px",
         }}
       >
-        {item.points ?? 0} points by{" "}
+        {item.points ?? 0} {(item.points ?? 0) === 1 ? "point" : "points"} by{" "}
         {linkAuthor && item.author ? (
           <Link to={`/user/${encodeURIComponent(item.author)}`} style={{ color: "#828282" }}>
             {item.author}

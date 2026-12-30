@@ -448,13 +448,16 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                           </Link>
                         )}
                         {mode === "main" ? (
-                          <span
-                            style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
-                            aria-hidden
-                            title="Headline emoji"
-                          >
-                            {displayItemEmoji(item.emoji)}
-                          </span>
+                          <>
+                            {" "}
+                            <span
+                              style={{ fontSize: 14, lineHeight: "18px", flexShrink: 0 }}
+                              aria-hidden
+                              title="Headline emoji"
+                            >
+                              {displayItemEmoji(item.emoji)}
+                            </span>
+                          </>
                         ) : null}
                         <ItemBountyPill
                           amount={item.bountyAmount}
@@ -475,7 +478,10 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         fontSize: "10px",
                       }}
                     >
-                      <span className="score">{item.points} points</span> | by{" "}
+                      <span className="score">
+                        {item.points ?? 0} {(item.points ?? 0) === 1 ? "point" : "points"}
+                      </span>{" "}
+                      | by{" "}
                       <Link
                         className="cnUser"
                         style={{ cursor: "pointer" }}

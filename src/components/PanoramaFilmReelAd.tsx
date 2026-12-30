@@ -193,9 +193,11 @@ function SideImageAd({
         decoding="async"
       />
       {caption ? (
-        <span className="panorama-film-caption" aria-hidden="true">
-          {caption}
-        </span>
+        <span
+          className="panorama-film-caption"
+          data-caption={caption}
+          aria-hidden="true"
+        />
       ) : null}
     </a>
   );
@@ -862,9 +864,10 @@ export default function PanoramaFilmReelAd({
       />
       {typeof document !== "undefined" &&
         createPortal(
-          <div
+          <aside
             ref={portalRef}
             className="panorama-film-reel-fixed"
+            data-nosnippet=""
             style={{
               position: "absolute",
               top: 0,
@@ -877,8 +880,7 @@ export default function PanoramaFilmReelAd({
               pointerEvents: "none",
               visibility: "hidden",
             }}
-            role="region"
-            aria-label="Sponsored Panorama film strip"
+            aria-label="Sponsored advertisement: PsyopAnime"
           >
             <FilmReelBody
               slots={slots}
@@ -888,7 +890,7 @@ export default function PanoramaFilmReelAd({
               onSlideClick={handleSlideClick}
               onBannerError={handleBannerError}
             />
-          </div>,
+          </aside>,
           document.body,
         )}
     </>

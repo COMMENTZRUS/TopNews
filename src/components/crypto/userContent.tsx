@@ -26,6 +26,8 @@ interface User {
   dmPriceUsdc?: number;
   submissions?: string[];
   comments?: string[];
+  protocolCommentsCount?: number;
+  totalComments?: number;
 }
 
 interface UserCommentRow {
@@ -44,6 +46,7 @@ const IndexSelectedUser: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [streakDays, setStreakDays] = useState(0);
   const [badgesReputationUsdc, setBadgesReputationUsdc] = useState(0);
+  const [badgesTotalComments, setBadgesTotalComments] = useState(0);
   const [l1ProofReputationUsdc, setL1ProofReputationUsdc] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showComments, setShowComments] = useState(false);
@@ -60,6 +63,9 @@ const IndexSelectedUser: React.FC = () => {
     if (typeof payload.streakDays === "number" && payload.streakDays > 0) {
       setStreakDays((prev) => Math.max(prev, payload.streakDays));
     }
+    if (typeof payload.totalComments === "number" && Number.isFinite(payload.totalComments) && payload.totalComments > 0) {
+      setBadgesTotalComments((prev) => Math.max(prev, payload.totalComments));
+    }
   }, []);
 
   useEffect(() => {
@@ -71,6 +77,7 @@ const IndexSelectedUser: React.FC = () => {
     setUser(null);
     setStreakDays(0);
     setBadgesReputationUsdc(0);
+    setBadgesTotalComments(0);
     setL1ProofReputationUsdc(0);
     setShowComments(false);
     setUserComments([]);
@@ -147,11 +154,31 @@ const IndexSelectedUser: React.FC = () => {
       return;
     }
     setShowComments(true);
-    const ids = Array.isArray(user?.comments) ? user.comments : [];
-    if (ids.length === 0 || userComments.length > 0) return;
+    if (!user?.username || userComments.length > 0) return;
     setCommentsLoading(true);
     setCommentsError(null);
     try {
+      const publicRes = await apiFetch(
+        `/users/public/${encodeURIComponent(user.username)}/comments`,
+        { method: "GET" },
+      );
+      if (publicRes.ok) {
+        const payload = (await publicRes.json().catch(() => null)) as {
+          totalComments?: number;
+          comments?: UserCommentRow[];
+        } | null;
+        if (payload && Array.isArray(payload.comments)) {
+          if (typeof payload.totalComments === "number" && payload.totalComments > 0) {
+            setBadgesTotalComments((prev) => Math.max(prev, payload.totalComments ?? 0));
+          }
+          if (payload.comments.length > 0) {
+            setUserComments(payload.comments);
+            return;
+          }
+        }
+      }
+      const ids = Array.isArray(user?.comments) ? user.comments : [];
+      if (ids.length === 0) return;
       const token = authenticated ? await getAccessToken().catch(() => null) : null;
       const rows = await fetchByIdsChunked<UserCommentRow>({
         path: "/comments/comments/findbyIds",
@@ -171,7 +198,14 @@ const IndexSelectedUser: React.FC = () => {
   if (!user) return <div>No such user.</div>;
 
   const submissionCount = Array.isArray(user.submissions) ? user.submissions.length : 0;
-  const commentCount = Array.isArray(user.comments) ? user.comments.length : 0;
+  const legacyCommentCount = Array.isArray(user.comments) ? user.comments.length : 0;
+  const commentCount = Math.max(
+    legacyCommentCount,
+    Number(user.totalComments ?? 0) || 0,
+    legacyCommentCount + (Number(user.protocolCommentsCount ?? 0) || 0),
+    badgesTotalComments,
+    userComments.length,
+  );
   const effectiveReputationUsdc = Math.max(
     user.reputationUsdc ?? 0,
     badgesReputationUsdc,
@@ -328,7 +362,8 @@ const IndexSelectedUser: React.FC = () => {
               return (
                 <div key={cid} style={{ marginBottom: "10px" }}>
                   <div className="comhead" style={{ fontSize: "10px", color: "#828282" }}>
-                    {user.username} | {timeSince(c.createdAt)} | {c.points ?? 0} points
+                    {user.username} | {timeSince(c.createdAt)} | {c.points ?? 0}{" "}
+                    {(c.points ?? 0) === 1 ? "point" : "points"}
                     {c.item ? (
                       <>
                         {" | "}

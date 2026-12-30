@@ -4,7 +4,7 @@ import { usePrivy } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, fetchByIdsChunked, isAbortError } from "../../lib/apiClient";
 import { itemThreadHref, pathPrefixForCategoryKey, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
-import { CategoryNavLinks, HnPageShell } from "../layout/HnPageShell";
+import { HnPageShell, TopNewsBoardNavLinks } from "../layout/HnPageShell";
 
 export type UserItemListMode = "submissions" | "votes" | "jobs";
 
@@ -156,8 +156,9 @@ export function UserItemListPage({ mode }: { mode: UserItemListMode }) {
 
   return (
     <HnPageShell
-      accentColor="#053eff"
-      navLeft={<CategoryNavLinks pathPrefix="/crypto" title="Crypto" />}
+      accentColor="grey"
+      navLeft={<TopNewsBoardNavLinks />}
+      pageHeading={heading}
       pageSpaceHeight={10}
       contentStyle={{ padding: "8px 16px" }}
       footerMode="compact"
@@ -216,7 +217,7 @@ export function UserItemListPage({ mode }: { mode: UserItemListMode }) {
                   timeSince(item.createdAt)
                 ) : (
                   <>
-                    {item.points ?? 0} points | {timeSince(item.createdAt)} |{" "}
+                    {item.points ?? 0} {(item.points ?? 0) === 1 ? "point" : "points"} | {timeSince(item.createdAt)} |{" "}
                     <Link
                       to={itemThreadHref(prefix, rowId)}
                       onClick={() => primeItemThreadNavigation(prefix, cat, rowId)}

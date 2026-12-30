@@ -180,6 +180,58 @@
       return;
     }
 
+    // Direct /top ("Top Today") prefetch at t=0ms.
+    if (p === "/top") {
+      var topUrl =
+        (isLocal ? "/api/topnews" : resolvedApiOrigin) + "/items/top-today?limit=60";
+      window.__tnPrefetchTopToday = {
+        promise: fetch(topUrl, {
+          credentials: isLocal ? "same-origin" : "omit",
+          cache: "default"
+        })
+          .then(function (r) {
+            return r.ok ? r.json() : null;
+          })
+          .then(function (d) {
+            return Array.isArray(d) ? d : null;
+          })
+          .catch(function () {
+            return null;
+          })
+      };
+      return;
+    }
+
+    // Direct /search?q=... prefetch at t=0ms.
+    if (p === "/search") {
+      var sp = new URLSearchParams(location.search || "");
+      var sq = (sp.get("q") || "").trim();
+      if (sq.length >= 2) {
+        var searchUrl =
+          (isLocal ? "/api/topnews" : resolvedApiOrigin) +
+          "/items/search?q=" +
+          encodeURIComponent(sq) +
+          "&limit=50";
+        window.__tnPrefetchSearch = {
+          q: sq,
+          promise: fetch(searchUrl, {
+            credentials: isLocal ? "same-origin" : "omit",
+            cache: "default"
+          })
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .then(function (d) {
+              return Array.isArray(d) ? d : null;
+            })
+            .catch(function () {
+              return null;
+            })
+        };
+      }
+      return;
+    }
+
     var mode = "main";
     var cat = map[p];
     if (!cat) {
@@ -196,11 +248,10 @@
       dirtyUntil = Number(window.sessionStorage.getItem("tn_feed_dirty_until") || 0);
     } catch (e) {}
     var isDirty = dirtyUntil > Date.now();
+    // Hit TopNews-API directly (always warm ~250-300ms) instead of cold-starting Vercel /api/edge-feed (~1.8s).
     var feedOrigin = isLocal
       ? "/api/topnews/items/feed?mode="
-      : isDirty
-        ? resolvedApiOrigin + "/items/feed?mode="
-        : "/api/edge-feed?mode=";
+      : resolvedApiOrigin + "/items/feed?mode=";
     var feedUrl =
       feedOrigin +
       encodeURIComponent(mode) +
@@ -212,7 +263,7 @@
       key: key,
       fresh: isDirty,
       promise: fetch(feedUrl, {
-        credentials: isLocal || !isDirty ? "same-origin" : "omit",
+        credentials: isLocal ? "same-origin" : "omit",
         cache: isDirty ? "no-store" : "default"
       })
         .then(function (r) {

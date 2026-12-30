@@ -18,6 +18,21 @@ export default function TopAcrossHubsPage() {
     const loadTop = async (silent: boolean) => {
       lastFetchAt = Date.now();
       try {
+        if (!silent && typeof window !== "undefined") {
+          const win = window as Window & {
+            __tnPrefetchTopToday?: { promise?: Promise<CrossHubItem[] | null> };
+          };
+          const slot = win.__tnPrefetchTopToday;
+          if (slot?.promise) {
+            delete win.__tnPrefetchTopToday;
+            const prefetched = await slot.promise.catch(() => null);
+            if (!controller.signal.aborted && Array.isArray(prefetched)) {
+              setError(null);
+              setItems(prefetched);
+              return;
+            }
+          }
+        }
         const res = await apiFetch("/items/top-today?limit=60", {
           cache: silent ? "no-store" : "default",
           signal: controller.signal,
@@ -92,6 +107,7 @@ export default function TopAcrossHubsPage() {
   return (
     <HnPageShell
       accentColor="#053eff"
+      pageHeading="TopNews Top Today"
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>

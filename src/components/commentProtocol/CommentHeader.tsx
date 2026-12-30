@@ -151,7 +151,7 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
         | {timeSince(comment.createdAt)}
       </span>{" "}
       <span style={{ pointerEvents: "none", cursor: "default" }}>
-        | {comment.points} points
+        | {comment.points} {comment.points === 1 ? "point" : "points"}
       </span>{" "}
       {onToggleCollapse ? (
         <>

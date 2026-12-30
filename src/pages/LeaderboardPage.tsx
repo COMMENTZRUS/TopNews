@@ -268,8 +268,12 @@ export default function LeaderboardPage() {
     setSearchParams(next);
   };
 
-  const totalBoardCount = boardsData?.totalBoardsInNetwork ?? CATEGORY_INSTANCES.length;
-  const visibleBoardCount = boardsData?.boardCount ?? CATEGORY_INSTANCES.length;
+  const publicDefaultBoardCount = CATEGORY_INSTANCES.filter(
+    (c) => c.categoryKey !== "a-rich-mans-news",
+  ).length;
+  const visibleBoardCount =
+    boardsData?.boards?.length ?? boardsData?.boardCount ?? publicDefaultBoardCount;
+  const totalBoardCount = visibleBoardCount;
 
   const globalRows =
     tab === "reputation"
@@ -281,6 +285,7 @@ export default function LeaderboardPage() {
   return (
     <HnPageShell
       accentColor="#053eff"
+      pageHeading={`TopNews Leaders (${totalBoardCount} Boards)`}
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
@@ -703,7 +708,7 @@ export default function LeaderboardPage() {
                                       </Link>
                                       <Og69Badge verified={first.og69Verified} />{" "}
                                       <span style={{ color: "#828282", fontSize: "10px" }}>
-                                        ({first.score} pts)
+                                        ({first.score} {first.score === 1 ? "pt" : "pts"})
                                       </span>
                                     </span>
                                   ) : (
