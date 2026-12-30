@@ -10,12 +10,7 @@ import {
   type CategoryItemsListMode,
   type FeedItem,
 } from "../lib/feedPrefetch";
-import {
-  formatSubmitTitleForType,
-  isAskItem,
-  isShowItem,
-  type SubmitPostType,
-} from "../lib/askShow";
+import { formatSubmitTitleForType, type SubmitPostType } from "../lib/askShow";
 import {
   matchCategoryByPathname,
   matchCategoryInstance,
@@ -46,16 +41,11 @@ export default function CategoryInstancePage() {
   const { wallets } = useWallets();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const requestedPostType = useMemo<SubmitPostType>(() => {
+  const submitPostType = useMemo<SubmitPostType>(() => {
     const t = new URLSearchParams(search).get("type")?.trim().toLowerCase();
     return t === "ask" || t === "show" ? t : "story";
   }, [search]);
-  const [submitPostType, setSubmitPostType] = useState<SubmitPostType>(requestedPostType);
   const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
-
-  useEffect(() => {
-    setSubmitPostType(requestedPostType);
-  }, [pathname, requestedPostType]);
   const [submitTitleDraft, setSubmitTitleDraft] = useState("");
   const [submitUrlDraft, setSubmitUrlDraft] = useState("");
   const [fetchingTitle, setFetchingTitle] = useState(false);
@@ -344,14 +334,11 @@ export default function CategoryInstancePage() {
         invalidateAllCachedFeeds();
       }
       const nextRoute =
-        submitPostType === "ask" ||
-        (submitPostType === "story" && isAskItem({ title: submitTitle, url: submitUrl, text: submitText }, categoryKey))
+        submitPostType === "ask"
           ? `${pathPrefix}/ask`
-          : submitPostType === "show" ||
-              (submitPostType === "story" && isShowItem({ title: submitTitle }, categoryKey))
+          : submitPostType === "show"
             ? `${pathPrefix}/show`
             : pathPrefix;
-      setSubmitPostType("story");
       navigate(nextRoute);
     } catch {
       alert("Network error submitting story. Please check your connection and try again.");
@@ -377,7 +364,25 @@ export default function CategoryInstancePage() {
         <tbody>
           <tr>
             <td style={{ padding: "8px 12px", color: "#444", fontSize: "12px" }}>
-              Submitting to: <strong>{title}</strong>
+              {submitPostType === "ask" ? (
+                <>
+                  Post Ask to: <strong>{title}</strong> —{" "}
+                  <Link to={`${pathPrefix}/ask`} style={{ fontSize: "12px" }}>
+                    back to ask
+                  </Link>
+                </>
+              ) : submitPostType === "show" ? (
+                <>
+                  Post Show to: <strong>{title}</strong> —{" "}
+                  <Link to={`${pathPrefix}/show`} style={{ fontSize: "12px" }}>
+                    back to show
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Submitting to: <strong>{title}</strong>
+                </>
+              )}
             </td>
           </tr>
           <tr>
@@ -385,49 +390,6 @@ export default function CategoryInstancePage() {
               <form onSubmit={handleCategorySubmit} noValidate data-ftdp-ignore="true">
                 <table border={0}>
                   <tbody>
-                    <tr>
-                      <td>type</td>
-                      <td>
-                        <div
-                          role="radiogroup"
-                          aria-label="Submission type"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 12,
-                            fontSize: "12px",
-                            color: "#222",
-                          }}
-                        >
-                          {(
-                            [
-                              { id: "story", label: "Story" },
-                              { id: "ask", label: `Ask ${title}` },
-                              { id: "show", label: `Show ${title}` },
-                            ] as const
-                          ).map((opt) => (
-                            <label
-                              key={opt.id}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                cursor: "pointer",
-                              }}
-                            >
-                              <input
-                                type="radio"
-                                name="postType"
-                                value={opt.id}
-                                checked={submitPostType === opt.id}
-                                onChange={() => setSubmitPostType(opt.id)}
-                              />
-                              <span>{opt.label}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
                     <tr>
                       <td>
                         <label htmlFor="title">title</label>
@@ -539,13 +501,6 @@ export default function CategoryInstancePage() {
                       </td>
                       <td>
                         <textarea name="text" rows={4} cols={49} id="body" />
-                        <div style={{ fontSize: "10.5px", color: "#828282", marginTop: 4 }}>
-                          {submitPostType === "ask"
-                            ? `Leave url blank to start a discussion on ${title} (auto-prefixed with "Ask ${title}:").`
-                            : submitPostType === "show"
-                              ? `Share something you built or created with ${title} (auto-prefixed with "Show ${title}:").`
-                              : `Leave url blank to submit a question for Ask ${title}, or choose Show ${title} to share something you made.`}
-                        </div>
                       </td>
                     </tr>
                     {showBountyForm ? (
@@ -581,7 +536,13 @@ export default function CategoryInstancePage() {
                       <td>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                           <button type="submit" disabled={submitting}>
-                            {submitting ? "Submitting..." : "Submit"}
+                            {submitting
+                              ? "Submitting..."
+                              : submitPostType === "ask"
+                                ? "submit ask"
+                                : submitPostType === "show"
+                                  ? "submit show"
+                                  : "Submit"}
                           </button>
                           <button
                             type="button"

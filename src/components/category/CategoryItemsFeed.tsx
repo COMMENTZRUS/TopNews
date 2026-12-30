@@ -325,42 +325,26 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
   return (
     <div>
+      {mode === "ask" || mode === "show" ? (
+        <div style={{ marginLeft: "8px", marginTop: "4px", marginBottom: "10px", fontSize: "12px" }}>
+          <Link
+            to={`${itemPathPrefix}/submit?type=${mode}`}
+            style={{ textDecoration: "underline" }}
+          >
+            {mode === "ask" ? "post ask" : "post show"}
+          </Link>
+        </div>
+      ) : null}
       {loading && items.length === 0 ? (
         <div style={{ padding: "12px 16px", fontSize: "12px", color: "#666" }}>Loading stories...</div>
       ) : null}
       {!loading && !pageError && items.length === 0 ? (
-        <div style={{ padding: "14px 16px", fontSize: "12px", color: "#666" }}>
-          {mode === "ask" ? (
-            <>
-              No Ask {boardTitle} posts yet.{" "}
-              <Link
-                to={`${itemPathPrefix}/submit?type=ask`}
-                style={{ color: "#000", textDecoration: "underline" }}
-              >
-                Ask a question
-              </Link>
-            </>
-          ) : mode === "show" ? (
-            <>
-              No Show {boardTitle} posts yet.{" "}
-              <Link
-                to={`${itemPathPrefix}/submit?type=show`}
-                style={{ color: "#000", textDecoration: "underline" }}
-              >
-                Share something you made
-              </Link>
-            </>
-          ) : (
-            <>
-              No stories yet in {boardTitle}.{" "}
-              <Link
-                to={`${itemPathPrefix}/submit`}
-                style={{ color: "#000", textDecoration: "underline" }}
-              >
-                Submit a story
-              </Link>
-            </>
-          )}
+        <div style={{ padding: "10px 16px", fontSize: "12px", color: "#666" }}>
+          {mode === "ask"
+            ? `No Ask ${boardTitle} posts yet.`
+            : mode === "show"
+              ? `No Show ${boardTitle} posts yet.`
+              : `No stories yet in ${boardTitle}.`}
         </div>
       ) : null}
       {pageError ? (
