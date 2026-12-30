@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-/** Full-resolution high-quality WebP ad-reel slots (~78–174 KB each vs 642–945 KB PNGs) for crisp Retina/desktop text. */
+/** High-resolution denoised 1344×600 WebP ad-reel slots for crisp Retina/desktop artwork. */
 import adReelSword from "../assets/commentmemes/ad-reel/ad-sword.webp";
 import adReelBoat from "../assets/commentmemes/ad-reel/ad-boat.webp";
 import adReelArmy from "../assets/commentmemes/ad-reel/ad-army.webp";
@@ -119,7 +119,6 @@ type FilmSlot = {
   src: string;
   alt: string;
   caption?: string;
-  compactCaption?: boolean;
   imgClassName?: string;
 };
 
@@ -127,7 +126,6 @@ const FILM_STRIP_SLOTS: readonly {
   src: string;
   alt: string;
   caption?: string;
-  compactCaption?: boolean;
   imgClassName?: string;
 }[] = [
   {
@@ -138,20 +136,19 @@ const FILM_STRIP_SLOTS: readonly {
     src: adReelBoat,
     alt: "PsyopAnime — At the end of the twenty-second century,",
     caption: "At the end of the twenty-second century,",
-    imgClassName: "panorama-film-img--crop-sub",
+    imgClassName: "panorama-film-img--top",
   },
   {
     src: adReelReporter,
     alt: "PsyopAnime — Some say there are cannons as large as a full moon..",
     caption: "Some say there are cannons as large as a full moon..",
-    compactCaption: true,
-    imgClassName: "panorama-film-img--crop-sub panorama-film-img--crop-left",
+    imgClassName: "panorama-film-img--top",
   },
   {
     src: adReelArmy,
     alt: "PsyopAnime — More details are emerging",
     caption: "More details are emerging",
-    imgClassName: "panorama-film-img--crop-sub-top",
+    imgClassName: "panorama-film-img--top",
   },
 ];
 
@@ -160,7 +157,6 @@ function SideImageAd({
   src,
   alt,
   caption,
-  compactCaption,
   imgClassName,
   onClick,
 }: {
@@ -168,7 +164,6 @@ function SideImageAd({
   src: string;
   alt: string;
   caption?: string;
-  compactCaption?: boolean;
   imgClassName?: string;
   onClick?: () => void;
 }) {
@@ -192,18 +187,13 @@ function SideImageAd({
         className={imgClassName ? `panorama-film-img ${imgClassName}` : "panorama-film-img"}
         src={src}
         alt={alt}
+        width={1344}
+        height={600}
         loading="lazy"
         decoding="async"
       />
       {caption ? (
-        <span
-          className={
-            compactCaption
-              ? "panorama-film-caption panorama-film-caption--compact"
-              : "panorama-film-caption"
-          }
-          aria-hidden="true"
-        >
+        <span className="panorama-film-caption" aria-hidden="true">
           {caption}
         </span>
       ) : null}
@@ -552,7 +542,6 @@ const FilmReelBody = memo(function FilmReelBody({
                     src={slot.src}
                     alt={slot.alt}
                     caption={slot.caption}
-                    compactCaption={slot.compactCaption}
                     imgClassName={slot.imgClassName}
                     onClick={() => onSlideClick(i, slot.href)}
                   />
@@ -792,7 +781,6 @@ export default function PanoramaFilmReelAd({
         src: slot.src,
         alt: slot.alt,
         caption: slot.caption,
-        compactCaption: slot.compactCaption,
         imgClassName: slot.imgClassName,
       })),
     [liveHref],
