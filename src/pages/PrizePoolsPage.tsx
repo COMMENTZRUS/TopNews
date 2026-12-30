@@ -183,6 +183,7 @@ export default function PrizePoolsPage() {
     <HnPageShell
       accentColor="#0d7a4f"
       footerMode="compact"
+      pageHeading={`TopNews Prize Pools (${totalBoards} Boards)`}
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
@@ -196,6 +197,7 @@ export default function PrizePoolsPage() {
       }
       contentStyle={{ padding: "14px", fontFamily: "Verdana, Geneva, sans-serif", fontSize: "12px" }}
     >
+      <h2 className="tn-sr-only">How Prize Pools Work</h2>
       <div style={{ marginBottom: "12px", color: "#444", lineHeight: 1.5 }}>
         Every one of TopNews&apos;s {totalBoards} discussion boards has its own dual-chain USDC Prize Pool (Solana &amp; Ethereum).{" "}
         <strong>96.5%</strong> of every contribution funds the board&apos;s prize pool reserve and{" "}
@@ -219,6 +221,7 @@ export default function PrizePoolsPage() {
         <div style={{ color: "#c00" }}>Could not load prize pools.</div>
       ) : (
         <>
+          <h2 className="tn-sr-only">Active Prize Pool Totals</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
             <div style={{ background: "#fff", border: "1px solid #d5dede", borderRadius: "5px", padding: "8px 12px" }}>
               <div style={{ fontSize: "10px", color: "#666" }}>Total Active Prize Pools</div>

@@ -82,24 +82,40 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
             marginLeft: "4px",
           }}
         >
-          <img
-            style={{
-              cursor: "pointer",
-              marginRight: "8px",
-              visibility: isUpvoted ? "hidden" : "visible",
-            }}
-            id={comment._id}
+          <button
+            type="button"
+            aria-label={isUpvoted ? "Upvoted" : "Upvote"}
+            disabled={isUpvoted}
             onClick={() =>
               void onVote(comment._id, true, comment.isLegacy, comment.cid, voteOpts)
             }
-            src="/tpp.png"
-            height="18"
-            width="18"
-            loading="lazy"
-            decoding="async"
-            alt="Upvote"
-            className={upVoteClass}
-          />
+            style={{
+              background: "none",
+              border: "none",
+              padding: 0,
+              margin: 0,
+              display: "inline-flex",
+              alignItems: "center",
+              verticalAlign: "middle",
+              cursor: isUpvoted ? "default" : "pointer",
+              visibility: isUpvoted ? "hidden" : "visible",
+            }}
+          >
+            <img
+              style={{
+                marginRight: "8px",
+              }}
+              id={comment._id}
+              src="/tpp.png"
+              height="18"
+              width="18"
+              loading="lazy"
+              decoding="async"
+              alt=""
+              aria-hidden="true"
+              className={upVoteClass}
+            />
+          </button>
         </span>
       ) : null}
       {authorText ? (
@@ -122,6 +138,7 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
       <CommenterEmojiBadges
         badges={comment.authorBadges}
         username={authorText}
+        linkToProfile={false}
         excludeHumanityBadge={hasHumanityPill}
         excludeOg69Badge={hasOg69Pill}
         excludeStreakBadges={hasStreakPill}
@@ -227,11 +244,19 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
             </span>
           ) : null}
           {canVote ? (
-            <a
+            <button
+              type="button"
+              disabled={!isUpvoted}
               style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                margin: 0,
+                font: "inherit",
+                color: "#828282",
                 visibility: isUpvoted ? "visible" : "hidden",
                 pointerEvents: isUpvoted ? "auto" : "none",
-                cursor: "pointer",
+                cursor: isUpvoted ? "pointer" : "default",
               }}
               id={`${comment._id}$`}
               className={downVoteClass}
@@ -240,7 +265,7 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
               }
             >
               | unvote
-            </a>
+            </button>
           ) : null}
         </>
       ) : null}

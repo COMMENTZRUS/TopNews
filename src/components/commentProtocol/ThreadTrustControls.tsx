@@ -28,11 +28,6 @@ export function ThreadTrustControls({
   pathPrefix,
   itemId,
 }: Props) {
-  const nextFilter = () => {
-    const idx = FILTER_CYCLE.indexOf(filter);
-    onFilterChange(FILTER_CYCLE[(idx + 1) % FILTER_CYCLE.length]);
-  };
-
   return (
     <div style={{ fontSize: 11, color: "#828282", marginBottom: 8, marginLeft: 4 }}>
       Sort:{" "}
@@ -40,6 +35,7 @@ export function ThreadTrustControls({
         <button
           key={opt.value}
           type="button"
+          aria-pressed={sort === opt.value}
           onClick={() => onSortChange(opt.value)}
           style={{
             marginRight: 8,
@@ -56,21 +52,27 @@ export function ThreadTrustControls({
         </button>
       ))}
       {" · "}
-      <button
-        type="button"
-        onClick={nextFilter}
+      <select
+        aria-label="Filter comments"
+        value={filter}
+        onChange={(e) => onFilterChange(e.target.value as ThreadFilter)}
         style={{
           cursor: "pointer",
           fontWeight: filter !== "all" ? "bold" : "normal",
-          background: "none",
+          background: "transparent",
           border: "none",
           color: filter !== "all" ? "#000" : "#828282",
           fontSize: 11,
+          fontFamily: "inherit",
           padding: 0,
         }}
       >
-        {FILTER_LABEL[filter]}
-      </button>
+        {FILTER_CYCLE.map((opt) => (
+          <option key={opt} value={opt}>
+            {FILTER_LABEL[opt]}
+          </option>
+        ))}
+      </select>
       {pathPrefix && itemId ? (
         <ThreadIntelligenceBar pathPrefix={pathPrefix} itemId={itemId} inline />
       ) : null}

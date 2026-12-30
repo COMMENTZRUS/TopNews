@@ -99,15 +99,16 @@ export function MitFooter({
   return (
     <tr>
       <td>
-        <div style={{ height: 10 }} />
-        <table width="100%" cellSpacing={0} cellPadding={1}>
-          <tbody>
-            <tr>
-              <td style={{ backgroundColor: bg }} />
-            </tr>
-          </tbody>
-        </table>
-        <br />
+        <footer>
+          <div style={{ height: 10 }} />
+          <table width="100%" cellSpacing={0} cellPadding={1}>
+            <tbody>
+              <tr>
+                <td style={{ backgroundColor: bg }} />
+              </tr>
+            </tbody>
+          </table>
+          <br />
         {mode === "category-search" ? (
           <center style={{ fontSize: "11px", color: "#828282", marginBottom: "10px" }}>
             <Link to="/top" style={{ color: "#828282" }}>
@@ -217,6 +218,7 @@ export function MitFooter({
             <br />
           </center>
         )}
+        </footer>
       </td>
     </tr>
   );
@@ -226,6 +228,8 @@ export interface HnPageShellProps {
   accentColor?: string;
   navLeft: ReactNode;
   navMid?: ReactNode;
+  /** Optional accessible visually-hidden H1 heading inside `<main>`. */
+  pageHeading?: string;
   /** Optional hub banner above `#hnmain` (inferred from `pathPrefix` if passed). */
   pathPrefix?: string;
   footerMode?: FooterMode;
@@ -239,6 +243,7 @@ export function HnPageShell({
   accentColor = "#053eff",
   navLeft,
   navMid,
+  pageHeading,
   pathPrefix,
   footerMode = "none",
   pageSpaceHeight,
@@ -266,36 +271,43 @@ export function HnPageShell({
         <tbody>
           <tr>
             <td style={{ backgroundColor: barBg }}>
-              <table cellPadding={0} cellSpacing={0} width="100%" style={{ padding: "2px" }}>
-                <tbody>
-                  <tr>
-                    <td
-                      className={navMid ? "tn-header-bar-left" : undefined}
-                      style={{ lineHeight: "12pt", height: "18px" }}
-                    >
-                      <span className="pagetop" style={{ color: "white" }}>
-                        {navLeft}
-                      </span>
-                    </td>
-                    {navMid ? <td className="tn-header-bar-mid">{navMid}</td> : null}
-                    <td
-                      className={navMid ? "tn-header-bar-right" : undefined}
-                      style={{ textAlign: "right", paddingRight: "4px" }}
-                    >
-                      <span className="pagetop" style={{ color: "white", display: "block" }}>
-                        <HeaderMain />
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <header>
+                <table cellPadding={0} cellSpacing={0} width="100%" style={{ padding: "2px" }}>
+                  <tbody>
+                    <tr>
+                      <td
+                        className={navMid ? "tn-header-bar-left" : undefined}
+                        style={{ lineHeight: "12pt", height: "18px" }}
+                      >
+                        <nav aria-label="Board navigation" className="pagetop" style={{ color: "white", display: "inline" }}>
+                          {navLeft}
+                        </nav>
+                      </td>
+                      {navMid ? <td className="tn-header-bar-mid">{navMid}</td> : null}
+                      <td
+                        className={navMid ? "tn-header-bar-right" : undefined}
+                        style={{ textAlign: "right", paddingRight: "4px" }}
+                      >
+                        <span className="pagetop" style={{ color: "white", display: "block" }}>
+                          <HeaderMain />
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </header>
             </td>
           </tr>
           {pageSpaceHeight ? (
             <tr id="pagespace" style={{ height: `${pageSpaceHeight}px` }} />
           ) : null}
           <tr>
-            <td style={contentStyle}>{children}</td>
+            <td style={contentStyle}>
+              <main id="main-content">
+                {pageHeading ? <h1 className="tn-sr-only">{pageHeading}</h1> : null}
+                {children}
+              </main>
+            </td>
           </tr>
           {footerMode !== "none" ? <MitFooter accentColor={accentColor} mode={footerMode} /> : null}
         </tbody>

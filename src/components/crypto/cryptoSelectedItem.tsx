@@ -336,7 +336,10 @@ const CryptoSelectedItem: React.FC<{
                     1.
                   </span>
                   <span style={{ fontSize: "11px", color: "black" }}>
-                    <img
+                    <button
+                      type="button"
+                      aria-label={isUpvoted ? "Upvoted" : "Upvote"}
+                      disabled={isUpvoted}
                       onClick={() =>
                         void handleVote(rowId, true, {
                           protocolCommentId: item?.protocolCommentId,
@@ -344,18 +347,30 @@ const CryptoSelectedItem: React.FC<{
                         })
                       }
                       style={{
-                        cursor: "pointer",
-                        marginRight: "8px",
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        margin: 0,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        cursor: isUpvoted ? "default" : "pointer",
                         visibility: isUpvoted ? "hidden" : "visible",
                       }}
-                      src="/tpp.png"
-                      height="18"
-                      width="18"
-                      decoding="async"
-                      alt="Upvote"
-                      className="cnUpVote"
-                      id={rowId}
-                    />
+                    >
+                      <img
+                        style={{
+                          marginRight: "8px",
+                        }}
+                        src="/tpp.png"
+                        height="18"
+                        width="18"
+                        decoding="async"
+                        alt=""
+                        aria-hidden="true"
+                        className="cnUpVote"
+                        id={rowId}
+                      />
+                    </button>
                   </span>
                   <span
                     className="tn-title-main"
@@ -367,17 +382,19 @@ const CryptoSelectedItem: React.FC<{
                       flex: "1 1 auto",
                     }}
                   >
-                    {safeUrl ? (
-                      <a
-                        style={{ color: "black", minWidth: 0 }}
-                        href={safeUrl}
-                        rel="noopener noreferrer nofollow ugc"
-                      >
-                        {item?.title}
-                      </a>
-                    ) : (
-                      <span style={{ color: "black", minWidth: 0 }}>{item?.title}</span>
-                    )}
+                    <h1 style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0, display: "inline", minWidth: 0 }}>
+                      {safeUrl ? (
+                        <a
+                          style={{ color: "black", minWidth: 0 }}
+                          href={safeUrl}
+                          rel="noopener noreferrer nofollow ugc"
+                        >
+                          {item?.title}
+                        </a>
+                      ) : (
+                        <span style={{ color: "black", minWidth: 0 }}>{item?.title}</span>
+                      )}
+                    </h1>
                     <ItemBountyPill
                       amount={effectiveBountyAmount}
                       mint={effectiveBountyMint}
@@ -428,9 +445,11 @@ const CryptoSelectedItem: React.FC<{
                     author={item?.author}
                     onClick={() => void handleDelete(rowId)}
                   />{" "}
-                  <a
+                  <button
+                    type="button"
                     id={`${rowId}$`}
                     className="cnDownVote"
+                    disabled={!isUpvoted}
                     onClick={() =>
                       void handleVote(rowId, false, {
                         protocolCommentId: item?.protocolCommentId,
@@ -438,13 +457,19 @@ const CryptoSelectedItem: React.FC<{
                       })
                     }
                     style={{
-                      cursor: "pointer",
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      margin: 0,
+                      font: "inherit",
+                      color: "#828282",
+                      cursor: isUpvoted ? "pointer" : "default",
                       visibility: isUpvoted ? "visible" : "hidden",
                       pointerEvents: isUpvoted ? "auto" : "none",
                     }}
                   >
                     | unvote
-                  </a>
+                  </button>
                 </span>
               </td>
             </tr>

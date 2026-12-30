@@ -112,12 +112,20 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
                   </tr>
                   <tr>
                     <td>
+                      <label htmlFor="comment" className="tn-sr-only">
+                        Add a comment
+                      </label>
                       <textarea
                         id="comment"
                         name="text"
                         rows={8}
                         cols={80}
                         wrap="virtual"
+                        aria-label={
+                          authenticated
+                            ? "Write a comment"
+                            : "Write a comment (sign in required to post)"
+                        }
                         value={bodyInput}
                         onFocus={() => {
                           if (authenticated && user?.id && !isPrivateBoard) {
@@ -132,9 +140,24 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
                         type="button"
                         onClick={() => void handleSubmitComment()}
                         disabled={posting || !bodyInput.trim()}
+                        aria-describedby="comment-submit-hint"
+                        title={
+                          !authenticated
+                            ? "Sign in required to post a comment"
+                            : !bodyInput.trim()
+                              ? "Enter a comment to post"
+                              : undefined
+                        }
                       >
                         {posting ? "Posting..." : "Add Comment"}
                       </button>
+                      <span id="comment-submit-hint" className="tn-sr-only">
+                        {!authenticated
+                          ? "Sign in is required to post a comment."
+                          : !bodyInput.trim()
+                            ? "Enter text in the comment box to enable posting."
+                            : "Submit your comment."}
+                      </span>
                       <CommentPostError error={postError} />
                       <HumanityPayoutPrompt />
                     </td>

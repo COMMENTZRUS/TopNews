@@ -55,6 +55,11 @@ export function InlineReplyBox({
       <textarea
         rows={4}
         cols={60}
+        aria-label={
+          authenticated
+            ? "Write your reply"
+            : "Write your reply (sign in required to post)"
+        }
         value={body}
         onChange={(e) => setBody(e.target.value)}
         placeholder="Write your reply..."
@@ -72,6 +77,13 @@ export function InlineReplyBox({
           type="button"
           onClick={() => void handleSubmit()}
           disabled={posting || !body.trim()}
+          title={
+            !authenticated
+              ? "Sign in required to post a reply"
+              : !body.trim()
+                ? "Enter a reply to post"
+                : undefined
+          }
           style={{ fontSize: 11, cursor: posting ? "wait" : "pointer" }}
         >
           {posting ? "Posting..." : "Post reply"}

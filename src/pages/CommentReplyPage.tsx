@@ -141,6 +141,7 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
     <HnPageShell
       accentColor={accent}
       pathPrefix={pathPrefix}
+      pageHeading={`Reply to comment — ${title}`}
       navLeft={<CategoryNavLinks pathPrefix={pathPrefix} title={title} />}
       pageSpaceHeight={10}
       footerMode="full"
@@ -164,12 +165,20 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
                   </tr>
                   <tr>
                     <td style={{ paddingTop: "12px" }}>
+                      <label htmlFor="reply" className="tn-sr-only">
+                        Write a reply
+                      </label>
                       <textarea
                         id="reply"
                         name="text"
                         rows={8}
                         cols={80}
                         wrap="virtual"
+                        aria-label={
+                          authenticated
+                            ? "Write a reply"
+                            : "Write a reply (sign in required to post)"
+                        }
                         value={bodyInput}
                         onChange={(e) => setBodyInput(e.target.value)}
                       />
@@ -179,9 +188,24 @@ export default function CommentReplyPage({ isReply = false }: { isReply?: boolea
                         type="button"
                         onClick={() => void handleSubmitReply()}
                         disabled={!canSubmit}
+                        aria-describedby="reply-submit-hint"
+                        title={
+                          !authenticated
+                            ? "Sign in required to post a reply"
+                            : !bodyInput.trim()
+                              ? "Enter a reply to post"
+                              : undefined
+                        }
                       >
                         {posting ? "Posting..." : "Reply"}
                       </button>
+                      <span id="reply-submit-hint" className="tn-sr-only">
+                        {!authenticated
+                          ? "Sign in is required to post a reply."
+                          : !bodyInput.trim()
+                            ? "Enter text in the reply box to enable posting."
+                            : "Submit your reply."}
+                      </span>
                       <CommentPostError error={postError} />
                       <HumanityPayoutPrompt />
                     </td>

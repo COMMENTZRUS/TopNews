@@ -79,21 +79,27 @@ export default function CategoryJobSubmitForm({ pathPrefix, categoryKey, instanc
               <table border={0}>
                 <tbody>
                   <tr>
-                    <td>title</td>
                     <td>
-                      <input type="text" name="title" style={{ minWidth: "314px" }} />
+                      <label htmlFor="job-title">title</label>
+                    </td>
+                    <td>
+                      <input id="job-title" type="text" name="title" style={{ minWidth: "314px" }} />
                     </td>
                   </tr>
                   <tr>
-                    <td>url</td>
                     <td>
-                      <input type="text" name="url" size={50} style={{ width: "90%", maxWidth: "414px" }} />
+                      <label htmlFor="job-url">url</label>
+                    </td>
+                    <td>
+                      <input id="job-url" type="text" name="url" size={50} style={{ width: "90%", maxWidth: "414px" }} />
                     </td>
                   </tr>
                   <tr>
-                    <td>text</td>
                     <td>
-                      <textarea name="text" rows={4} cols={49} />
+                      <label htmlFor="job-body">text</label>
+                    </td>
+                    <td>
+                      <textarea id="job-body" name="text" rows={4} cols={49} />
                     </td>
                   </tr>
                   <tr>

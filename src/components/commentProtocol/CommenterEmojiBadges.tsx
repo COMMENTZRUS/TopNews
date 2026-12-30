@@ -60,17 +60,20 @@ export function filterAndCapCommenterBadges(
 type Props = CommenterBadgeFilterOptions & {
   badges?: EarnedEmojiBadge[];
   username?: string;
+  /** Wrap badges in a profile link (set false when rendered adjacent to an author profile link). */
+  linkToProfile?: boolean;
 };
 
 /**
  * Renders a commenter's earned emoji badges inline immediately after their username,
  * excluding badges already displayed as dedicated header pills and capping inline icons
- * to 6 with a subtle `+N` link to `/user/<username>`.
+ * to 6 with a subtle `+N` indicator.
  * Used on comments/replies only (never on headline posts).
  */
 export function CommenterEmojiBadges({
   badges,
   username,
+  linkToProfile = true,
   excludeHumanityBadge = false,
   excludeOg69Badge = false,
   excludeStreakBadges = false,
@@ -132,7 +135,7 @@ export function CommenterEmojiBadges({
     </span>
   );
 
-  if (cleanUsername) {
+  if (linkToProfile && cleanUsername) {
     return (
       <Link
         to={`/user/${encodeURIComponent(cleanUsername)}`}

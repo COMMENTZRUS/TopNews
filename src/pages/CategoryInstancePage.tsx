@@ -132,6 +132,7 @@ export default function CategoryInstancePage() {
         wrapperClassName="category-instance-page"
         accentColor={fallbackBoard?.accent ?? "#053eff"}
         pathPrefix={fallbackBoard?.pathPrefix}
+        pageHeading="Page not found"
         navLeft={
           fallbackBoard ? (
             <CategoryNavLinks pathPrefix={fallbackBoard.pathPrefix} title={fallbackBoard.title} />
@@ -354,7 +355,9 @@ export default function CategoryInstancePage() {
                 <table border={0}>
                   <tbody>
                     <tr>
-                      <td>title</td>
+                      <td>
+                        <label htmlFor="title">title</label>
+                      </td>
                       <td>
                         <div
                           style={{
@@ -385,7 +388,9 @@ export default function CategoryInstancePage() {
                       </td>
                     </tr>
                     <tr>
-                      <td>url</td>
+                      <td>
+                        <label htmlFor="url">url</label>
+                      </td>
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <input
@@ -448,18 +453,23 @@ export default function CategoryInstancePage() {
                       </td>
                     </tr>
                     <tr>
-                      <td>text</td>
+                      <td>
+                        <label htmlFor="body">text</label>
+                      </td>
                       <td>
                         <textarea name="text" rows={4} cols={49} id="body" />
                       </td>
                     </tr>
                     {showBountyForm ? (
                       <tr>
-                        <td>bounty</td>
+                        <td>
+                          <label htmlFor="bounty-amount">bounty</label>
+                        </td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                             <span style={{ fontSize: "12px", color: "#444" }}>$</span>
                             <input
+                              id="bounty-amount"
                               type="number"
                               min="0.01"
                               max="100000"
@@ -584,6 +594,7 @@ export default function CategoryInstancePage() {
       wrapperClassName="category-instance-page"
       accentColor={accent}
       pathPrefix={pathPrefix}
+      pageHeading={view === "main" ? title : `${title} — ${view}`}
       navLeft={<CategoryNavLinks pathPrefix={pathPrefix} title={title} enablePrefetch />}
       navMid={
         <Suspense fallback={null}>

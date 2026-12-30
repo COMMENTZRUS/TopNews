@@ -359,19 +359,25 @@ export function TopNewsMenuShell({
   const logoSlotStyle =
     variant === "image" ? hubLogoSlotImageStyle : hubLogoSlotMainStyle;
   const navMarginTop = "4px";
+  const hubHeading =
+    hub === "denizen" ? "Denizen News" : hub === "degen" ? "Degen News" : "TopNews Network";
 
   return (
     <div className="tn-hub-shell">
-      <div className={`tn-hub-shell-inner tn-hub-shell-inner--${hub}`}>
-        <div
-          aria-label="Top News logo"
-          className={`tn-hub-logo-slot tn-hub-logo-slot--${variant}`}
-          style={logoSlotStyle}
-        >
-          {logo}
-        </div>
+      <main className={`tn-hub-shell-inner tn-hub-shell-inner--${hub}`}>
+        <header>
+          <h1 className="tn-sr-only">{hubHeading}</h1>
+          <div
+            aria-label="Top News logo"
+            className={`tn-hub-logo-slot tn-hub-logo-slot--${variant}`}
+            style={logoSlotStyle}
+          >
+            {logo}
+          </div>
+        </header>
         <HubCategoryNavigation hub={hub} navMarginTop={navMarginTop} />
-      </div>
+      </main>
+      <footer className="tn-sr-only">TopNews Network — Unstoppable Code LLC</footer>
     </div>
   );
 }

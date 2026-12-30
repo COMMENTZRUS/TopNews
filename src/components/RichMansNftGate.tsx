@@ -367,7 +367,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-start",
                 gap: "8px",
                 marginBottom: "10px",
                 fontSize: "11px",
@@ -375,6 +375,7 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             >
               <button
                 type="button"
+                aria-label="Back to previous step"
                 onClick={() => setChoseRich(false)}
                 style={{
                   background: "none",
@@ -390,16 +391,6 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
               >
                 ← Back
               </button>
-              <Link
-                to="/"
-                style={{
-                  color: "#053eff",
-                  fontWeight: 700,
-                  textDecoration: "underline",
-                }}
-              >
-                ← Back to TopNews
-              </Link>
             </div>
           )}
           <div style={{ fontSize: "40px", lineHeight: 1, marginBottom: "8px" }}>🤑</div>
