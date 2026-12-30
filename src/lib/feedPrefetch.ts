@@ -1,4 +1,5 @@
 import { getApiBase } from "./apiBase";
+import { isAskItem, isShowItem } from "./askShow";
 import { matchCategoryInstance } from "./categoryInstances";
 import { threadCommentCount } from "./itemThreadPath";
 
@@ -8,6 +9,7 @@ export type FeedItem = {
   _id?: string;
   id?: string;
   url?: string;
+  text?: string;
   title?: string;
   author?: string;
   category?: string;
@@ -241,10 +243,14 @@ export function prependItemToCachedFeeds(categoryKey: string, item: FeedItem): v
   const newId = String(item._id ?? item.id ?? "").trim();
   if (!newId) return;
   markFeedMutated();
-  for (const mode of ["main", "newest"] as const) {
+  const targetModes: CategoryItemsListMode[] = ["main", "newest"];
+  if (isAskItem(item, categoryKey)) targetModes.push("ask");
+  if (isShowItem(item, categoryKey)) targetModes.push("show");
+
+  for (const mode of targetModes) {
     const existing = readCachedFeed(mode, categoryKey, 0)?.items ?? [];
     const deduped = existing.filter((row) => String(row._id ?? row.id ?? "").trim() !== newId);
-    // Use `at: 0` so CategoryItemsFeed still runs a background fresh fetch immediately while painting this item in 0ms.
+    // Use stale timestamp so CategoryItemsFeed still runs a background fresh fetch immediately while painting this item in 0ms.
     const key = feedCacheKey(mode, categoryKey, 0);
     const entry: CachedFeedEntry = {
       items: [item, ...deduped].slice(0, FEED_PAGE_SIZE),

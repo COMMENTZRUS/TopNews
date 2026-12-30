@@ -5,7 +5,7 @@ import { useItemVote } from "../../hooks/useItemVote";
 import { SublineModerationLink } from "../ModerationAnchors";
 import { apiFetch, isAbortError } from "../../lib/apiClient";
 import { getApiBase } from "../../lib/apiBase";
-import { pathPrefixForCategoryKey } from "../../lib/categoryInstances";
+import { pathPrefixForCategoryKey, titleForCategory } from "../../lib/categoryInstances";
 import {
   CLIENT_FEED_FRESH_MS,
   FEED_PAGE_SIZE,
@@ -321,11 +321,47 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   };
 
   const rankOffset = currentPage * FEED_PAGE_SIZE;
+  const boardTitle = titleForCategory(feedKey);
 
   return (
     <div>
       {loading && items.length === 0 ? (
         <div style={{ padding: "12px 16px", fontSize: "12px", color: "#666" }}>Loading stories...</div>
+      ) : null}
+      {!loading && !pageError && items.length === 0 ? (
+        <div style={{ padding: "14px 16px", fontSize: "12px", color: "#666" }}>
+          {mode === "ask" ? (
+            <>
+              No Ask {boardTitle} posts yet.{" "}
+              <Link
+                to={`${itemPathPrefix}/submit?type=ask`}
+                style={{ color: "#000", textDecoration: "underline" }}
+              >
+                Ask a question
+              </Link>
+            </>
+          ) : mode === "show" ? (
+            <>
+              No Show {boardTitle} posts yet.{" "}
+              <Link
+                to={`${itemPathPrefix}/submit?type=show`}
+                style={{ color: "#000", textDecoration: "underline" }}
+              >
+                Share something you made
+              </Link>
+            </>
+          ) : (
+            <>
+              No stories yet in {boardTitle}.{" "}
+              <Link
+                to={`${itemPathPrefix}/submit`}
+                style={{ color: "#000", textDecoration: "underline" }}
+              >
+                Submit a story
+              </Link>
+            </>
+          )}
+        </div>
       ) : null}
       {pageError ? (
         <div

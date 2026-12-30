@@ -11,6 +11,12 @@ import {
   type FeedItem,
 } from "../lib/feedPrefetch";
 import {
+  formatSubmitTitleForType,
+  isAskItem,
+  isShowItem,
+  type SubmitPostType,
+} from "../lib/askShow";
+import {
   matchCategoryByPathname,
   matchCategoryInstance,
   pathPrefixForCategoryKey,
@@ -38,9 +44,18 @@ export default function CategoryInstancePage() {
   const { login, authenticated, getAccessToken, user } = usePrivy();
   const { resolveUsername } = useViewerSession();
   const { wallets } = useWallets();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
+  const requestedPostType = useMemo<SubmitPostType>(() => {
+    const t = new URLSearchParams(search).get("type")?.trim().toLowerCase();
+    return t === "ask" || t === "show" ? t : "story";
+  }, [search]);
+  const [submitPostType, setSubmitPostType] = useState<SubmitPostType>(requestedPostType);
   const [submitEmoji, setSubmitEmoji] = useState(DEFAULT_ITEM_EMOJI);
+
+  useEffect(() => {
+    setSubmitPostType(requestedPostType);
+  }, [pathname, requestedPostType]);
   const [submitTitleDraft, setSubmitTitleDraft] = useState("");
   const [submitUrlDraft, setSubmitUrlDraft] = useState("");
   const [fetchingTitle, setFetchingTitle] = useState(false);
@@ -225,14 +240,21 @@ export default function CategoryInstancePage() {
     }
 
     const formData = new FormData(form);
-    const submitTitle = String(formData.get("title") || "").trim();
+    const rawSubmitTitle = String(formData.get("title") || "").trim();
     const submitUrl = String(formData.get("url") || "").trim();
     const submitText = String(formData.get("text") || "").trim();
 
-    if (!submitTitle) {
+    if (!rawSubmitTitle) {
       alert("Title is required.");
       return;
     }
+
+    const submitTitle = formatSubmitTitleForType(
+      rawSubmitTitle,
+      submitPostType,
+      title,
+      categoryKey,
+    );
 
     const hasBountyInput = showBountyForm && Boolean(bountyAmountDraft.trim());
     const parsedBounty = hasBountyInput ? Number(bountyAmountDraft.trim()) : 0;
@@ -321,7 +343,16 @@ export default function CategoryInstancePage() {
       } else {
         invalidateAllCachedFeeds();
       }
-      navigate(pathPrefix);
+      const nextRoute =
+        submitPostType === "ask" ||
+        (submitPostType === "story" && isAskItem({ title: submitTitle, url: submitUrl, text: submitText }, categoryKey))
+          ? `${pathPrefix}/ask`
+          : submitPostType === "show" ||
+              (submitPostType === "story" && isShowItem({ title: submitTitle }, categoryKey))
+            ? `${pathPrefix}/show`
+            : pathPrefix;
+      setSubmitPostType("story");
+      navigate(nextRoute);
     } catch {
       alert("Network error submitting story. Please check your connection and try again.");
     } finally {
@@ -355,6 +386,49 @@ export default function CategoryInstancePage() {
                 <table border={0}>
                   <tbody>
                     <tr>
+                      <td>type</td>
+                      <td>
+                        <div
+                          role="radiogroup"
+                          aria-label="Submission type"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 12,
+                            fontSize: "12px",
+                            color: "#222",
+                          }}
+                        >
+                          {(
+                            [
+                              { id: "story", label: "Story" },
+                              { id: "ask", label: `Ask ${title}` },
+                              { id: "show", label: `Show ${title}` },
+                            ] as const
+                          ).map((opt) => (
+                            <label
+                              key={opt.id}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <input
+                                type="radio"
+                                name="postType"
+                                value={opt.id}
+                                checked={submitPostType === opt.id}
+                                onChange={() => setSubmitPostType(opt.id)}
+                              />
+                              <span>{opt.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
                       <td>
                         <label htmlFor="title">title</label>
                       </td>
@@ -373,6 +447,13 @@ export default function CategoryInstancePage() {
                             name="title"
                             id="title"
                             value={submitTitleDraft}
+                            placeholder={
+                              submitPostType === "ask"
+                                ? `Ask ${title}: ...`
+                                : submitPostType === "show"
+                                  ? `Show ${title}: ...`
+                                  : undefined
+                            }
                             autoComplete="off"
                             style={{ minWidth: "240px", flex: "1 1 200px", maxWidth: "100%" }}
                             onChange={(e) => setSubmitTitleDraft(e.currentTarget.value)}
@@ -458,6 +539,13 @@ export default function CategoryInstancePage() {
                       </td>
                       <td>
                         <textarea name="text" rows={4} cols={49} id="body" />
+                        <div style={{ fontSize: "10.5px", color: "#828282", marginTop: 4 }}>
+                          {submitPostType === "ask"
+                            ? `Leave url blank to start a discussion on ${title} (auto-prefixed with "Ask ${title}:").`
+                            : submitPostType === "show"
+                              ? `Share something you built or created with ${title} (auto-prefixed with "Show ${title}:").`
+                              : `Leave url blank to submit a question for Ask ${title}, or choose Show ${title} to share something you made.`}
+                        </div>
                       </td>
                     </tr>
                     {showBountyForm ? (
