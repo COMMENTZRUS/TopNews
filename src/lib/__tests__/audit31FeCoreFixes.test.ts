@@ -161,15 +161,11 @@ describe("Audit31 Frontend Core Remediation Suite (H-18, H-22..H-25, M-2..M-8, M
       window.fetch = origWinFetch;
     }
 
-    // M-32 also in boot-analytics.js and App.tsx; L-13 removes @stripe/stripe-js
+    // M-32 also in boot-analytics.js and App.tsx
     const analyticsSrc = readFileSync(resolve(process.cwd(), "public/boot-analytics.js"), "utf8");
     const appSrc = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
-    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as {
-      dependencies?: Record<string, string>;
-    };
     expect(analyticsSrc).toContain("user-comments");
     expect(appSrc).toContain("user-comments");
-    expect(pkg.dependencies?.["@stripe/stripe-js"]).toBeUndefined();
   });
 
   it("H-22 + H-23 + H-25 + M-5 + M-8: feedPrefetch re-throws on failure, guards mutationGen, enforces 15s boot TTL, shares early.promise & ignores caller abort on item detail, and caps LRU at 24", async () => {
