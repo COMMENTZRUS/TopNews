@@ -381,7 +381,7 @@ and (max-width : 750px) {
   width: 100%;
   height: var(--panorama-strip-h);
   min-height: var(--panorama-strip-h);
-  padding: 11px 8px;
+  padding: 11px 0;
 }
 
 .panorama-film-viewport {
@@ -398,7 +398,7 @@ and (max-width : 750px) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
-  gap: 8px;
+  gap: 0;
   height: 100%;
   max-height: 100%;
 }
