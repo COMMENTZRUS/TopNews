@@ -69,7 +69,8 @@ interface RenderRepliesProps {
   itemId?: string;
   depth?: number;
   bounty?: ItemBountyInfo | null;
-  onReplyPosted?: (parentId?: string, created?: LegacyComment) => void;
+  onReplyPosted?: (parentId?: string | null, created?: LegacyComment) => void;
+  onAdjustPoints?: (commentId: string, delta: number) => void;
   onBountyAwarded?: (winnerCommentId: string, txSignature: string) => void;
 }
 
@@ -81,6 +82,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
   depth = 0,
   bounty,
   onReplyPosted,
+  onAdjustPoints,
   onBountyAwarded,
 }) => {
   const hasPreloaded = Array.isArray(replyNodes);
@@ -143,11 +145,18 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
     });
   }, []);
 
-  const adjustPoints = useCallback((id: string, delta: number) => {
-    setNestedReplies((prev) =>
-      prev.map((r) => (r._id === id ? { ...r, points: r.points + delta } : r)),
-    );
-  }, []);
+  const adjustPoints = useCallback(
+    (id: string, delta: number) => {
+      if (onAdjustPoints) {
+        onAdjustPoints(id, delta);
+        return;
+      }
+      setNestedReplies((prev) =>
+        prev.map((r) => (r._id === id ? { ...r, points: r.points + delta } : r)),
+      );
+    },
+    [onAdjustPoints],
+  );
 
   const { handleVoteComment } = useCommentVote({
     onAdjustPoints: adjustPoints,
@@ -209,6 +218,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                     collapse: "Collapse reply thread",
                   }}
                   showTipButton
+                  isPrivateBoard={isPrivateReply}
                   bounty={bounty}
                   canAwardBounty={canAwardBounty}
                   onBountyAwarded={onBountyAwarded}
@@ -238,20 +248,24 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                           </a>
                         </u>
                       </p>
-                      {replyingToId === reply._id ? (
-                        <InlineReplyBox
-                          parentId={reply.isLegacy && !isPrivateReply ? null : reply._id}
-                          parentAuthor={reply.author}
-                          parentAuthorWallet={reply.authorOwnerWallet || reply.authorWallet}
-                          itemId={resolvedItemId}
-                          pathPrefix={replyPrefix}
-                          onCancel={() => setReplyingToId(null)}
-                          onSuccess={(created) => {
-                            setReplyingToId(null);
-                            onReplyPosted?.(reply._id, created);
-                          }}
-                        />
-                      ) : null}
+                      {replyingToId === reply._id ? (() => {
+                        const effectiveParentId =
+                          reply.isLegacy && !isPrivateReply ? null : reply._id;
+                        return (
+                          <InlineReplyBox
+                            parentId={effectiveParentId}
+                            parentAuthor={reply.author}
+                            parentAuthorWallet={reply.authorOwnerWallet || reply.authorWallet}
+                            itemId={resolvedItemId}
+                            pathPrefix={replyPrefix}
+                            onCancel={() => setReplyingToId(null)}
+                            onSuccess={(created) => {
+                              setReplyingToId(null);
+                              onReplyPosted?.(effectiveParentId, created);
+                            }}
+                          />
+                        );
+                      })() : null}
                     </div>
                   </div>
                 </>
@@ -267,6 +281,7 @@ const RenderReplies: React.FC<RenderRepliesProps> = ({
                   depth={depth + 1}
                   bounty={bounty}
                   onReplyPosted={onReplyPosted}
+                  onAdjustPoints={onAdjustPoints}
                   onBountyAwarded={onBountyAwarded}
                 />
               </div>

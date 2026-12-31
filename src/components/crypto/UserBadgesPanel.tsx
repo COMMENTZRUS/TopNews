@@ -227,11 +227,16 @@ export const UserBadgesPanel: React.FC<Props> = ({
   // Refetch whenever auth, username, or linked accounts change (e.g. right after Connect X / Wallet).
   const linkedAccountSig = useMemo(() => {
     if (mode !== "self") return "";
-    const accounts = privyUser?.linkedAccounts ?? [];
-    return accounts
-      .map((a) => `${a.type || ""}:${a.address || a.username || ""}`)
-      .join("|") + `#w:${wallets.length}`;
-  }, [mode, privyUser, wallets.length]);
+    const linked = privyUser?.linkedAccounts ?? [];
+    const linkedWalletCount = collectLinkedWallets(privyUser, wallets).filter(
+      (w) => w.isLinkedAccount || w.isEmbedded,
+    ).length;
+    return (
+      linked
+        .map((a) => `${a.type || ""}:${a.address || a.username || ""}`)
+        .join("|") + `#w:${linkedWalletCount}`
+    );
+  }, [mode, privyUser, wallets]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -256,7 +261,9 @@ export const UserBadgesPanel: React.FC<Props> = ({
         .trim()
         .replace(/^@+/, "") || null;
 
-    const normalizedWallets = collectLinkedWallets(privyUser, wallets);
+    const normalizedWallets = collectLinkedWallets(privyUser, wallets).filter(
+      (w) => w.isLinkedAccount || w.isEmbedded,
+    );
     const hasSol = normalizedWallets.some((w) => w.chainType === "solana");
     const hasEth = normalizedWallets.some((w) => w.chainType === "ethereum");
     const clientWalletConnected = hasSol || hasEth;

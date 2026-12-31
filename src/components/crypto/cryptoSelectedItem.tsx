@@ -45,11 +45,13 @@ const CryptoSelectedItem: React.FC<{
   categoryKey?: string;
   itemId?: string;
   liveCommentCount?: number | null;
+  onItemResolved?: (item: { title?: string } | null) => void;
 }> = ({
   pathPrefix: pathPrefixProp,
   categoryKey: categoryKeyProp,
   itemId: itemIdProp,
   liveCommentCount = null,
+  onItemResolved,
 }) => {
   const { id: routeId } = useParams<{ id: string }>();
   const id = itemIdProp ?? routeId;
@@ -57,8 +59,8 @@ const CryptoSelectedItem: React.FC<{
   const navigate = useNavigate();
 
   const isGatedRoute =
-    location.pathname.startsWith("/a-rich-mans-news/") ||
-    categoryKeyProp === "a-rich-mans-news";
+    location.pathname.toLowerCase().startsWith("/a-rich-mans-news/") ||
+    categoryKeyProp?.toLowerCase() === "a-rich-mans-news";
   const initialCached = !isGatedRoute && id ? readCachedItem(id) : undefined;
   const [item, setItem] = useState<Item | null>(() =>
     initialCached ? (initialCached.item as Item) : null,
@@ -74,6 +76,8 @@ const CryptoSelectedItem: React.FC<{
   authenticatedRef.current = authenticated;
   const pathnameRef = useRef(location.pathname);
   pathnameRef.current = location.pathname;
+  const onItemResolvedRef = useRef(onItemResolved);
+  onItemResolvedRef.current = onItemResolved;
 
   // M-3: Never tear down an already-loaded public story or double-fetch comments when
   // deferred Privy hydration flips `authenticated` or `getAccessToken` identity.
@@ -84,6 +88,7 @@ const CryptoSelectedItem: React.FC<{
       setItem(null);
       setItemCommentsMeta(null);
       setLoading(false);
+      onItemResolvedRef.current?.(null);
       return;
     }
 
@@ -92,6 +97,7 @@ const CryptoSelectedItem: React.FC<{
       const cachedItem = cachedEntry.item as Item;
       setItem(cachedItem);
       setLoading(false);
+      onItemResolvedRef.current?.(cachedItem);
       if (
         typeof cachedItem.bountyAmount === "number" &&
         cachedItem.bountyAmount > 0 &&
@@ -141,7 +147,7 @@ const CryptoSelectedItem: React.FC<{
             signal: controller.signal,
           });
           if (response.status === 401 || response.status === 403) {
-            if (!pathnameRef.current.startsWith("/a-rich-mans-news/")) {
+            if (!pathnameRef.current.toLowerCase().startsWith("/a-rich-mans-news/")) {
               navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
               return;
             }
@@ -153,7 +159,7 @@ const CryptoSelectedItem: React.FC<{
         if (controller.signal.aborted) return;
         if (
           data?.category === "a-rich-mans-news" &&
-          !pathnameRef.current.startsWith("/a-rich-mans-news/")
+          !pathnameRef.current.toLowerCase().startsWith("/a-rich-mans-news/")
         ) {
           navigate(`/a-rich-mans-news/item/${encodeURIComponent(id)}`, { replace: true });
           return;
@@ -162,6 +168,7 @@ const CryptoSelectedItem: React.FC<{
           seedCachedItem(data, true);
         }
         setItem(data);
+        onItemResolvedRef.current?.(data ?? null);
         setItemComments(Array.isArray(data?.comments) ? data.comments : undefined);
         setItemCommentsMeta({ itemId: id, status: "ready" });
         if (
@@ -185,7 +192,10 @@ const CryptoSelectedItem: React.FC<{
         if (isAbortError(error)) return;
         console.error("Fetch error:", error);
         if (!controller.signal.aborted) {
-          if (!cachedEntry) setItem(null);
+          if (!cachedEntry) {
+            setItem(null);
+            onItemResolvedRef.current?.(null);
+          }
           setItemComments(undefined);
           setItemCommentsMeta({ itemId: id, status: "ready" });
         }
@@ -267,6 +277,7 @@ const CryptoSelectedItem: React.FC<{
         invalidateCachedItem(targetItemId);
         invalidateAllCachedFeeds();
         setItem(null);
+        onItemResolvedRef.current?.(null);
       }
     } catch (error) {
       console.error("Delete error:", error);
@@ -312,6 +323,30 @@ const CryptoSelectedItem: React.FC<{
     return (
       <div style={{ padding: "8px 16px", fontSize: "12px", color: "#666" }}>
         Loading story...
+      </div>
+    );
+  }
+
+  if (!item) {
+    return (
+      <div
+        role="status"
+        style={{
+          padding: "12px 16px",
+          fontSize: "12px",
+          color: "#444",
+          lineHeight: 1.6,
+        }}
+      >
+        <h1 style={{ fontSize: "14px", fontWeight: 700, color: "#111", margin: "0 0 6px" }}>
+          Story not found
+        </h1>
+        <p style={{ margin: "0 0 8px", color: "#666" }}>
+          This story may have been deleted or does not exist.
+        </p>
+        <Link to={pathPrefix} style={{ color: "#053eff", textDecoration: "underline" }}>
+          ← Back to board
+        </Link>
       </div>
     );
   }
@@ -406,7 +441,7 @@ const CryptoSelectedItem: React.FC<{
               </td>
             </tr>
             <tr>
-              <td colSpan={2}>
+              <td>
                 <span
                   className="subline"
                   style={{

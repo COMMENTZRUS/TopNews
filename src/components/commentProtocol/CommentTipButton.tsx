@@ -10,6 +10,7 @@ type Props = {
   authorWallet?: string;
   authorOwnerWallet?: string;
   hasCanonicalAuthor?: boolean;
+  isPrivateBoard?: boolean;
 };
 
 export function CommentTipButton({
@@ -18,6 +19,7 @@ export function CommentTipButton({
   authorWallet,
   authorOwnerWallet,
   hasCanonicalAuthor,
+  isPrivateBoard = false,
 }: Props) {
   const { authenticated, login, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
@@ -69,8 +71,11 @@ export function CommentTipButton({
         login();
         return;
       }
-      const fetcher = isUnifiedL1MoneyEnabled() ? cpMoneyFetch : apiFetch;
-      const tipPath = isUnifiedL1MoneyEnabled() ? "/api/wallets/me/tip" : "/wallets/me/tip";
+      // M-10: Keep private `a-rich-mans-news` board comment IDs strictly off public Comment
+      // Protocol L1 by routing private-board tips exclusively through TopNews-API.
+      const useL1 = isUnifiedL1MoneyEnabled() && !isPrivateBoard;
+      const fetcher = useL1 ? cpMoneyFetch : apiFetch;
+      const tipPath = useL1 ? "/api/wallets/me/tip" : "/wallets/me/tip";
       const res = await fetcher(tipPath, {
         method: "POST",
         token,

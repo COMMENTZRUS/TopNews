@@ -118,16 +118,54 @@ const SORTED_INSTANCES = [...CATEGORY_INSTANCES].sort(
   (a, b) => b.pathPrefix.length - a.pathPrefix.length,
 );
 
+const LEGACY_CATEGORY_KEY_ALIASES: Record<string, string> = {
+  depin: "podcasts",
+  longevity: "health-and-fitness",
+  "lo-fi-music": "health-and-fitness",
+  "ai-hollywood": "travel-destinations",
+  psychedelics: "psychedelia",
+};
+
+const LEGACY_PATH_PREFIX_ALIASES: Array<[string, string]> = [
+  ["/denizen/ai-hollywood", "/denizen/travel-destinations"],
+  ["/denizen/lo-fi-music", "/denizen/health-and-fitness"],
+  ["/denizen/longevity", "/denizen/health-and-fitness"],
+  ["/degen/psychedelics", "/degen/psychedelia"],
+  ["/depin", "/podcasts"],
+];
+
+function findCategoryInstanceByKey(rawKey?: string): CategoryInstanceDef | undefined {
+  const trimmed = (rawKey ?? "").trim();
+  if (!trimmed) return undefined;
+  const exact = CATEGORY_INSTANCES.find((i) => i.categoryKey === trimmed);
+  if (exact) return exact;
+  const lower = trimmed.toLowerCase();
+  const canonicalKeyLower = LEGACY_CATEGORY_KEY_ALIASES[lower] ?? lower;
+  return CATEGORY_INSTANCES.find((i) => i.categoryKey.toLowerCase() === canonicalKeyLower);
+}
+
+function normalizePathnameForCategory(pathname: string): string {
+  const lower = (pathname || "/").toLowerCase();
+  for (const [alias, canonical] of LEGACY_PATH_PREFIX_ALIASES) {
+    if (!lower.startsWith(alias)) continue;
+    const rest = lower.slice(alias.length);
+    if (rest === "" || rest.startsWith("/")) {
+      return `${canonical}${rest}`;
+    }
+  }
+  return lower;
+}
+
 export function pathPrefixForCategoryKey(categoryKey: string): string {
-  return CATEGORY_INSTANCES.find((i) => i.categoryKey === categoryKey)?.pathPrefix ?? "/crypto";
+  return findCategoryInstanceByKey(categoryKey)?.pathPrefix ?? "/crypto";
 }
 
 export function categoryInstanceForKey(categoryKey: string): CategoryInstanceDef {
-  return CATEGORY_INSTANCES.find((i) => i.categoryKey === categoryKey) ?? CATEGORY_INSTANCES[0];
+  return findCategoryInstanceByKey(categoryKey) ?? CATEGORY_INSTANCES[0];
 }
 
 export function categoryInstanceForPathPrefix(pathPrefix: string): CategoryInstanceDef | null {
-  const clean = pathPrefix.replace(/\/+$/, "");
+  const clean = normalizePathnameForCategory(pathPrefix.trim().replace(/\/+$/, ""));
   return CATEGORY_INSTANCES.find((i) => i.pathPrefix === clean) ?? null;
 }
 
@@ -137,14 +175,15 @@ export function categoryKeyForPathPrefix(pathPrefix: string): string {
 
 export function titleForCategory(cat?: string): string {
   if (!cat) return "Crypto";
-  return CATEGORY_INSTANCES.find((i) => i.categoryKey === cat)?.title ?? cat;
+  return findCategoryInstanceByKey(cat)?.title ?? cat;
 }
 
 /** Match any pathname belonging to a category instance (with segment boundary check). */
 export function matchCategoryByPathname(pathname: string): CategoryInstanceDef | null {
+  const normalized = normalizePathnameForCategory(pathname);
   for (const def of SORTED_INSTANCES) {
-    if (!pathname.startsWith(def.pathPrefix)) continue;
-    const rest = pathname.slice(def.pathPrefix.length);
+    if (!normalized.startsWith(def.pathPrefix)) continue;
+    const rest = normalized.slice(def.pathPrefix.length);
     if (rest === "" || rest.startsWith("/")) {
       return def;
     }
@@ -183,9 +222,10 @@ export function matchCategoryInstance(pathname: string): {
   def: CategoryInstanceDef;
   view: CategoryView;
 } | null {
+  const normalized = normalizePathnameForCategory(pathname);
   for (const def of SORTED_INSTANCES) {
-    if (!pathname.startsWith(def.pathPrefix)) continue;
-    const rest = pathname.slice(def.pathPrefix.length);
+    if (!normalized.startsWith(def.pathPrefix)) continue;
+    const rest = normalized.slice(def.pathPrefix.length);
     if (rest === "" || rest === "/") {
       return { def, view: "main" };
     }
@@ -234,8 +274,9 @@ export const LEGACY_CATEGORY_REDIRECTS: Array<{ from: string; to: string }> = [
 
 /** `/crypto/jobs-selected` and `/degen/dark-ai/jobs-selected` → instance def (no id in path). */
 export function matchCategoryJobsSelectedPath(pathname: string): CategoryInstanceDef | null {
+  const normalized = normalizePathnameForCategory(pathname).replace(/\/+$/, "");
   for (const def of SORTED_INSTANCES) {
-    if (pathname === `${def.pathPrefix}/jobs-selected`) {
+    if (normalized === `${def.pathPrefix}/jobs-selected`) {
       return def;
     }
   }

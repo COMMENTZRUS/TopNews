@@ -401,4 +401,225 @@ describe("BoardPrizePoolBar (M-8 tally proofs, M-10 combined Est. Daily, L-6 fai
       expect(l1Res.data.me?.myRank).toBeNull();
     }
   });
+
+  it("M-16: falls back to legP vault fields and solanaSplitterVaultAta in fetchBoardPrizePoolData", async () => {
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url);
+      if (href.includes("/api/pools/board/")) {
+        return new Response(
+          JSON.stringify({
+            pool: {
+              id: "pool-l1",
+              topicType: "board",
+              topicKey: "topnews:ai",
+              label: "AI",
+              dailyDistributionBps: 100,
+              topN: 30,
+              solanaBalanceMicroUsdc: "1000000",
+              ethBalanceMicroUsdc: "0",
+              totalBalanceMicroUsdc: "1000000",
+              dailyPayoutMicroUsdc: "10000",
+              totalDonatedMicroUsdc: "1000000",
+              totalDistributedMicroUsdc: "0",
+              solanaSplitterPda: null,
+              solanaSplitterVaultAta: null,
+              solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              ethUsdcAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            },
+            leaderboard: [],
+            recentDonations: [],
+            me: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          pool: {
+            id: "legacy-ai",
+            categoryKey: "AI",
+            label: "AI",
+            pathPrefix: "/ai",
+            dailyDistributionBps: 100,
+            topN: 30,
+            poolShareBps: 9650,
+            protocolFeeBps: 350,
+            solanaBalanceMicroUsdc: "2000000",
+            ethBalanceMicroUsdc: "0",
+            totalBalanceMicroUsdc: "2000000",
+            dailyPayoutMicroUsdc: "20000",
+            totalDonatedMicroUsdc: "2000000",
+            totalProtocolFeeMicroUsdc: "0",
+            totalDistributedMicroUsdc: "0",
+            minActivationMicroUsdc: "1000000",
+            solanaSplitterPda: "LegacyPda1111111111111111111111111111111111",
+            solanaVaultAta: "LegacyVaultAta11111111111111111111111111111",
+            solanaReserveAddress: null,
+            solanaRevenueAddress: null,
+            solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            ethReserveAddress: null,
+            ethRevenueAddress: null,
+            ethereumUsdcContract: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          },
+          leaderboard: [],
+          recentDonations: [],
+          me: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const res = await fetchBoardPrizePoolData({
+      categoryKey: "AI",
+      boardTitle: "AI",
+      token: "tok-1",
+    });
+    expect(res.status).toBe("ok");
+    if (res.status === "ok") {
+      expect(res.data.pool.solanaSplitterPda).toBe("LegacyPda1111111111111111111111111111111111");
+      expect(res.data.pool.solanaVaultAta).toBe("LegacyVaultAta11111111111111111111111111111");
+    }
+  });
+
+  it("H-26 & L-4: avoids duplicate loadPool on modal click, prevents cross-board stale overwrite, and shows 26 pools on public boards", async () => {
+    let resolveGamingL1!: (res: Response) => void;
+    let gamingFetches = 0;
+    let podcastsFetches = 0;
+    globalThis.fetch = vi.fn((url: RequestInfo | URL) => {
+      const href = String(url);
+      if (href.includes("topnews%3Agaming") || href.includes("topnews:gaming")) {
+        gamingFetches += 1;
+        return new Promise<Response>((resolve) => {
+          resolveGamingL1 = resolve;
+        });
+      }
+      if (href.includes("/pools/Gaming")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ pool: null }), { status: 404 }),
+        );
+      }
+      if (href.includes("topnews%3Apodcasts") || href.includes("topnews:podcasts")) {
+        podcastsFetches += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              pool: {
+                id: "pool-podcasts",
+                topicType: "board",
+                topicKey: "topnews:podcasts",
+                label: "Podcasts",
+                dailyDistributionBps: 100,
+                topN: 30,
+                solanaBalanceMicroUsdc: "9000000", // $9
+                ethBalanceMicroUsdc: "0",
+                totalBalanceMicroUsdc: "9000000",
+                dailyPayoutMicroUsdc: "90000",
+                totalDonatedMicroUsdc: "9000000",
+                totalDistributedMicroUsdc: "0",
+                solanaReserveAddress: "PodcastsReserve1111111111111111111111111111",
+                solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                ethUsdcAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+              },
+              leaderboard: [],
+              recentDonations: [],
+              me: {
+                userId: "u1",
+                poolAccruedMicroUsdc: "0",
+                poolClaimedMicroUsdc: "0",
+                globalAccruedMicroUsdc: "0",
+                myRank: null,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ pool: null }), { status: 404 }));
+    }) as typeof fetch;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ["/gaming"] },
+          React.createElement(BoardPrizePoolBar, {
+            categoryKey: "Gaming",
+            boardTitle: "Gaming",
+          }),
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(gamingFetches).toBe(1);
+
+    // Navigate from Gaming -> Podcasts while Gaming's fetch is still pending
+    await act(async () => {
+      root!.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ["/podcasts"] },
+          React.createElement(BoardPrizePoolBar, {
+            categoryKey: "Podcasts",
+            boardTitle: "Podcasts",
+          }),
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(podcastsFetches).toBe(1);
+    expect(container.textContent).toContain("9");
+
+    // Now resolve the stale Gaming response ($555) — MUST NOT overwrite Podcasts's $9 balance!
+    await act(async () => {
+      resolveGamingL1(
+        new Response(
+          JSON.stringify({
+            pool: {
+              id: "pool-gaming",
+              topicType: "board",
+              topicKey: "topnews:gaming",
+              label: "Gaming",
+              dailyDistributionBps: 100,
+              topN: 30,
+              solanaBalanceMicroUsdc: "555000000", // $555
+              ethBalanceMicroUsdc: "0",
+              totalBalanceMicroUsdc: "555000000",
+              dailyPayoutMicroUsdc: "5550000",
+              totalDonatedMicroUsdc: "555000000",
+              totalDistributedMicroUsdc: "0",
+              solanaReserveAddress: "GamingReserve111111111111111111111111111111",
+              solanaUsdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              ethUsdcAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            },
+            leaderboard: [],
+            recentDonations: [],
+            me: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).not.toContain("555");
+    expect(container.textContent).toContain("9");
+
+    // Clicking the pool trigger opens the modal with only ONE personal fetch (not 2!) and shows "all 26 pools"
+    const podcastsFetchesBeforeClick = podcastsFetches;
+    const triggerBtn = container.querySelector("button.tn-pool-trigger") as HTMLButtonElement;
+    expect(triggerBtn).toBeTruthy();
+    await act(async () => {
+      triggerBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(podcastsFetches - podcastsFetchesBeforeClick).toBe(1);
+    expect(document.body.textContent).toContain("all 26 pools");
+    expect(document.body.textContent).not.toContain("all 27 pools");
+  });
 });

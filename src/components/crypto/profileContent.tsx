@@ -37,6 +37,8 @@ interface User {
   emailNotifications?: boolean;
   submissions: string[];
   comments: string[];
+  protocolCommentsCount?: number;
+  totalComments?: number;
   upvotedSubmissions: string[];
   jobs: string[];
 }
@@ -95,6 +97,7 @@ const IndexCurrentUser: React.FC = () => {
         ? "messages"
         : "overview";
   const [badgeCounts, setBadgeCounts] = useState<{ unlocked: number; total: number } | null>(null);
+  const [badgesTotalComments, setBadgesTotalComments] = useState<number>(0);
   const streakLoadedRef = useRef(false);
   const handleStreakLoaded = useCallback((days: number) => {
     streakLoadedRef.current = true;
@@ -107,6 +110,9 @@ const IndexCurrentUser: React.FC = () => {
       if (p.streakDays > 0) {
         setStreakDays(p.streakDays);
       }
+    }
+    if (typeof p.totalComments === "number" && Number.isFinite(p.totalComments) && p.totalComments > 0) {
+      setBadgesTotalComments((prev) => Math.max(prev, p.totalComments));
     }
   }, []);
 
@@ -366,10 +372,11 @@ const IndexCurrentUser: React.FC = () => {
           if (!signal?.aborted && !isBackgroundRefresh) setLoadingProfile(false);
           return;
         }
-        const [meRes, inboxRes, summaryRes] = await Promise.all([
+        const [meRes, inboxRes, summaryRes, badgesRes] = await Promise.all([
           apiFetch("/users/me", { method: "GET", token, signal }),
           apiFetch("/messages/inbox", { token, signal }).catch(() => null),
           apiFetch("/notifications/summary", { token, signal }).catch(() => null),
+          apiFetch("/users/me/badges", { token, signal }).catch(() => null),
         ]);
 
         if (!meRes.ok) {
@@ -418,6 +425,33 @@ const IndexCurrentUser: React.FC = () => {
             }
             if (typeof sumJson?.unreadMessages === "number") {
               setUnreadDms(sumJson.unreadMessages);
+            }
+          }
+          if (badgesRes?.ok) {
+            const badgesJson = (await badgesRes.json().catch(() => null)) as
+              | Partial<UserBadgesPayload>
+              | null;
+            if (badgesJson) {
+              if (
+                typeof badgesJson.unlockedCount === "number" &&
+                typeof badgesJson.totalCount === "number"
+              ) {
+                setBadgeCounts({
+                  unlocked: badgesJson.unlockedCount,
+                  total: badgesJson.totalCount,
+                });
+              }
+              if (typeof badgesJson.streakDays === "number" && badgesJson.streakDays > 0) {
+                streakLoadedRef.current = true;
+                setStreakDays((prev) => Math.max(prev, badgesJson.streakDays ?? 0));
+              }
+              if (
+                typeof badgesJson.totalComments === "number" &&
+                Number.isFinite(badgesJson.totalComments) &&
+                badgesJson.totalComments > 0
+              ) {
+                setBadgesTotalComments((prev) => Math.max(prev, badgesJson.totalComments ?? 0));
+              }
             }
           }
         }
@@ -759,7 +793,13 @@ const IndexCurrentUser: React.FC = () => {
           <div style={{ fontSize: "11px", color: "#666", marginTop: "4px" }}>
             Joined {new Date(user.createdAt).toLocaleDateString()} ·{" "}
             {user.points ?? 0} karma · {user.submissions?.length ?? 0} submissions ·{" "}
-            {user.comments?.length ?? 0} comments
+            {Math.max(
+              user.comments?.length ?? 0,
+              Number(user.totalComments ?? 0) || 0,
+              (user.comments?.length ?? 0) + (Number(user.protocolCommentsCount ?? 0) || 0),
+              badgesTotalComments,
+            )}{" "}
+            comments
           </div>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "11px" }}>
@@ -923,7 +963,7 @@ const IndexCurrentUser: React.FC = () => {
           />
 
           {/* 3. Three USDC Wallets & Karma */}
-          <UsdcWalletsPanel karma={user.points ?? 0} />
+          <UsdcWalletsPanel karma={user.points ?? 0} og69Verified={Boolean(user.og69Verified)} />
 
           {/* 3b. Daily Prize Pool Earnings History & Commenting Streak */}
           <EarningsHistoryPanel onStreakLoaded={handleStreakLoaded} />

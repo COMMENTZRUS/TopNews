@@ -100,6 +100,47 @@ describe("Vercel Edge & OG handlers runtime tests (H-17, M-20, L-12)", () => {
       expect(partialRes.headers.get("cache-control")).toBe("no-store");
       expect(partialRes.headers.get("x-feed-counts-complete")).toBe("0");
     });
+
+    it("M-33: caps cat length at 64, maps 3xx to 502, and rejects non-JSON or malformed JSON bodies", async () => {
+      const longCat = "a".repeat(65);
+      const longRes = await edgeFeedHandler(
+        new Request(`https://topnews.network/api/edge-feed?cat=${longCat}`),
+      );
+      expect(longRes.status).toBe(400);
+
+      globalThis.fetch = vi.fn(async () =>
+        new Response(null, { status: 302, headers: { Location: "https://evil.example" } }),
+      ) as typeof fetch;
+      const redirRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?cat=Crypto"),
+      );
+      expect(redirRes.status).toBe(502);
+      expect(redirRes.headers.get("cache-control")).toBe("no-store");
+
+      globalThis.fetch = vi.fn(async () =>
+        new Response("<html>502 Bad Gateway</html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+      ) as typeof fetch;
+      const htmlRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?cat=Crypto"),
+      );
+      expect(htmlRes.status).toBe(502);
+      expect(htmlRes.headers.get("cache-control")).toBe("no-store");
+
+      globalThis.fetch = vi.fn(async () =>
+        new Response("{not-json", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ) as typeof fetch;
+      const badJsonRes = await edgeFeedHandler(
+        new Request("https://topnews.network/api/edge-feed?cat=Crypto"),
+      );
+      expect(badJsonRes.status).toBe(502);
+      expect(badJsonRes.headers.get("cache-control")).toBe("no-store");
+    });
   });
 
   describe("api/edge-pool.js (H-17)", () => {
@@ -215,6 +256,95 @@ describe("Vercel Edge & OG handlers runtime tests (H-17, M-20, L-12)", () => {
       );
       expect(res.status).toBe(403);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
+    });
+
+    it("M-16 + M-33: preserves legacy splitter vault fallbacks, caps cat length, maps 3xx to 502, validates JSON, and honors private/no-store", async () => {
+      const longCatRes = await edgePoolHandler(
+        new Request(`https://topnews.network/api/edge-pool?cat=${"b".repeat(65)}`),
+      );
+      expect(longCatRes.status).toBe(400);
+
+      // M-16: unified merge falls back to legP splitter PDA / vault ATA
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("commentprotocol.com")) {
+          return new Response(JSON.stringify(sampleL1Pool), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            ...sampleLegacyPool,
+            pool: {
+              ...sampleLegacyPool.pool,
+              solanaSplitterPda: "LegacyPda1111111111111111111111111111111111",
+              solanaVaultAta: "LegacyVaultAta11111111111111111111111111111",
+              solanaSplitterVaultAta: "LegacySplitterVault111111111111111111111111",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }) as typeof fetch;
+
+      const unifiedRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=good-books&unified=1&label=Books"),
+      );
+      expect(unifiedRes.status).toBe(200);
+      const unifiedBody = (await unifiedRes.json()) as {
+        data: {
+          pool: {
+            solanaSplitterPda: string | null;
+            solanaVaultAta: string | null;
+            solanaSplitterVaultAta: string | null;
+          };
+        };
+      };
+      expect(unifiedBody.data.pool.solanaSplitterPda).toBe(
+        "LegacyPda1111111111111111111111111111111111",
+      );
+      expect(unifiedBody.data.pool.solanaVaultAta).toBe(
+        "LegacyVaultAta11111111111111111111111111111",
+      );
+      expect(unifiedBody.data.pool.solanaSplitterVaultAta).toBe(
+        "LegacySplitterVault111111111111111111111111",
+      );
+
+      // M-33 non-unified: 3xx -> 502
+      globalThis.fetch = vi.fn(async () => new Response(null, { status: 301 })) as typeof fetch;
+      const redirRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=Crypto"),
+      );
+      expect(redirRes.status).toBe(502);
+
+      // M-33 non-unified: non-JSON -> 502
+      globalThis.fetch = vi.fn(async () =>
+        new Response("<html>error</html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+      ) as typeof fetch;
+      const htmlRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=Crypto"),
+      );
+      expect(htmlRes.status).toBe(502);
+
+      // M-33 non-unified: honors upstream Cache-Control: private, no-store
+      globalThis.fetch = vi.fn(async () =>
+        new Response(JSON.stringify(sampleLegacyPool), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+          },
+        }),
+      ) as typeof fetch;
+      const privateRes = await edgePoolHandler(
+        new Request("https://topnews.network/api/edge-pool?cat=Crypto"),
+      );
+      expect(privateRes.status).toBe(200);
+      expect(privateRes.headers.get("cache-control")).toBe("private, no-store");
+      expect(privateRes.headers.get("cdn-cache-control")).toBe("no-store");
     });
   });
 

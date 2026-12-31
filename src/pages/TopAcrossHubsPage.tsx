@@ -4,6 +4,7 @@ import { CrossHubItemRow, type CrossHubItem } from "../components/category/Cross
 import { HnPageShell } from "../components/layout/HnPageShell";
 import { getApiBase } from "../lib/apiBase";
 import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
+import { isBootPrefetchFresh } from "../lib/feedPrefetch";
 
 export default function TopAcrossHubsPage() {
   const [items, setItems] = useState<CrossHubItem[]>([]);
@@ -11,25 +12,36 @@ export default function TopAcrossHubsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    document.title = "Top Today | TopNews Network";
+    return () => {
+      document.title = "TopNews Network";
+    };
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     let lastFetchAt = 0;
+    let requestSeq = 0;
     setError(null);
 
     const loadTop = async (silent: boolean) => {
+      const seq = ++requestSeq;
       lastFetchAt = Date.now();
       try {
         if (!silent && typeof window !== "undefined") {
           const win = window as Window & {
-            __tnPrefetchTopToday?: { promise?: Promise<CrossHubItem[] | null> };
+            __tnPrefetchTopToday?: { at?: number; promise?: Promise<CrossHubItem[] | null> };
           };
           const slot = win.__tnPrefetchTopToday;
-          if (slot?.promise) {
+          if (slot) {
             delete win.__tnPrefetchTopToday;
-            const prefetched = await slot.promise.catch(() => null);
-            if (!controller.signal.aborted && Array.isArray(prefetched)) {
-              setError(null);
-              setItems(prefetched);
-              return;
+            if (slot.promise && isBootPrefetchFresh(slot.at)) {
+              const prefetched = await slot.promise.catch(() => null);
+              if (!controller.signal.aborted && seq === requestSeq && Array.isArray(prefetched)) {
+                setError(null);
+                setItems(prefetched);
+                return;
+              }
             }
           }
         }
@@ -37,32 +49,42 @@ export default function TopAcrossHubsPage() {
           cache: silent ? "no-store" : "default",
           signal: controller.signal,
         });
+        if (controller.signal.aborted || seq !== requestSeq) return;
         if (!res.ok) {
-          if (!silent && !controller.signal.aborted) {
+          if (!silent) {
             setError(await extractApiError(res, `Failed to load top stories (${res.status})`));
           }
           return;
         }
         const rows = (await res.json()) as CrossHubItem[];
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && seq === requestSeq) {
           setError(null);
           setItems(Array.isArray(rows) ? rows : []);
         }
       } catch (err) {
-        if (isAbortError(err)) return;
-        if (!silent && !controller.signal.aborted) {
+        if (isAbortError(err) || controller.signal.aborted || seq !== requestSeq) return;
+        if (!silent) {
           setError("Network error loading top stories.");
         }
       } finally {
-        if (!silent && !controller.signal.aborted) setLoading(false);
+        if (!silent && !controller.signal.aborted && seq === requestSeq) setLoading(false);
       }
     };
 
     void loadTop(false);
 
     let eventSource: EventSource | null = null;
+    let hadStreamDisconnect = false;
+    let feedDebounceTimer: number | undefined;
     const canStream = typeof EventSource !== "undefined" && import.meta.env.MODE !== "test";
+    const clearFeedDebounce = () => {
+      if (feedDebounceTimer !== undefined) {
+        window.clearTimeout(feedDebounceTimer);
+        feedDebounceTimer = undefined;
+      }
+    };
     const closeStream = () => {
+      clearFeedDebounce();
       if (eventSource) {
         eventSource.close();
         eventSource = null;
@@ -73,9 +95,36 @@ export default function TopAcrossHubsPage() {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       try {
         const es = new EventSource(`${getApiBase()}/items/stream`);
+        es.onopen = () => {
+          const wasReconnect = hadStreamDisconnect;
+          hadStreamDisconnect = false;
+          if (wasReconnect && !controller.signal.aborted) {
+            void loadTop(true);
+          }
+        };
         es.addEventListener("feed", () => {
-          if (!controller.signal.aborted) void loadTop(true);
+          if (controller.signal.aborted) return;
+          clearFeedDebounce();
+          feedDebounceTimer = window.setTimeout(() => {
+            feedDebounceTimer = undefined;
+            if (!controller.signal.aborted) {
+              void loadTop(true);
+            }
+          }, 500);
         });
+        es.onerror = () => {
+          hadStreamDisconnect = true;
+          if (es.readyState === EventSource.CLOSED) {
+            try {
+              es.close();
+            } catch {
+              /* ignore */
+            }
+            if (eventSource === es) {
+              eventSource = null;
+            }
+          }
+        };
         eventSource = es;
       } catch {
         /* fallback to focus refresh */
@@ -108,6 +157,7 @@ export default function TopAcrossHubsPage() {
     <HnPageShell
       accentColor="#053eff"
       pageHeading="TopNews Top Today"
+      footerMode="compact"
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>

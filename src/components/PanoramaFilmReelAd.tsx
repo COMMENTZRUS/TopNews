@@ -208,6 +208,11 @@ const filmStripBackground =
 
 const filmStripInsetShadow = "inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.42)";
 
+function isMobileCarouselViewport(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(max-width: 640px)").matches;
+}
+
 const FilmReelBody = memo(function FilmReelBody({
   slots,
   filmReelStyle,
@@ -260,6 +265,7 @@ const FilmReelBody = memo(function FilmReelBody({
   );
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isMobileCarouselViewport()) return;
     const t = e.touches[0];
     if (!t) return;
     if (swipeResetTimerRef.current !== null) {
@@ -273,6 +279,7 @@ const FilmReelBody = memo(function FilmReelBody({
 
   const handleTouchMove = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!isMobileCarouselViewport()) return;
       if (touchStartX.current === null || touchStartY.current === null) return;
       const t = e.touches[0];
       if (!t) return;
@@ -287,6 +294,7 @@ const FilmReelBody = memo(function FilmReelBody({
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!isMobileCarouselViewport()) return;
       if (touchStartX.current === null || touchStartY.current === null) return;
       const t = e.changedTouches[0];
       if (!t) return;
@@ -302,8 +310,13 @@ const FilmReelBody = memo(function FilmReelBody({
     [activeSlide, goToSlide, markSwiped],
   );
 
+  const handleTouchCancel = useCallback(() => {
+    touchStartX.current = null;
+    touchStartY.current = null;
+  }, []);
+
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch") return;
+    if (!isMobileCarouselViewport() || e.pointerType === "touch") return;
     if (swipeResetTimerRef.current !== null) {
       window.clearTimeout(swipeResetTimerRef.current);
       swipeResetTimerRef.current = null;
@@ -317,6 +330,7 @@ const FilmReelBody = memo(function FilmReelBody({
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (
+        !isMobileCarouselViewport() ||
         e.pointerType === "touch" ||
         activePointerId.current !== e.pointerId ||
         pointerStartX.current === null ||
@@ -336,6 +350,7 @@ const FilmReelBody = memo(function FilmReelBody({
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (
+        !isMobileCarouselViewport() ||
         e.pointerType === "touch" ||
         activePointerId.current !== e.pointerId ||
         pointerStartX.current === null ||
@@ -356,8 +371,15 @@ const FilmReelBody = memo(function FilmReelBody({
     [activeSlide, goToSlide, markSwiped],
   );
 
+  const handlePointerCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current !== e.pointerId) return;
+    activePointerId.current = null;
+    pointerStartX.current = null;
+    pointerStartY.current = null;
+  }, []);
+
   const handleViewportClickCapture = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (!didSwipeRef.current) return;
+    if (!isMobileCarouselViewport() || !didSwipeRef.current) return;
     e.preventDefault();
     e.stopPropagation();
     didSwipeRef.current = false;
@@ -520,9 +542,11 @@ const FilmReelBody = memo(function FilmReelBody({
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
             onClickCapture={handleViewportClickCapture}
           >
             <div
@@ -587,7 +611,7 @@ export type PanoramaFilmReelAdProps = {
 export default function PanoramaFilmReelAd({
   categoryKey = "topnews",
   slotIndex = 1,
-}: PanoramaFilmReelAdProps = {}) {
+}: PanoramaFilmReelAdProps) {
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
   const rafId = useRef(0);
@@ -595,6 +619,8 @@ export default function PanoramaFilmReelAd({
   const correlationIdRef = useRef<string>(makePanoramaId("corr_tn"));
   const decisionRef = useRef<PanoramaDecision | null>(null);
   const pendingDecisionRef = useRef<Promise<PanoramaDecision | null> | null>(null);
+  const clickInFlightRef = useRef(false);
+  const unmountAbortRef = useRef<AbortController | null>(null);
   const impressionSentRef = useRef(false);
   const [liveHref, setLiveHref] = useState<string>(PSYOP_ANIME_HREF);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -603,7 +629,9 @@ export default function PanoramaFilmReelAd({
   const [customBanner, setCustomBanner] = useState<{ src: string; href: string; alt: string } | null>(null);
 
   const refreshDecision = useCallback((signal?: AbortSignal) => {
-    const p = requestPanoramaDecision(signal).then((result) => {
+    const effectiveSignal = signal ?? unmountAbortRef.current?.signal;
+    const p = requestPanoramaDecision(effectiveSignal).then((result) => {
+      if (effectiveSignal?.aborted) return null;
       if (result.status === "paused") {
         decisionRef.current = null;
         setIsPaused(true);
@@ -642,8 +670,14 @@ export default function PanoramaFilmReelAd({
 
   useEffect(() => {
     const controller = new AbortController();
+    unmountAbortRef.current = controller;
     void refreshDecision(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (unmountAbortRef.current === controller) {
+        unmountAbortRef.current = null;
+      }
+    };
   }, [refreshDecision]);
 
   useEffect(() => {
@@ -731,16 +765,28 @@ export default function PanoramaFilmReelAd({
 
   const handleSlideClick = useCallback(
     (slideIndex: number, href: string) => {
-      void (async () => {
-        const decision =
-          decisionRef.current ||
-          (pendingDecisionRef.current ? await pendingDecisionRef.current : null);
-        if (!decision?.campaignId || !decision.decisionToken) return;
-        // Consume current click token and immediately rotate to a fresh decisionToken for repeat clicks.
-        const usedToken = decision.decisionToken;
+      if (clickInFlightRef.current) return;
+      clickInFlightRef.current = true;
+      // Consume any ready decision synchronously so rapid double-clicks never share one decisionToken.
+      const readyDecision = decisionRef.current;
+      if (readyDecision) {
         decisionRef.current = null;
-        void refreshDecision();
+      }
+      const pendingPromise = readyDecision ? null : pendingDecisionRef.current;
+      if (pendingPromise) {
+        pendingDecisionRef.current = null;
+      }
+      void (async () => {
         try {
+          const decision = readyDecision ?? (pendingPromise ? await pendingPromise : null);
+          if (!decision?.campaignId || !decision.decisionToken) return;
+          const usedToken = decision.decisionToken;
+          if (decisionRef.current?.decisionToken === usedToken) {
+            decisionRef.current = null;
+          }
+          if (!unmountAbortRef.current?.signal.aborted) {
+            void refreshDecision(unmountAbortRef.current?.signal);
+          }
           await fetch(`${PANORAMA_API_URL}/ingest/click`, {
             method: "POST",
             keepalive: true,
@@ -770,6 +816,8 @@ export default function PanoramaFilmReelAd({
           });
         } catch {
           /* non-blocking telemetry */
+        } finally {
+          clickInFlightRef.current = false;
         }
       })();
     },
@@ -814,16 +862,33 @@ export default function PanoramaFilmReelAd({
     const el = sizerRef.current;
     if (!el) return;
     syncPosition();
-    const ro = new ResizeObserver(() => scheduleSync());
-    ro.observe(el);
-    if (document.body) ro.observe(document.body);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => scheduleSync()) : null;
+    ro?.observe(el);
+    if (document.body) ro?.observe(document.body);
+    const observeRoot = el.closest("tbody") ?? el.closest("table") ?? document.body;
+    const mo =
+      typeof MutationObserver !== "undefined" && observeRoot
+        ? new MutationObserver((records) => {
+            const portal = portalRef.current;
+            const hasExternalMutation = records.some(
+              (r) => !portal || (r.target !== portal && !portal.contains(r.target)),
+            );
+            if (hasExternalMutation) scheduleSync();
+          })
+        : null;
+    if (mo && observeRoot) {
+      mo.observe(observeRoot, { childList: true, subtree: true });
+    }
     window.addEventListener("resize", scheduleSync, { passive: true });
+    window.addEventListener("scroll", scheduleSync, { passive: true });
     // Catch late layout shifts after initial feed rows or web fonts finish settling.
     const t1 = window.setTimeout(scheduleSync, 150);
     const t2 = window.setTimeout(scheduleSync, 600);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
+      mo?.disconnect();
       window.removeEventListener("resize", scheduleSync);
+      window.removeEventListener("scroll", scheduleSync);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       if (rafId.current) cancelAnimationFrame(rafId.current);
@@ -880,7 +945,11 @@ export default function PanoramaFilmReelAd({
               pointerEvents: "none",
               visibility: "hidden",
             }}
-            aria-label="Sponsored advertisement: PsyopAnime"
+            aria-label={
+              customBanner?.alt
+                ? `Sponsored advertisement: ${customBanner.alt}`
+                : "Sponsored advertisement: PsyopAnime"
+            }
           >
             <FilmReelBody
               slots={slots}

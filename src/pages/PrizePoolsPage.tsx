@@ -12,6 +12,7 @@ import {
   topNewsBoardTopicKey,
   type L1RawPoolsListResponse,
 } from "../lib/commentProtocol/l1Money";
+import { isPrivateHeadlineBoard } from "../lib/gatedBoard";
 import { safeBigInt } from "../lib/pohClient";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 
@@ -87,7 +88,10 @@ export default function PrizePoolsPage() {
             const rows: PoolRow[] = CATEGORY_INSTANCES.filter(
               (inst) => allowGated || inst.categoryKey !== "a-rich-mans-news",
             ).map((inst) => {
-              const l1 = l1ByKey.get(topNewsBoardTopicKey(inst.categoryKey));
+              // M-16: Never query or merge Comment Protocol L1 data for private `a-rich-mans-news`.
+              const l1 = isPrivateHeadlineBoard(inst.categoryKey)
+                ? undefined
+                : l1ByKey.get(topNewsBoardTopicKey(inst.categoryKey));
               const leg = legacyByKey.get(inst.categoryKey.toLowerCase());
               const l1Sol = safeBigInt(l1?.solanaBalanceMicroUsdc);
               const l1Eth = safeBigInt(l1?.ethBalanceMicroUsdc);

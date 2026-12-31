@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { usePrivy, useViewerSession, useWallets } from "../assets/providers/authBridge";
 import { usePopup } from "../assets/providers/popupContext";
@@ -120,6 +120,22 @@ const RICH_MANS_FAQ: RichMansFaqItem[] = [
   },
 ];
 
+function hasRetainedGrantedWallets(prevKey: string | null, nextKey: string): boolean {
+  if (prevKey === null) return false;
+  if (!prevKey) return true;
+  const nextSet = new Set(
+    nextKey
+      .split(",")
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return prevKey
+    .split(",")
+    .map((a) => a.trim().toLowerCase())
+    .filter(Boolean)
+    .every((a) => nextSet.has(a));
+}
+
 export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
   const { ready, authenticated, user, login, linkWallet, getAccessToken } = usePrivy();
@@ -127,8 +143,13 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const { username, usernameMissing, emailMissing } = useViewerSession();
   const { isPopupOpen, setPopupOpen } = usePopup();
 
+  // M-15: Only include linked/embedded Ethereum wallets in OG69 verification & denied UI so
+  // auto-connected unlinked extensions or Solana wallets never trigger redundant RPC checks.
   const walletAddresses = useMemo(
-    () => collectLinkedWallets(user, wallets).map((w) => w.address),
+    () =>
+      collectLinkedWallets(user, wallets)
+        .filter((w) => (w.isLinkedAccount || w.isEmbedded) && w.chainType === "ethereum")
+        .map((w) => w.address),
     [wallets, user],
   );
 
@@ -141,6 +162,12 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     if (!ready) return "checking";
     return authenticated ? "checking" : "signed-out";
   });
+  // H-12: Track the exact user ID & granted wallet set that earned `status === "granted"` so
+  // switching accounts or unlinking a wallet immediately revokes access and fails closed on errors.
+  const grantedUserIdRef = useRef<string | null>(
+    status === "granted" ? (user?.id ?? null) : null,
+  );
+  const grantedWalletKeyRef = useRef<string | null>(status === "granted" ? walletKey : null);
   const [openSeaUrl, setOpenSeaUrl] = useState<string>(() => safeOpenSeaUrl(DEFAULT_OPENSEA_URL));
   const [reason, setReason] = useState<string | null>(null);
   const [choseRich, setChoseRich] = useState(false);
@@ -176,14 +203,27 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
   const verifyAccess = useCallback(
     async (signal?: AbortSignal) => {
       if (!authenticated) {
+        grantedUserIdRef.current = null;
+        grantedWalletKeyRef.current = null;
         setStatus("signed-out");
         setReason(null);
         return;
       }
 
-      // Never unmount already-granted children while re-verifying in the background
-      // (e.g. if the user links an additional wallet while writing a draft).
-      setStatus((prev) => (prev === "granted" ? "granted" : "checking"));
+      const canPreserveGrant = Boolean(
+        user?.id &&
+          grantedUserIdRef.current === user.id &&
+          hasRetainedGrantedWallets(grantedWalletKeyRef.current, walletKey),
+      );
+      if (!canPreserveGrant) {
+        grantedUserIdRef.current = null;
+        grantedWalletKeyRef.current = null;
+      }
+
+      // Never unmount already-granted children for the SAME user & retained wallets while
+      // re-verifying in the background (e.g. linking an additional wallet while writing a draft).
+      // Immediately reset to "checking" on user switch or wallet unlink (H-12).
+      setStatus((prev) => (prev === "granted" && canPreserveGrant ? "granted" : "checking"));
       setReason(null);
 
       try {
@@ -193,6 +233,8 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             if (user?.id) {
               deleteRichMansSessionGrant(user.id, walletKey);
             }
+            grantedUserIdRef.current = null;
+            grantedWalletKeyRef.current = null;
             setStatus("denied");
             setReason("verification_failed");
           }
@@ -211,11 +253,22 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
             if (user?.id) {
               deleteRichMansSessionGrant(user.id, walletKey);
             }
+            grantedUserIdRef.current = null;
+            grantedWalletKeyRef.current = null;
             setStatus("denied");
             setReason("verification_failed");
             return;
           }
-          setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
+          const stillSameGrant = Boolean(
+            user?.id &&
+              grantedUserIdRef.current === user.id &&
+              hasRetainedGrantedWallets(grantedWalletKeyRef.current, walletKey),
+          );
+          if (!stillSameGrant) {
+            grantedUserIdRef.current = null;
+            grantedWalletKeyRef.current = null;
+          }
+          setStatus((prev) => (prev === "granted" && stillSameGrant ? "granted" : "denied"));
           setReason("verification_failed");
           return;
         }
@@ -225,18 +278,31 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
           if (user?.id) {
             setRichMansSessionGrant(user.id, walletKey);
           }
+          grantedUserIdRef.current = user?.id ?? null;
+          grantedWalletKeyRef.current = walletKey;
           setStatus("granted");
           setReason(null);
         } else {
           if (user?.id) {
             deleteRichMansSessionGrant(user.id, walletKey);
           }
+          grantedUserIdRef.current = null;
+          grantedWalletKeyRef.current = null;
           setStatus("denied");
           setReason(data.reason || "nft_not_found");
         }
       } catch (err) {
         if (isAbortError(err)) return;
-        setStatus((prev) => (prev === "granted" ? "granted" : "denied"));
+        const stillSameGrant = Boolean(
+          user?.id &&
+            grantedUserIdRef.current === user.id &&
+            hasRetainedGrantedWallets(grantedWalletKeyRef.current, walletKey),
+        );
+        if (!stillSameGrant) {
+          grantedUserIdRef.current = null;
+          grantedWalletKeyRef.current = null;
+        }
+        setStatus((prev) => (prev === "granted" && stillSameGrant ? "granted" : "denied"));
         setReason("verification_failed");
       }
     },
@@ -247,19 +313,40 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     // Check `!ready` BEFORE `!authenticated` so hydrating sessions show "Checking..."
     // instead of flashing "Sign In to Verify NFT".
     if (!ready) {
-      setStatus((prev) => (prev === "granted" ? "granted" : "checking"));
+      const sameUser = Boolean(
+        user?.id &&
+          grantedUserIdRef.current === user.id &&
+          hasRetainedGrantedWallets(grantedWalletKeyRef.current, walletKey),
+      );
+      if (!sameUser) {
+        grantedUserIdRef.current = null;
+        grantedWalletKeyRef.current = null;
+      }
+      setStatus((prev) => (prev === "granted" && sameUser ? "granted" : "checking"));
       return;
     }
     if (!authenticated) {
+      grantedUserIdRef.current = null;
+      grantedWalletKeyRef.current = null;
       clearRichMansGrantCache();
       setStatus("signed-out");
       setReason(null);
       return;
     }
     if (hasFreshRichMansSessionGrant(user?.id, walletKey)) {
+      grantedUserIdRef.current = user?.id ?? null;
+      grantedWalletKeyRef.current = walletKey;
       setStatus("granted");
       setReason(null);
       return;
+    }
+    if (
+      user?.id !== grantedUserIdRef.current ||
+      !hasRetainedGrantedWallets(grantedWalletKeyRef.current, walletKey)
+    ) {
+      grantedUserIdRef.current = null;
+      grantedWalletKeyRef.current = null;
+      setStatus("checking");
     }
     const controller = new AbortController();
     void verifyAccess(controller.signal);
@@ -279,7 +366,14 @@ export const RichMansNftGate: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [status, isPopupOpen, navigate]);
 
-  if (status === "granted") {
+  const grantMatchesCurrentUser = Boolean(
+    authenticated &&
+      user?.id &&
+      grantedUserIdRef.current === user.id &&
+      hasRetainedGrantedWallets(grantedWalletKeyRef.current, walletKey),
+  );
+
+  if (status === "granted" && grantMatchesCurrentUser) {
     return <div data-clarity-mask="true">{children}</div>;
   }
 

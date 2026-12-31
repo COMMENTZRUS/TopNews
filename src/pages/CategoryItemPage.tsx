@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import CryptoSelectedItem from "../components/crypto/cryptoSelectedItem";
@@ -23,7 +23,34 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [optimisticComments, setOptimisticComments] = useState<LegacyComment[]>([]);
   const [liveCommentCount, setLiveCommentCount] = useState<number | null>(null);
+  const [resolvedItemTitle, setResolvedItemTitle] = useState<string | null>(null);
+  const [itemNotFound, setItemNotFound] = useState(false);
+  const activeIdRef = useRef(id ?? "");
+  activeIdRef.current = id ?? "";
   const { posting, postError, setPostError, submitComment } = useProtocolCommentSubmit();
+
+  const handleItemResolved = useCallback((resolved: { title?: string } | null) => {
+    if (!resolved) {
+      setResolvedItemTitle(null);
+      setItemNotFound(true);
+    } else {
+      setResolvedItemTitle(resolved.title ?? null);
+      setItemNotFound(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (itemNotFound) {
+      document.title = `Story not found | ${title} | TopNews Network`;
+    } else if (resolvedItemTitle) {
+      document.title = `${resolvedItemTitle} | ${title} | TopNews Network`;
+    } else {
+      document.title = `${title} | TopNews Network`;
+    }
+    return () => {
+      document.title = "TopNews Network";
+    };
+  }, [resolvedItemTitle, itemNotFound, title]);
 
   // Pre-warm the Ed25519 delegated session key in the background so posting signs in <2ms.
   useEffect(() => {
@@ -32,17 +59,25 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
   }, [authenticated, user?.id, getAccessToken, isPrivateBoard]);
 
   useEffect(() => {
-    localStorage.setItem("tnCommentCategory", instance.categoryKey);
-    localStorage.setItem("tnItemPathPrefix", pathPrefix);
-    if (id) localStorage.setItem("selectedItem", id);
+    try {
+      localStorage.setItem("tnCommentCategory", instance.categoryKey);
+      localStorage.setItem("tnItemPathPrefix", pathPrefix);
+      if (id) localStorage.setItem("selectedItem", id);
+    } catch {
+      /* ignore */
+    }
+    setBodyInput("");
     setOptimisticComments([]);
     setLiveCommentCount(null);
+    setResolvedItemTitle(null);
+    setItemNotFound(false);
     setPostError(null);
   }, [id, pathPrefix, instance.categoryKey, setPostError]);
 
   const handleSubmitComment = async () => {
     const trimmed = bodyInput.trim();
     if (!trimmed) return;
+    const submitItemId = id || "";
     const canOptimisticInsert = Boolean(authenticated && username);
     const pendingId = canOptimisticInsert
       ? `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -58,7 +93,7 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
         points: 1,
         replies: [],
         replyNodes: [],
-        item: id || "",
+        item: submitItemId,
         category: instance.categoryKey,
         isLegacy: isPrivateBoard,
       };
@@ -69,8 +104,9 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
     const created = await submitComment({
       body: trimmed,
       pathPrefix,
-      itemId: id || "",
+      itemId: submitItemId,
     });
+    if (activeIdRef.current !== submitItemId) return;
     if (created) {
       if (!pendingId) setBodyInput("");
       setOptimisticComments((prev) => {
@@ -107,82 +143,89 @@ export default function CategoryItemPage({ categoryKey }: { categoryKey: string 
                         categoryKey={instance.categoryKey}
                         itemId={id}
                         liveCommentCount={liveCommentCount}
+                        onItemResolved={handleItemResolved}
                       />
                     </td>
                   </tr>
-                  <tr>
-                    <td>
-                      <label htmlFor="comment" className="tn-sr-only">
-                        Add a comment
-                      </label>
-                      <textarea
-                        id="comment"
-                        name="text"
-                        rows={8}
-                        cols={80}
-                        wrap="virtual"
-                        aria-label={
-                          authenticated
-                            ? "Write a comment"
-                            : "Write a comment (sign in required to post)"
-                        }
-                        value={bodyInput}
-                        onFocus={() => {
-                          if (authenticated && user?.id && !isPrivateBoard) {
-                            warmWebDelegatedSession(getAccessToken, user.id);
+                  {!itemNotFound ? (
+                    <tr>
+                      <td>
+                        <label htmlFor="comment" className="tn-sr-only">
+                          Add a comment
+                        </label>
+                        <textarea
+                          id="comment"
+                          name="text"
+                          rows={8}
+                          cols={80}
+                          wrap="virtual"
+                          aria-label={
+                            authenticated
+                              ? "Write a comment"
+                              : "Write a comment (sign in required to post)"
                           }
-                        }}
-                        onChange={(e) => setBodyInput(e.target.value)}
-                      />
-                      <br />
-                      <br />
-                      <button
-                        type="button"
-                        onClick={() => void handleSubmitComment()}
-                        disabled={posting || !bodyInput.trim()}
-                        aria-describedby="comment-submit-hint"
-                        title={
-                          !authenticated
-                            ? "Sign in required to post a comment"
+                          value={bodyInput}
+                          onFocus={() => {
+                            if (authenticated && user?.id && !isPrivateBoard) {
+                              warmWebDelegatedSession(getAccessToken, user.id);
+                            }
+                          }}
+                          onChange={(e) => setBodyInput(e.target.value)}
+                        />
+                        <br />
+                        <br />
+                        <button
+                          type="button"
+                          onClick={() => void handleSubmitComment()}
+                          disabled={posting || !bodyInput.trim()}
+                          aria-describedby="comment-submit-hint"
+                          title={
+                            !authenticated
+                              ? "Sign in required to post a comment"
+                              : !bodyInput.trim()
+                                ? "Enter a comment to post"
+                                : undefined
+                          }
+                        >
+                          {posting ? "Posting..." : "Add Comment"}
+                        </button>
+                        <span id="comment-submit-hint" className="tn-sr-only">
+                          {!authenticated
+                            ? "Sign in is required to post a comment."
                             : !bodyInput.trim()
-                              ? "Enter a comment to post"
-                              : undefined
-                        }
-                      >
-                        {posting ? "Posting..." : "Add Comment"}
-                      </button>
-                      <span id="comment-submit-hint" className="tn-sr-only">
-                        {!authenticated
-                          ? "Sign in is required to post a comment."
-                          : !bodyInput.trim()
-                            ? "Enter text in the comment box to enable posting."
-                            : "Submit your comment."}
-                      </span>
-                      <CommentPostError error={postError} />
-                      <HumanityPayoutPrompt />
-                    </td>
-                  </tr>
+                              ? "Enter text in the comment box to enable posting."
+                              : "Submit your comment."}
+                        </span>
+                        <CommentPostError error={postError} />
+                        <HumanityPayoutPrompt />
+                      </td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
-              <br />
-              <br />
-              <table border={0} className="comment-tree">
-                <tbody>
-                  <tr>
-                    <td style={{ paddingLeft: "40px" }}>
-                      <SelectedItemComments
-                        pathPrefix={pathPrefix}
-                        categoryKey={instance.categoryKey}
-                        itemId={id}
-                        hasSiblingItemMeta
-                        refreshSignal={refreshSignal}
-                        optimisticComments={optimisticComments}
-                        onTotalCountChange={setLiveCommentCount}
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {!itemNotFound ? (
+                <>
+                  <br />
+                  <br />
+                  <table border={0} className="comment-tree">
+                    <tbody>
+                      <tr>
+                        <td style={{ paddingLeft: "40px" }}>
+                          <SelectedItemComments
+                            pathPrefix={pathPrefix}
+                            categoryKey={instance.categoryKey}
+                            itemId={id}
+                            hasSiblingItemMeta
+                            refreshSignal={refreshSignal}
+                            optimisticComments={optimisticComments}
+                            onTotalCountChange={setLiveCommentCount}
+                          />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </>
+              ) : null}
               <br />
               <br />
             </td>

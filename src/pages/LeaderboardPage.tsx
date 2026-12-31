@@ -13,6 +13,7 @@ import {
   type GlobalLeaderboardPayload,
   type L1RawPoolsListResponse,
 } from "../lib/commentProtocol/l1Money";
+import { isPrivateHeadlineBoard } from "../lib/gatedBoard";
 import { safeBigInt } from "../lib/pohClient";
 import { fmtMicroUsdc } from "../lib/usdcFormat";
 import { Og69Badge } from "../components/Og69Badge";
@@ -37,6 +38,7 @@ interface BoardLeaderboardRow {
   hub: "main" | "denizen" | "degen";
   poolBalanceMicroUsdc: string;
   dailyPayoutMicroUsdc: string;
+  dailyDistributionBps?: number;
   topN: number;
   contributorCount: number;
   top3: BoardLeaderEntry[];
@@ -184,12 +186,14 @@ export default function LeaderboardPage() {
             l1PoolsJson.pools.map((p) => [p.topicKey.toLowerCase(), p]),
           );
           json.boards = json.boards.map((b) => {
+            // M-16: Strictly isolate private `a-rich-mans-news` board from Comment Protocol L1.
+            if (isPrivateHeadlineBoard(b.categoryKey)) return b;
             const l1 = l1ByTopic.get(topNewsBoardTopicKey(b.categoryKey));
             if (!l1) return b;
             const totalBal =
               safeBigInt(b.poolBalanceMicroUsdc) + safeBigInt(l1.totalBalanceMicroUsdc);
-            const dailyPay =
-              safeBigInt(b.dailyPayoutMicroUsdc) + safeBigInt(l1.dailyPayoutMicroUsdc);
+            const bps = l1.dailyDistributionBps ?? b.dailyDistributionBps ?? 100;
+            const dailyPay = (totalBal * safeBigInt(bps, 100n)) / 10_000n;
             const topN = Math.max(1, Number(b.topN) || 30);
             const slots = BigInt(topN);
             const perSlot = dailyPay > 0n ? dailyPay / slots : 0n;

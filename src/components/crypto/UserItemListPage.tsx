@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { usePrivy } from "../../assets/providers/authBridge";
+import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { apiFetch, extractApiError, fetchByIdsChunked, isAbortError } from "../../lib/apiClient";
 import { itemThreadHref, pathPrefixForCategoryKey, primeItemThreadNavigation } from "../../lib/itemThreadPath";
 import { safeExternalHref, stripToDomain, timeSince } from "../../lib/safeUrl";
@@ -67,11 +67,14 @@ const MODE_CONFIG: Record<
 export function UserItemListPage({ mode }: { mode: UserItemListMode }) {
   const cfg = MODE_CONFIG[mode];
   const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const { username: viewerUsername, usernameLoading } = useViewerSession();
   const [searchParams] = useSearchParams();
   const queryUser = (searchParams.get("user") || "").trim();
+  // M-14: Prefer explicit `?user=`, then active `useViewerSession().username` (never dead
+  // `localStorage.getItem("username")`), falling back to `SelectedUser` only when signed out.
   const selectedUser =
     mode === "submissions"
-      ? queryUser || localStorage.getItem("SelectedUser") || localStorage.getItem("username") || ""
+      ? queryUser || viewerUsername || localStorage.getItem("SelectedUser") || ""
       : "";
 
   const [items, setItems] = useState<ListItemRow[]>([]);
@@ -87,6 +90,10 @@ export function UserItemListPage({ mode }: { mode: UserItemListMode }) {
       setItems([]);
       setError(null);
       setLoading(false);
+      return;
+    }
+    if (!cfg.requiresAuth && !selectedUser && authenticated && usernameLoading) {
+      setLoading(true);
       return;
     }
     if (!cfg.requiresAuth && !selectedUser) {
@@ -147,7 +154,7 @@ export function UserItemListPage({ mode }: { mode: UserItemListMode }) {
     })();
 
     return () => controller.abort();
-  }, [authenticated, cfg.findBodyKey, cfg.findPath, cfg.requiresAuth, cfg.userField, getAccessToken, ready, selectedUser]);
+  }, [authenticated, cfg.findBodyKey, cfg.findPath, cfg.requiresAuth, cfg.userField, getAccessToken, ready, selectedUser, usernameLoading]);
 
   const heading =
     mode === "submissions" && selectedUser

@@ -1,6 +1,7 @@
 (function () {
   try {
-    var p = (location.pathname || "/").replace(/\/+$/, "") || "/";
+    var rawPath = (location.pathname || "/").replace(/\/+$/, "") || "/";
+    var p = rawPath.toLowerCase();
     var map = {
       "/crypto": "Crypto",
       "/ai": "AI",
@@ -19,6 +20,7 @@
       "/denizen/nature": "nature",
       "/denizen/health-and-fitness": "health-and-fitness",
       "/denizen/longevity": "health-and-fitness",
+      "/denizen/lo-fi-music": "health-and-fitness",
       "/denizen/ai-agriculture": "ai-agriculture",
       "/denizen/online-courses": "online-courses",
       "/denizen/travel-destinations": "travel-destinations",
@@ -27,11 +29,48 @@
       "/degen/robotics": "robotics",
       "/degen/cyberhacks": "cyberhacks",
       "/degen/psychedelia": "psychedelia",
+      "/degen/psychedelics": "psychedelia",
       "/degen/gangsta-rap": "gangsta-rap",
       "/degen/politics": "politics",
       "/degen/sportsbetting": "sportsbetting",
       "/degen/degen": "degen"
     };
+    var canonicalPrefixMap = {
+      "/depin": "/podcasts",
+      "/denizen/longevity": "/denizen/health-and-fitness",
+      "/denizen/lo-fi-music": "/denizen/health-and-fitness",
+      "/denizen/ai-hollywood": "/denizen/travel-destinations",
+      "/degen/psychedelics": "/degen/psychedelia"
+    };
+    var titleMap = {
+      "Crypto": "Crypto",
+      "AI": "AI",
+      "Memecoins": "Memecoins",
+      "Podcasts": "Podcasts",
+      "NFT": "NFT",
+      "DeSci": "DeSci",
+      "Film": "Film",
+      "Gaming": "Gaming",
+      "awesome-news": "Awesome News",
+      "brutal-news": "Brutal News",
+      "good-books": "Books",
+      "open-source-ai": "Open Source AI",
+      "cool-hardware": "Cool Hardware",
+      "nature": "Nature",
+      "health-and-fitness": "Longevity",
+      "ai-agriculture": "AI Agriculture",
+      "online-courses": "Learning Tools",
+      "travel-destinations": "AI Hollywood",
+      "dark-ai": "Dark AI",
+      "robotics": "Robotics",
+      "cyberhacks": "CyberHacks",
+      "psychedelia": "Psychedelia",
+      "gangsta-rap": "Gangsta Rap",
+      "politics": "Politics",
+      "sportsbetting": "Sportsbetting",
+      "degen": "DEGEN"
+    };
+    var CUSTOM_INDEXER_KEY = "cp_custom_indexer_origin_v1";
     var isLocal =
       location.hostname === "localhost" || location.hostname === "127.0.0.1";
     var defaultApiOrigin = "https://topnews-api-production.up.railway.app";
@@ -51,8 +90,9 @@
     } catch (e) {}
 
     // Direct public story permalink prefetch (starts GET /items/:id before JS finishes parsing).
-    var itemMatch = p.match(/^(.+)\/item\/([^/]+)$/);
-    if (itemMatch && map[itemMatch[1]] && itemMatch[1] !== "/a-rich-mans-news") {
+    var itemMatch = rawPath.match(/^(.+)\/item\/([^/]+)$/i);
+    var itemPrefixLower = itemMatch ? itemMatch[1].toLowerCase() : "";
+    if (itemMatch && map[itemPrefixLower] && itemPrefixLower !== "/a-rich-mans-news") {
       var rawItemId = "";
       try {
         rawItemId = decodeURIComponent(itemMatch[2]).trim();
@@ -66,6 +106,7 @@
           encodeURIComponent(rawItemId);
         window.__tnPrefetchItem = {
           id: rawItemId,
+          at: Date.now(),
           promise: fetch(itemUrl, {
             credentials: isLocal ? "same-origin" : "omit",
             cache: "default"
@@ -81,7 +122,7 @@
         // Also prefetch the Comment Protocol L1 thread in parallel at t=0ms (unless user set a custom indexer).
         var hasCustomIndexer = false;
         try {
-          hasCustomIndexer = Boolean(window.localStorage.getItem("tn_custom_indexer_origin"));
+          hasCustomIndexer = Boolean(window.localStorage.getItem(CUSTOM_INDEXER_KEY));
         } catch (e) {}
         if (
           !isLocal &&
@@ -91,14 +132,16 @@
           typeof crypto.subtle.digest === "function" &&
           typeof TextEncoder !== "undefined"
         ) {
+          var canonPrefix = canonicalPrefixMap[itemPrefixLower] || itemPrefixLower;
           var targetInput =
             "url:https://topnews.network" +
-            itemMatch[1].toLowerCase() +
+            canonPrefix +
             "/item/" +
             encodeURIComponent(rawItemId);
           var encoded = new TextEncoder().encode(targetInput);
           window.__tnPrefetchThread = {
-            targetKey: itemMatch[1] + ":" + rawItemId,
+            targetKey: canonPrefix + ":" + rawItemId,
+            at: Date.now(),
             promise: crypto.subtle
               .digest("SHA-256", encoded)
               .then(function (buf) {
@@ -135,9 +178,10 @@
     var commentsMatch = p.match(/^(.+)\/comments$/);
     if (commentsMatch && map[commentsMatch[1]] && commentsMatch[1] !== "/a-rich-mans-news") {
       var commentsCat = map[commentsMatch[1]];
+      var commentsLabel = titleMap[commentsCat] || commentsCat;
       var hasCustomIdx = false;
       try {
-        hasCustomIdx = Boolean(window.localStorage.getItem("tn_custom_indexer_origin"));
+        hasCustomIdx = Boolean(window.localStorage.getItem(CUSTOM_INDEXER_KEY));
       } catch (e) {}
       if (!isLocal && !hasCustomIdx) {
         var recentUrl =
@@ -147,6 +191,7 @@
         window.__tnPrefetchRecentComments = {
           category: commentsCat,
           page: 0,
+          at: Date.now(),
           promise: fetch(recentUrl, { method: "GET", cache: "default" })
             .then(function (r) {
               return r.ok ? r.json() : null;
@@ -164,10 +209,11 @@
           "/api/edge-pool?cat=" +
           encodeURIComponent(commentsCat) +
           "&unified=1&label=" +
-          encodeURIComponent(commentsCat);
+          encodeURIComponent(commentsLabel);
         window.__tnPrefetchPool = {
           key: commentsCat,
           unified: true,
+          at: Date.now(),
           promise: fetch(commentsPoolUrl, { credentials: "same-origin" })
             .then(function (r) {
               return r.ok ? r.json() : null;
@@ -185,6 +231,7 @@
       var topUrl =
         (isLocal ? "/api/topnews" : resolvedApiOrigin) + "/items/top-today?limit=60";
       window.__tnPrefetchTopToday = {
+        at: Date.now(),
         promise: fetch(topUrl, {
           credentials: isLocal ? "same-origin" : "omit",
           cache: "default"
@@ -214,6 +261,7 @@
           "&limit=50";
         window.__tnPrefetchSearch = {
           q: sq,
+          at: Date.now(),
           promise: fetch(searchUrl, {
             credentials: isLocal ? "same-origin" : "omit",
             cache: "default"
@@ -262,6 +310,7 @@
     window.__tnPrefetchFeed = {
       key: key,
       fresh: isDirty,
+      at: Date.now(),
       promise: fetch(feedUrl, {
         credentials: isLocal ? "same-origin" : "omit",
         cache: isDirty ? "no-store" : "default"
@@ -281,14 +330,16 @@
 
     // Prefetch unified edge prize pool in parallel with the board feed on production.
     if (!isLocal) {
+      var poolLabel = titleMap[cat] || cat;
       var poolUrl =
         "/api/edge-pool?cat=" +
         encodeURIComponent(cat) +
         "&unified=1&label=" +
-        encodeURIComponent(cat);
+        encodeURIComponent(poolLabel);
       window.__tnPrefetchPool = {
         key: cat,
         unified: true,
+        at: Date.now(),
         promise: fetch(poolUrl, { credentials: "same-origin" })
           .then(function (r) {
             return r.ok ? r.json() : null;

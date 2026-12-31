@@ -77,6 +77,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   const isGatedCategory = feedKey === "a-rich-mans-news";
   const itemPathPrefix = pathPrefixProp ?? pathPrefixForCategoryKey(feedKey);
   const [currentPage, setCurrentPage] = useState(0);
+  const [loadedPage, setLoadedPage] = useState(0);
 
   const [items, setItems] = useState<FeedItem[]>(() => {
     if (isGatedCategory) return [];
@@ -97,6 +98,8 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
   const gatedAuthReady = isGatedCategory && authenticated;
   const mutatingCountRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
+  const itemsLengthRef = useRef(items.length);
+  itemsLengthRef.current = items.length;
 
   // Paint the first 20 headlines immediately (fills above-the-fold), then expand the rest on next frame.
   useEffect(() => {
@@ -109,12 +112,16 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
   useEffect(() => {
     const controller = new AbortController();
+    let requestSeq = 0;
     const cached = isGatedCategory ? undefined : readCachedFeed(mode, feedKey, currentPage);
     const hasFreshCache = Boolean(cached && Date.now() - cached.at < CLIENT_FEED_FRESH_MS);
 
     setPageError(null);
     if (cached) {
-      startTransition(() => setItems(cached.items));
+      startTransition(() => {
+        setItems(cached.items);
+        setLoadedPage(currentPage);
+      });
       setLoading(false);
     } else {
       setLoading(true);
@@ -122,6 +129,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
 
     const loadLatest = async (silent: boolean, forceFresh = false) => {
       if (mutatingCountRef.current > 0) return;
+      const seq = ++requestSeq;
       lastRefreshAtRef.current = Date.now();
       try {
         const token = gatedAuthReady ? await getAccessTokenRef.current() : null;
@@ -133,16 +141,19 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
           token,
           forceFresh,
         );
-        if (controller.signal.aborted || mutatingCountRef.current > 0) return;
+        if (controller.signal.aborted || mutatingCountRef.current > 0 || seq !== requestSeq) return;
         setPageError(null);
-        startTransition(() => setItems(data));
+        startTransition(() => {
+          setItems(data);
+          setLoadedPage(currentPage);
+        });
       } catch (err) {
-        if (isAbortError(err) || controller.signal.aborted) return;
-        if (!silent) {
+        if (isAbortError(err) || controller.signal.aborted || seq !== requestSeq) return;
+        if (!silent || itemsLengthRef.current === 0) {
           setPageError("Could not load stories right now. Please try again.");
         }
       } finally {
-        if (!silent && !controller.signal.aborted) setLoading(false);
+        if (!silent && !controller.signal.aborted && seq === requestSeq) setLoading(false);
       }
     };
 
@@ -153,14 +164,24 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     // Live SSE subscription on page 0 of public boards so new/deleted stories appear in real time (<300ms).
     let eventSource: EventSource | null = null;
     let sseConnected = false;
+    let hadStreamDisconnect = false;
+    let feedDebounceTimer: number | undefined;
     const canStream =
       currentPage === 0 &&
       !isGatedCategory &&
       typeof EventSource !== "undefined" &&
       import.meta.env.MODE !== "test";
 
+    const clearFeedDebounce = () => {
+      if (feedDebounceTimer !== undefined) {
+        window.clearTimeout(feedDebounceTimer);
+        feedDebounceTimer = undefined;
+      }
+    };
+
     const closeStream = () => {
       sseConnected = false;
+      clearFeedDebounce();
       if (eventSource) {
         eventSource.close();
         eventSource = null;
@@ -175,15 +196,38 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
           `${getApiBase()}/items/stream?cat=${encodeURIComponent(feedKey)}`,
         );
         es.onopen = () => {
+          const wasReconnect = hadStreamDisconnect;
           sseConnected = true;
+          hadStreamDisconnect = false;
+          if (wasReconnect && !controller.signal.aborted) {
+            markFeedMutated();
+            void loadLatest(true, true);
+          }
         };
         es.addEventListener("feed", () => {
           if (controller.signal.aborted) return;
           markFeedMutated();
-          void loadLatest(true, true);
+          clearFeedDebounce();
+          feedDebounceTimer = window.setTimeout(() => {
+            feedDebounceTimer = undefined;
+            if (!controller.signal.aborted) {
+              void loadLatest(true, true);
+            }
+          }, 500);
         });
         es.onerror = () => {
           sseConnected = false;
+          hadStreamDisconnect = true;
+          if (es.readyState === EventSource.CLOSED) {
+            try {
+              es.close();
+            } catch {
+              /* ignore */
+            }
+            if (eventSource === es) {
+              eventSource = null;
+            }
+          }
         };
         eventSource = es;
       } catch {
@@ -207,6 +251,9 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     const maybePoll = () => {
       if (controller.signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!eventSource && canStream) {
+        openStream();
+      }
       // When SSE is actively connected, skip redundant 20s polls unless 60s have elapsed as a safety net.
       const minGap = sseConnected ? 60_000 : FEED_POLL_INTERVAL_MS - 500;
       if (Date.now() - lastRefreshAtRef.current < minGap) return;
@@ -320,7 +367,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
     }
   };
 
-  const rankOffset = currentPage * FEED_PAGE_SIZE;
+  const rankOffset = loadedPage * FEED_PAGE_SIZE;
   const boardTitle = titleForCategory(feedKey);
 
   return (
@@ -340,11 +387,13 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
       ) : null}
       {!loading && !pageError && items.length === 0 ? (
         <div style={{ padding: "10px 16px", fontSize: "12px", color: "#666" }}>
-          {mode === "ask"
-            ? `No Ask ${boardTitle} posts yet.`
-            : mode === "show"
-              ? `No Show ${boardTitle} posts yet.`
-              : `No stories yet in ${boardTitle}.`}
+          {currentPage > 0
+            ? "No more stories."
+            : mode === "ask"
+              ? `No Ask ${boardTitle} posts yet.`
+              : mode === "show"
+                ? `No Show ${boardTitle} posts yet.`
+                : `No stories yet in ${boardTitle}.`}
         </div>
       ) : null}
       {pageError ? (
@@ -490,7 +539,7 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                   </td>
                 </tr>
                 <tr>
-                  <td colSpan={2}>
+                  <td>
                     <span
                       className="subline"
                       style={{
@@ -502,16 +551,20 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                         {item.points ?? 0} {(item.points ?? 0) === 1 ? "point" : "points"}
                       </span>{" "}
                       | by{" "}
-                      <Link
-                        className="cnUser"
-                        style={{ cursor: "pointer" }}
-                        to={`/user/${encodeURIComponent(String(item.author ?? ""))}`}
-                        onClick={() => {
-                          localStorage.setItem("SelectedUser", String(item.author ?? ""));
-                        }}
-                      >
-                        {item.author}
-                      </Link>{" "}
+                      {item.author ? (
+                        <Link
+                          className="cnUser"
+                          style={{ cursor: "pointer" }}
+                          to={`/user/${encodeURIComponent(String(item.author))}`}
+                          onClick={() => {
+                            localStorage.setItem("SelectedUser", String(item.author));
+                          }}
+                        >
+                          {item.author}
+                        </Link>
+                      ) : (
+                        <span className="cnUser">anon</span>
+                      )}{" "}
                       <span className="age" title={item.createdAt}>
                         | {timeSince(item.createdAt)}
                       </span>{" "}
@@ -567,7 +620,6 @@ const CategoryItemsFeed: React.FC<Props> = ({ categoryKey, mode, pathPrefix: pat
                 {(index + 1) % PANORAMA_FILM_REEL_EVERY_N_ROWS === 0 ? (
                   <tr style={{ width: "100%" }}>
                     <td
-                      colSpan={2}
                       style={{
                         width: "100%",
                         padding: 0,

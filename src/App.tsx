@@ -34,10 +34,14 @@ class RouteErrorBoundary extends Component<
     console.error("[RouteErrorBoundary] Route render error:", err, info);
     if (isChunkLoadError(err)) {
       const key = "tn_chunk_reload_at";
-      const last = Number(sessionStorage.getItem(key) || "0");
-      if (Date.now() - last > 15_000) {
-        sessionStorage.setItem(key, String(Date.now()));
-        window.location.reload();
+      try {
+        const last = Number(sessionStorage.getItem(key) || "0");
+        if (Date.now() - last > 15_000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        /* ignore restricted storage */
       }
     }
   }
@@ -99,7 +103,36 @@ const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 
 const FTDP_SENSITIVE_ROUTE_RE =
-  /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|crypto-profile-jobs)(\/|$)/i;
+  /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|user-comments|crypto-profile-jobs)(\/|$)/i;
+const FTDP_OPT_OUT_KEY = "tn_ftdp_opt_out";
+
+function isFtdpOptedOutClient(): boolean {
+  try {
+    if (typeof navigator !== "undefined") {
+      const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+      if (nav.globalPrivacyControl === true) return true;
+      if (nav.doNotTrack === "1" || nav.doNotTrack === "yes") return true;
+    }
+    if (typeof window !== "undefined") {
+      const win = window as Window & {
+        doNotTrack?: string;
+        __tnIsFtdpOptedOut?: () => boolean;
+      };
+      if (win.doNotTrack === "1") return true;
+      if (typeof win.__tnIsFtdpOptedOut === "function" && win.__tnIsFtdpOptedOut()) return true;
+      const raw = win.localStorage?.getItem(FTDP_OPT_OUT_KEY);
+      if (raw === "1" || raw === "true") return true;
+    }
+  } catch {
+    /* fail open on storage read error only if no browser privacy signal was set */
+  }
+  return false;
+}
+
+function LegacyCategoryRedirect({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={`${to}${search}${hash}`} replace />;
+}
 
 function App() {
   const location = useLocation();
@@ -113,7 +146,9 @@ function App() {
     if (typeof win.__tnSyncFtdpConsent === "function") {
       win.__tnSyncFtdpConsent(location.pathname);
     } else if (typeof win.FTDP?.setConsent === "function") {
-      win.FTDP.setConsent(FTDP_SENSITIVE_ROUTE_RE.test(location.pathname || "/") ? "0" : "15");
+      const shouldDisable =
+        isFtdpOptedOutClient() || FTDP_SENSITIVE_ROUTE_RE.test(location.pathname || "/");
+      win.FTDP.setConsent(shouldDisable ? "0" : "15");
     }
     if (typeof win.__tnSyncAnalyticsRoute === "function") {
       win.__tnSyncAnalyticsRoute(location.pathname);
@@ -126,11 +161,11 @@ function App() {
         <Route path="/" element={<TopNewsNetwork />} />
         <Route path="/denizen" element={<HubSectionPage hub="denizen" />} />
         <Route path="/degen" element={<HubSectionPage hub="degen" />} />
-        <Route path="/angel" element={<Navigate to="/denizen" replace />} />
-        <Route path="/demon" element={<Navigate to="/degen" replace />} />
+        <Route path="/angel" element={<LegacyCategoryRedirect to="/denizen" />} />
+        <Route path="/demon" element={<LegacyCategoryRedirect to="/degen" />} />
 
         {LEGACY_CATEGORY_REDIRECTS.map(({ from, to }) => (
-          <Route key={from} path={from} element={<Navigate to={to} replace />} />
+          <Route key={from} path={from} element={<LegacyCategoryRedirect to={to} />} />
         ))}
 
         <Route

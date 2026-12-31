@@ -3,7 +3,7 @@ import { usePrivy, useViewerSession } from "../assets/providers/authBridge";
 import { apiFetch } from "../lib/apiClient";
 import { pathPrefixForCategoryKey } from "../lib/categoryInstances";
 import { isGatedRichMansCategoryOrPath } from "../lib/gatedBoard";
-import { invalidateAllCachedFeeds } from "../lib/feedPrefetch";
+import { invalidateAllCachedFeeds, invalidateCachedItem } from "../lib/feedPrefetch";
 
 export interface ItemVoteAnchor {
   protocolCommentId?: string | null;
@@ -79,6 +79,7 @@ export function useItemVote<
           onServerItem(itemId, updated);
         }
         invalidateAllCachedFeeds();
+        invalidateCachedItem(itemId);
 
         // M-9 / L-13: Prefer server-authoritative item.category over current route pathPrefix,
         // defaulting legacy items with null category to "/crypto", and strictly skip private OG69 boards (C-1).

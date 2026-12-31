@@ -32,23 +32,97 @@ function countCommentTree(comment: LegacyComment): number {
   return comment.replies?.length ?? 0;
 }
 
+function collectAllCommentIds(
+  nodes: LegacyComment[],
+  out: Set<string> = new Set(),
+): Set<string> {
+  for (const node of nodes) {
+    if (node._id) out.add(node._id);
+    if (node.replyNodes?.length) {
+      collectAllCommentIds(node.replyNodes, out);
+    }
+  }
+  return out;
+}
+
+function hasCommentIdInTree(nodes: LegacyComment[], commentId: string): boolean {
+  for (const node of nodes) {
+    if (node._id === commentId) return true;
+    if (node.replyNodes?.length && hasCommentIdInTree(node.replyNodes, commentId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function adjustPointsInTree(
+  nodes: LegacyComment[],
+  commentId: string,
+  delta: number,
+): LegacyComment[] {
+  let changed = false;
+  const next = nodes.map((node) => {
+    const nextReplies = node.replyNodes?.length
+      ? adjustPointsInTree(node.replyNodes, commentId, delta)
+      : node.replyNodes;
+    if (node._id === commentId) {
+      changed = true;
+      return {
+        ...node,
+        points: node.points + delta,
+        ...(nextReplies !== node.replyNodes ? { replyNodes: nextReplies } : {}),
+      };
+    }
+    if (nextReplies !== node.replyNodes) {
+      changed = true;
+      return { ...node, replyNodes: nextReplies };
+    }
+    return node;
+  });
+  return changed ? next : nodes;
+}
+
+function applyPointDeltasToTree(
+  nodes: LegacyComment[],
+  deltas: Record<string, number>,
+): LegacyComment[] {
+  if (Object.keys(deltas).length === 0) return nodes;
+  return nodes.map((node) => {
+    const delta = deltas[node._id] ?? 0;
+    const nextReplies = node.replyNodes?.length
+      ? applyPointDeltasToTree(node.replyNodes, deltas)
+      : node.replyNodes;
+    if (delta === 0 && nextReplies === node.replyNodes) return node;
+    return {
+      ...node,
+      points: node.points + delta,
+      ...(nextReplies !== node.replyNodes ? { replyNodes: nextReplies } : {}),
+    };
+  });
+}
+
 function mergeOptimisticRepliesIntoTree(
   nodes: LegacyComment[],
   byParent: Record<string, LegacyComment[]>,
+  existingTreeIds: Set<string>,
 ): LegacyComment[] {
   if (Object.keys(byParent).length === 0) return nodes;
   return nodes.map((node) => {
     const existingChildren = node.replyNodes ?? [];
     const mappedChildren =
       existingChildren.length > 0
-        ? mergeOptimisticRepliesIntoTree(existingChildren, byParent)
+        ? mergeOptimisticRepliesIntoTree(existingChildren, byParent, existingTreeIds)
         : existingChildren;
     const extras = byParent[node._id];
     if (!extras || extras.length === 0) {
       return mappedChildren !== existingChildren ? { ...node, replyNodes: mappedChildren } : node;
     }
-    const existingIds = new Set(mappedChildren.map((c) => c._id));
-    const pending = extras.filter((r) => r._id && !existingIds.has(r._id));
+    const existingChildIds = new Set(mappedChildren.map((c) => c._id));
+    const pending = extras
+      .filter((r) => r._id && !existingChildIds.has(r._id) && !existingTreeIds.has(r._id))
+      .map((r) =>
+        mergeOptimisticRepliesIntoTree([r], byParent, existingTreeIds)[0] ?? r,
+      );
     if (pending.length === 0) {
       return mappedChildren !== existingChildren ? { ...node, replyNodes: mappedChildren } : node;
     }
@@ -57,6 +131,50 @@ function mergeOptimisticRepliesIntoTree(
       replyNodes: [...pending, ...mappedChildren],
     };
   });
+}
+
+export function mergeOptimisticThreadComments(input: {
+  indexerComments: LegacyComment[];
+  optimisticComments: LegacyComment[];
+  optimisticRootComments: LegacyComment[];
+  optimisticRepliesByParent: Record<string, LegacyComment[]>;
+  optimisticPointDeltas: Record<string, number>;
+  threadFilter: ThreadFilter;
+}): LegacyComment[] {
+  const {
+    indexerComments,
+    optimisticComments,
+    optimisticRootComments,
+    optimisticRepliesByParent,
+    optimisticPointDeltas,
+    threadFilter,
+  } = input;
+
+  // H-27: Prune optimistic replies & roots against ALL IDs anywhere in `indexerComments`.
+  const allIndexerIds = collectAllCommentIds(indexerComments);
+
+  let baseRoots = indexerComments;
+  if (threadFilter === "all") {
+    const seenRootIds = new Set(allIndexerIds);
+    const pendingRoots: LegacyComment[] = [];
+    for (const c of [...optimisticRootComments, ...optimisticComments]) {
+      if (!c?._id || seenRootIds.has(c._id)) continue;
+      seenRootIds.add(c._id);
+      pendingRoots.push(c);
+    }
+    if (pendingRoots.length > 0) {
+      baseRoots = [...pendingRoots, ...indexerComments];
+    }
+  }
+
+  // Merge optimistic replies across BOTH `indexerComments` and optimistic roots,
+  // then apply `optimisticPointDeltas` recursively across the full tree.
+  const withReplies = mergeOptimisticRepliesIntoTree(
+    baseRoots,
+    optimisticRepliesByParent,
+    allIndexerIds,
+  );
+  return applyPointDeltasToTree(withReplies, optimisticPointDeltas);
 }
 
 const SelectedItemComments: React.FC<{
@@ -98,6 +216,7 @@ const SelectedItemComments: React.FC<{
     () => initialCachedThread?.comments ?? [],
   );
   const [optimisticPointDeltas, setOptimisticPointDeltas] = useState<Record<string, number>>({});
+  const [optimisticRootComments, setOptimisticRootComments] = useState<LegacyComment[]>([]);
   const [optimisticRepliesByParent, setOptimisticRepliesByParent] = useState<
     Record<string, LegacyComment[]>
   >({});
@@ -154,6 +273,7 @@ const SelectedItemComments: React.FC<{
     setCollapsedIds(new Set());
     setReplyingToId(null);
     setOptimisticPointDeltas({});
+    setOptimisticRootComments([]);
     setOptimisticRepliesByParent({});
     const cached = !isPrivateBoard
       ? readCachedItemThread(resolvedPathPrefix, routeItemId, {
@@ -269,33 +389,68 @@ const SelectedItemComments: React.FC<{
     localRefresh,
   ]);
 
+  // H-27: Prune optimistic replies & local root creations once their IDs land anywhere in `indexerComments`.
+  useEffect(() => {
+    if (indexerComments.length === 0) return;
+    const allIndexerIds = collectAllCommentIds(indexerComments);
+    setOptimisticRootComments((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((c) => c._id && !allIndexerIds.has(c._id));
+      return next.length === prev.length ? prev : next;
+    });
+    setOptimisticRepliesByParent((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, LegacyComment[]> = {};
+      for (const k of keys) {
+        const filtered = (prev[k] ?? []).filter((r) => r._id && !allIndexerIds.has(r._id));
+        if (filtered.length !== (prev[k] ?? []).length) changed = true;
+        if (filtered.length > 0) next[k] = filtered;
+      }
+      return changed ? next : prev;
+    });
+  }, [indexerComments]);
+
   const handleOptimisticReplyPosted = useCallback((parentId: string | null, created?: LegacyComment) => {
-    if (created && parentId) {
-      setOptimisticRepliesByParent((prev) => {
-        const cur = prev[parentId] ?? [];
-        return {
-          ...prev,
-          [parentId]: [created, ...cur.filter((r) => r._id !== created._id)],
-        };
-      });
+    if (created) {
+      if (parentId) {
+        setOptimisticRepliesByParent((prev) => {
+          const cur = prev[parentId] ?? [];
+          return {
+            ...prev,
+            [parentId]: [created, ...cur.filter((r) => r._id !== created._id)],
+          };
+        });
+      } else {
+        setOptimisticRootComments((prev) => [
+          created,
+          ...prev.filter((c) => c._id !== created._id),
+        ]);
+      }
     }
     setLocalRefresh((n) => n + 1);
   }, []);
 
-  const comments = useMemo(() => {
-    const withReplies = mergeOptimisticRepliesIntoTree(indexerComments, optimisticRepliesByParent);
-    if (threadFilter !== "all" || optimisticComments.length === 0) {
-      return withReplies;
-    }
-    const fetchedIds = new Set(withReplies.map((c) => c._id));
-    const pending = optimisticComments
-      .filter((c) => c._id && !fetchedIds.has(c._id))
-      .map((c) => {
-        const delta = optimisticPointDeltas[c._id] ?? 0;
-        return delta !== 0 ? { ...c, points: c.points + delta } : c;
-      });
-    return [...pending, ...withReplies];
-  }, [indexerComments, optimisticComments, optimisticPointDeltas, optimisticRepliesByParent, threadFilter]);
+  const comments = useMemo(
+    () =>
+      mergeOptimisticThreadComments({
+        indexerComments,
+        optimisticComments,
+        optimisticRootComments,
+        optimisticRepliesByParent,
+        optimisticPointDeltas,
+        threadFilter,
+      }),
+    [
+      indexerComments,
+      optimisticComments,
+      optimisticRootComments,
+      optimisticPointDeltas,
+      optimisticRepliesByParent,
+      threadFilter,
+    ],
+  );
 
   useEffect(() => {
     if (!threadLoaded || threadFilter !== "all" || !onTotalCountChangeRef.current) return;
@@ -316,10 +471,8 @@ const SelectedItemComments: React.FC<{
   indexerCommentsRef.current = indexerComments;
 
   const adjustCommentPoints = useCallback((commentId: string, delta: number) => {
-    if (indexerCommentsRef.current.some((c) => c._id === commentId)) {
-      setIndexerComments((prev) =>
-        prev.map((c) => (c._id === commentId ? { ...c, points: c.points + delta } : c)),
-      );
+    if (hasCommentIdInTree(indexerCommentsRef.current, commentId)) {
+      setIndexerComments((prev) => adjustPointsInTree(prev, commentId, delta));
     } else {
       setOptimisticPointDeltas((cur) => ({
         ...cur,
@@ -483,6 +636,7 @@ const SelectedItemComments: React.FC<{
                   hiddenCount={hiddenCount}
                   onToggleCollapse={toggleCollapse}
                   showTipButton
+                  isPrivateBoard={isPrivateComment}
                   bounty={threadBounty}
                   canAwardBounty={canAwardBounty}
                   onBountyAwarded={handleBountyAwarded}
@@ -513,20 +667,24 @@ const SelectedItemComments: React.FC<{
                           </a>
                         </u>
                       </p>
-                      {replyingToId === comment._id ? (
-                        <InlineReplyBox
-                          parentId={comment.isLegacy && !isPrivateComment ? null : comment._id}
-                          parentAuthor={comment.author}
-                          parentAuthorWallet={comment.authorOwnerWallet || comment.authorWallet}
-                          itemId={resolvedItemId}
-                          pathPrefix={resolvedPathPrefix}
-                          onCancel={() => setReplyingToId(null)}
-                          onSuccess={(created) => {
-                            setReplyingToId(null);
-                            handleOptimisticReplyPosted(comment._id, created);
-                          }}
-                        />
-                      ) : null}
+                      {replyingToId === comment._id ? (() => {
+                        const effectiveParentId =
+                          comment.isLegacy && !isPrivateComment ? null : comment._id;
+                        return (
+                          <InlineReplyBox
+                            parentId={effectiveParentId}
+                            parentAuthor={comment.author}
+                            parentAuthorWallet={comment.authorOwnerWallet || comment.authorWallet}
+                            itemId={resolvedItemId}
+                            pathPrefix={resolvedPathPrefix}
+                            onCancel={() => setReplyingToId(null)}
+                            onSuccess={(created) => {
+                              setReplyingToId(null);
+                              handleOptimisticReplyPosted(effectiveParentId, created);
+                            }}
+                          />
+                        );
+                      })() : null}
                     </div>
                   </div>
                 </>
@@ -543,6 +701,7 @@ const SelectedItemComments: React.FC<{
                   onReplyPosted={(parentId, created) =>
                     handleOptimisticReplyPosted(parentId ?? null, created)
                   }
+                  onAdjustPoints={adjustCommentPoints}
                   onBountyAwarded={handleBountyAwarded}
                 />
               </div>

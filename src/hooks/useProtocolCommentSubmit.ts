@@ -12,7 +12,11 @@ import {
   type LegacyComment,
 } from "../lib/commentProtocol/adapter";
 import { solanaSignTransactionFromWallet } from "../lib/commentProtocol/wallet";
-import { selectSolanaWallet } from "../lib/usdcTransfers";
+import {
+  getLinkedWalletAddressesForChain,
+  isWalletAddressLinkedForChain,
+  selectSolanaWallet,
+} from "../lib/usdcTransfers";
 import { detectWalletChain } from "../lib/walletNormalize";
 
 export interface SubmitProtocolCommentInput {
@@ -35,11 +39,22 @@ function getSolanaWallets(wallets: WalletLike[]): WalletLike[] {
 /**
  * Selects the best Solana wallet for direct `signMessage` fallback:
  * prefers a live connected `solanaWallets` entry (`signerSource === "live"`, e.g. embedded
- * or actively connected external wallet) and returns `null` rather than falling back to a
- * disconnected external wallet synthesized from `user.linkedAccounts` (`signerSource === "linked"`).
+ * or actively connected linked external wallet), strictly excluding unlinked browser extensions
+ * (H-10), and returns `null` rather than falling back to a disconnected external wallet
+ * synthesized from `user.linkedAccounts` (`signerSource === "linked"`).
  */
-export function selectConnectedSolanaFallbackWallet(wallets: WalletLike[]): WalletLike | null {
-  const solWallets = getSolanaWallets(wallets);
+export function selectConnectedSolanaFallbackWallet(
+  wallets: WalletLike[],
+  allowedAddresses?: readonly string[],
+): WalletLike | null {
+  const solWallets = getSolanaWallets(wallets).filter((w) => {
+    if (w.isEmbedded) return true;
+    const addr = (w.address || w.walletAddress || "").trim();
+    if (allowedAddresses !== undefined) {
+      return isWalletAddressLinkedForChain("solana", addr, allowedAddresses);
+    }
+    return w.isLinkedAccount !== false;
+  });
   if (solWallets.length === 0) return null;
   const connectedEmbedded = solWallets.find(
     (w) => w.isEmbedded && w.signerSource === "live",
@@ -116,8 +131,25 @@ export function useProtocolCommentSubmit() {
           });
         }
 
-        const primarySolanaWallet = selectSolanaWallet(wallets);
-        const fallbackSolanaWallet = selectConnectedSolanaFallbackWallet(wallets);
+        // H-10: Restrict Solana wallet selection strictly to linked/embedded accounts so
+        // auto-connected unlinked browser extensions never hijack `ownerWallet` or signing fallback.
+        const linkedSolAddrs = getLinkedWalletAddressesForChain(user, wallets, "solana");
+        const authorizedSolWallets = wallets.filter((w) => {
+          const addr = (w.address || w.walletAddress || "").trim();
+          if (!addr || detectWalletChain(addr, w.chainType) !== "solana") return false;
+          return (
+            Boolean(w.isEmbedded) ||
+            isWalletAddressLinkedForChain("solana", addr, linkedSolAddrs)
+          );
+        });
+        const primarySolanaWallet =
+          linkedSolAddrs.length > 0
+            ? selectSolanaWallet(authorizedSolWallets, linkedSolAddrs)
+            : null;
+        const fallbackSolanaWallet = selectConnectedSolanaFallbackWallet(
+          authorizedSolWallets,
+          linkedSolAddrs,
+        );
 
         // L-V3-8: Keep `primarySolanaWallet` solely for `ownerWallet` metadata; pass ONLY a live
         // connected wallet as the direct-signing fallback address so `adapter.ts` invokes `ensureWallet()`.
@@ -199,7 +231,7 @@ export function useProtocolCommentSubmit() {
       ready,
       resolveUsername,
       signMessage,
-      user?.id,
+      user,
       wallets,
     ],
   );

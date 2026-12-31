@@ -86,4 +86,35 @@ describe("mergeGlobalLeaderboards (M-9 L1 + Legacy leaderboard merge)", () => {
 
     expect(merged.byKarma[0]).toMatchObject({ username: "alice", karma: 120 });
   });
+
+  it("M-16: returns empty byTipsEarned when no users have earned tips (no $0.00 fallback)", () => {
+    const noTipsLegacy: GlobalLeaderboardPayload = {
+      byReputation: [
+        {
+          username: "whale",
+          reputationUsdc: 100_000,
+          karma: 50,
+          totalTipsEarnedUsdc: 0,
+          og69Verified: true,
+          createdAt: "2026-01-02T00:00:00.000Z",
+        },
+      ],
+      byKarma: [],
+      byTipsEarned: [],
+    };
+    const l1Raw = {
+      leaderboard: [
+        {
+          username: "bob",
+          reputationMicroUsdc: "20000000",
+          totalTipsEarnedMicroUsdc: "0",
+          karma: 10,
+        },
+      ],
+    };
+
+    const merged = mergeGlobalLeaderboards(noTipsLegacy, l1Raw);
+    expect(merged.byReputation.length).toBe(2);
+    expect(merged.byTipsEarned).toEqual([]);
+  });
 });

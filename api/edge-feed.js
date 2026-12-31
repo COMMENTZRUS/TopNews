@@ -85,7 +85,7 @@ export default async function handler(req) {
     });
   }
 
-  if (cat && !/^[a-z0-9-]+$/i.test(cat)) {
+  if (cat && (cat.length > 64 || !/^[a-z0-9-]+$/i.test(cat))) {
     return new Response(JSON.stringify({ error: "Invalid category" }), {
       status: 400,
       headers: {
@@ -113,8 +113,9 @@ export default async function handler(req) {
     );
 
     if (!upstream.ok) {
+      const status = upstream.status >= 300 && upstream.status < 400 ? 502 : upstream.status;
       return new Response(JSON.stringify({ error: "Upstream feed error" }), {
-        status: upstream.status,
+        status,
         headers: {
           ...JSON_SECURITY_HEADERS,
           "Cache-Control": "no-store",
@@ -122,11 +123,34 @@ export default async function handler(req) {
       });
     }
 
+    const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
     const body = await upstream.text();
+    if (!contentType.includes("application/json")) {
+      return new Response(JSON.stringify({ error: "Invalid upstream feed content type" }), {
+        status: 502,
+        headers: {
+          ...JSON_SECURITY_HEADERS,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    try {
+      JSON.parse(body);
+    } catch {
+      return new Response(JSON.stringify({ error: "Invalid upstream feed JSON" }), {
+        status: 502,
+        headers: {
+          ...JSON_SECURITY_HEADERS,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     const upstreamCache = (upstream.headers.get("cache-control") || "").toLowerCase();
     const countsIncomplete =
       upstream.headers.get("x-feed-counts-complete") === "0" ||
-      upstreamCache.includes("no-store");
+      upstreamCache.includes("no-store") ||
+      upstreamCache.includes("private");
 
     if (countsIncomplete) {
       return new Response(body, {

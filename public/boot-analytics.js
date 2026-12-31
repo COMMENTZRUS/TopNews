@@ -2,7 +2,7 @@
   var GA_ID = "G-XLSN4GZ9PP";
   var CLARITY_ID = "zu7svit9op";
   var SENSITIVE_ROUTE_RE =
-    /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|crypto-profile-jobs)(\/|$)/i;
+    /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|user-comments|crypto-profile-jobs)(\/|$)/i;
   var STRIP_QUERY_PARAMS = ["code", "state", "stripe_session_id"];
   var gaConfigured = false;
   var clarityLoaded = false;

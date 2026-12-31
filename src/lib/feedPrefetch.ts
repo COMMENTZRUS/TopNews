@@ -27,6 +27,8 @@ export type FeedItem = {
 
 export const FEED_PAGE_SIZE = 60;
 export const CLIENT_FEED_FRESH_MS = 3_000;
+export const BOOT_PREFETCH_TTL_MS = 15_000;
+export const MAX_MEMORY_FEED_ENTRIES = 24;
 const CLIENT_FEED_STALE_MS = 10 * 60_000;
 const ITEM_DETAIL_CACHE_FRESH_MS = 30_000;
 const ITEM_DETAIL_CACHE_STALE_MS = 5 * 60_000;
@@ -51,12 +53,25 @@ type CachedFeedEntry = {
 type EarlyPrefetchHandle = {
   key: string;
   fresh?: boolean;
+  at?: number;
   promise: Promise<FeedItem[] | null>;
 };
 
 let memoryFeedDirtyUntil = 0;
+let mutationGen = 0;
+
+export function getFeedMutationGen(): number {
+  return mutationGen;
+}
+
+export function isBootPrefetchFresh(at?: number): boolean {
+  if (typeof at !== "number" || !Number.isFinite(at)) return true;
+  return Date.now() - at <= BOOT_PREFETCH_TTL_MS;
+}
 
 export function markFeedMutated(windowMs = FEED_DIRTY_WINDOW_MS): void {
+  mutationGen += 1;
+  inFlightFeedRequests.clear();
   const until = Date.now() + windowMs;
   if (until > memoryFeedDirtyUntil) memoryFeedDirtyUntil = until;
   if (typeof window !== "undefined") {
@@ -94,6 +109,7 @@ declare global {
     __tnPrefetchFeed?: EarlyPrefetchHandle;
     __tnPrefetchItem?: {
       id: string;
+      at?: number;
       promise: Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null>;
     };
   }
@@ -101,6 +117,46 @@ declare global {
 
 const memoryFeedCache = new Map<string, CachedFeedEntry>();
 const inFlightFeedRequests = new Map<string, Promise<FeedItem[]>>();
+const sessionFeedTimestamps = new Map<string, number>();
+let sessionTimestampsHydrated = false;
+let trackedSessionStorage: Storage | null = null;
+
+function ensureSessionTimestampIndex(storage: Storage): void {
+  if (trackedSessionStorage !== storage) {
+    trackedSessionStorage = storage;
+    sessionFeedTimestamps.clear();
+    sessionTimestampsHydrated = false;
+  }
+  if (sessionTimestampsHydrated) return;
+  sessionTimestampsHydrated = true;
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k && k.startsWith(SESSION_STORAGE_PREFIX)) {
+      try {
+        const parsed = JSON.parse(storage.getItem(k) || "{}") as { at?: number };
+        sessionFeedTimestamps.set(k, Number(parsed.at || 0));
+      } catch {
+        sessionFeedTimestamps.set(k, 0);
+      }
+    }
+  }
+}
+
+function setMemoryFeedCache(key: string, entry: CachedFeedEntry): void {
+  if (memoryFeedCache.has(key)) {
+    memoryFeedCache.delete(key);
+  }
+  memoryFeedCache.set(key, entry);
+  while (memoryFeedCache.size > MAX_MEMORY_FEED_ENTRIES) {
+    const oldestKey = memoryFeedCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    memoryFeedCache.delete(oldestKey);
+  }
+}
+
+export function getMemoryFeedCacheSize(): number {
+  return memoryFeedCache.size;
+}
 
 export function feedCacheKey(
   mode: CategoryItemsListMode,
@@ -117,14 +173,17 @@ function isGatedCategoryKey(categoryKey: string): boolean {
 function readSessionFeed(key: string): CachedFeedEntry | undefined {
   if (typeof window === "undefined") return undefined;
   try {
-    const raw = window.sessionStorage.getItem(`${SESSION_STORAGE_PREFIX}${key}`);
+    const storage = window.sessionStorage;
+    const fullKey = `${SESSION_STORAGE_PREFIX}${key}`;
+    const raw = storage.getItem(fullKey);
     if (!raw) return undefined;
     const parsed = JSON.parse(raw) as CachedFeedEntry;
     if (!parsed || !Array.isArray(parsed.items) || typeof parsed.at !== "number") {
       return undefined;
     }
     if (Date.now() - parsed.at > CLIENT_FEED_STALE_MS) {
-      window.sessionStorage.removeItem(`${SESSION_STORAGE_PREFIX}${key}`);
+      storage.removeItem(fullKey);
+      sessionFeedTimestamps.delete(fullKey);
       return undefined;
     }
     return parsed;
@@ -137,26 +196,19 @@ function writeSessionFeed(key: string, entry: CachedFeedEntry): void {
   if (typeof window === "undefined") return;
   try {
     const storage = window.sessionStorage;
+    ensureSessionTimestampIndex(storage);
     const fullKey = `${SESSION_STORAGE_PREFIX}${key}`;
-    const feedKeys: Array<{ k: string; at: number }> = [];
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (k && k.startsWith(SESSION_STORAGE_PREFIX) && k !== fullKey) {
-        try {
-          const parsed = JSON.parse(storage.getItem(k) || "{}") as { at?: number };
-          feedKeys.push({ k, at: Number(parsed.at || 0) });
-        } catch {
-          feedKeys.push({ k, at: 0 });
-        }
-      }
-    }
-    if (feedKeys.length >= MAX_SESSION_ENTRIES) {
-      feedKeys.sort((a, b) => a.at - b.at);
+    sessionFeedTimestamps.delete(fullKey);
+    if (sessionFeedTimestamps.size >= MAX_SESSION_ENTRIES) {
+      const feedKeys = Array.from(sessionFeedTimestamps.entries()).sort((a, b) => a[1] - b[1]);
       for (let i = 0; i <= feedKeys.length - MAX_SESSION_ENTRIES; i++) {
-        storage.removeItem(feedKeys[i].k);
+        const evictKey = feedKeys[i][0];
+        storage.removeItem(evictKey);
+        sessionFeedTimestamps.delete(evictKey);
       }
     }
     storage.setItem(fullKey, JSON.stringify(entry));
+    sessionFeedTimestamps.set(fullKey, entry.at);
   } catch {
     /* quota or private mode */
   }
@@ -170,12 +222,17 @@ export function readCachedFeed(
   if (isGatedCategoryKey(categoryKey)) return undefined;
   const key = feedCacheKey(mode, categoryKey, pageNum);
   const mem = memoryFeedCache.get(key);
-  if (mem && Date.now() - mem.at <= CLIENT_FEED_STALE_MS) {
-    return mem;
+  if (mem) {
+    if (Date.now() - mem.at <= CLIENT_FEED_STALE_MS) {
+      memoryFeedCache.delete(key);
+      memoryFeedCache.set(key, mem);
+      return mem;
+    }
+    memoryFeedCache.delete(key);
   }
   const persisted = readSessionFeed(key);
   if (persisted) {
-    memoryFeedCache.set(key, persisted);
+    setMemoryFeedCache(key, persisted);
     return persisted;
   }
   return undefined;
@@ -190,7 +247,7 @@ export function writeCachedFeed(
   if (isGatedCategoryKey(categoryKey)) return;
   const key = feedCacheKey(mode, categoryKey, pageNum);
   const entry: CachedFeedEntry = { items, at: Date.now() };
-  memoryFeedCache.set(key, entry);
+  setMemoryFeedCache(key, entry);
   writeSessionFeed(key, entry);
 }
 
@@ -204,7 +261,9 @@ export function invalidateCachedFeed(
   markFeedMutated();
   if (typeof window !== "undefined") {
     try {
-      window.sessionStorage.removeItem(`${SESSION_STORAGE_PREFIX}${key}`);
+      const fullKey = `${SESSION_STORAGE_PREFIX}${key}`;
+      window.sessionStorage.removeItem(fullKey);
+      sessionFeedTimestamps.delete(fullKey);
     } catch {
       /* ignore */
     }
@@ -213,10 +272,13 @@ export function invalidateCachedFeed(
 
 export function invalidateAllCachedFeeds(): void {
   memoryFeedCache.clear();
+  sessionFeedTimestamps.clear();
   markFeedMutated();
   if (typeof window !== "undefined") {
     try {
       const storage = window.sessionStorage;
+      trackedSessionStorage = storage;
+      sessionTimestampsHydrated = true;
       const toRemove: string[] = [];
       for (let i = 0; i < storage.length; i++) {
         const k = storage.key(i);
@@ -256,7 +318,7 @@ export function prependItemToCachedFeeds(categoryKey: string, item: FeedItem): v
       items: [item, ...deduped].slice(0, FEED_PAGE_SIZE),
       at: Date.now() - CLIENT_FEED_FRESH_MS - 1,
     };
-    memoryFeedCache.set(key, entry);
+    setMemoryFeedCache(key, entry);
     writeSessionFeed(key, entry);
   }
 }
@@ -298,30 +360,9 @@ export async function fetchFeedPage(
   const dirty = forceFresh || isFeedDirty();
   const inFlightKey = dirty ? `${cacheKey}:fresh` : cacheKey;
   const canShareInFlight = !isGated && !accessToken;
+  const startGen = mutationGen;
 
-  // 1. Consume early inline HTML prefetch promise if it matches this exact public feed!
-  if (
-    !isGated &&
-    typeof window !== "undefined" &&
-    window.__tnPrefetchFeed?.key === cacheKey &&
-    (!dirty || window.__tnPrefetchFeed.fresh)
-  ) {
-    const early = window.__tnPrefetchFeed;
-    window.__tnPrefetchFeed = undefined;
-    try {
-      const earlyItems = await early.promise;
-      if (Array.isArray(earlyItems)) {
-        writeCachedFeed(mode, categoryKey, safePage, earlyItems);
-        return earlyItems;
-      }
-    } catch {
-      /* fall through to standard fetch */
-    }
-  }
-
-  // 2. Deduplicate concurrent in-flight fetches for public feeds (e.g. hover prefetch + StrictMode mount).
-  // Shared public requests deliberately omit individual caller AbortSignals so caller #1 unmounting
-  // cannot abort a shared request awaited by caller #2.
+  // 1. Deduplicate concurrent in-flight fetches (including early boot-prefetch wrappers).
   if (canShareInFlight) {
     const existing = inFlightFeedRequests.get(inFlightKey);
     if (existing) {
@@ -366,7 +407,7 @@ export async function fetchFeedPage(
         const items = countsComplete
           ? rawItems
           : preserveKnownCommentCounts(rawItems, existingCached);
-        if (!isGated && countsComplete) {
+        if (!isGated && countsComplete && startGen === mutationGen) {
           writeCachedFeed(mode, categoryKey, safePage, items);
         }
         return items;
@@ -391,7 +432,7 @@ export async function fetchFeedPage(
           const items = countsComplete
             ? rawItems
             : preserveKnownCommentCounts(rawItems, existingCached);
-          if (countsComplete) {
+          if (countsComplete && startGen === mutationGen) {
             writeCachedFeed(mode, categoryKey, safePage, items);
           }
           return items;
@@ -420,24 +461,59 @@ export async function fetchFeedPage(
       if (!response.ok) throw new Error(`Error: ${response.status}`);
       const data = (await response.json()) as FeedItem[];
       const items = Array.isArray(data) ? data : [];
-      if (!isGated) writeCachedFeed(mode, categoryKey, safePage, items);
+      if (!isGated && startGen === mutationGen) {
+        writeCachedFeed(mode, categoryKey, safePage, items);
+      }
       return items;
     } catch (error) {
       if ((error as { name?: string })?.name === "AbortError") throw error;
       console.error("Fetch error:", error);
-      return [];
+      throw error;
     }
   };
 
+  // 2. Consume early inline HTML prefetch promise if it matches this exact public feed and is fresh (< 15s)!
+  let earlyCandidate: EarlyPrefetchHandle | undefined;
+  if (!isGated && typeof window !== "undefined" && window.__tnPrefetchFeed) {
+    if (!isBootPrefetchFresh(window.__tnPrefetchFeed.at)) {
+      window.__tnPrefetchFeed = undefined;
+    } else if (
+      window.__tnPrefetchFeed.key === cacheKey &&
+      (!dirty || window.__tnPrefetchFeed.fresh)
+    ) {
+      earlyCandidate = window.__tnPrefetchFeed;
+      window.__tnPrefetchFeed = undefined;
+    }
+  }
+
+  const execute = async (): Promise<FeedItem[]> => {
+    if (earlyCandidate) {
+      try {
+        const earlyItems = await earlyCandidate.promise;
+        if (Array.isArray(earlyItems)) {
+          if (startGen === mutationGen) {
+            writeCachedFeed(mode, categoryKey, safePage, earlyItems);
+          }
+          return earlyItems;
+        }
+      } catch {
+        /* fall through to standard fetch */
+      }
+    }
+    return runFetch();
+  };
+
   if (canShareInFlight) {
-    const p = runFetch().finally(() => {
-      inFlightFeedRequests.delete(inFlightKey);
+    const p = execute().finally(() => {
+      if (inFlightFeedRequests.get(inFlightKey) === p) {
+        inFlightFeedRequests.delete(inFlightKey);
+      }
     });
     inFlightFeedRequests.set(inFlightKey, p);
     return p;
   }
 
-  return runFetch();
+  return execute();
 }
 
 /**
@@ -535,35 +611,44 @@ export function isItemCacheFresh(entry: CachedItemDetail | undefined): boolean {
 /** Fetch public item detail with early boot-prefetch consumption, deduplication, and short RAM caching. */
 export async function fetchPublicItemDetail(
   itemId: string,
-  signal?: AbortSignal,
+  _signal?: AbortSignal,
 ): Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null> {
   const id = (itemId || "").trim();
   if (!id) return null;
 
-  if (typeof window !== "undefined" && window.__tnPrefetchItem?.id === id) {
-    const early = window.__tnPrefetchItem;
-    window.__tnPrefetchItem = undefined;
-    try {
-      const earlyItem = await early.promise;
-      if (earlyItem && !isGatedCategoryKey(String(earlyItem.category || ""))) {
-        seedCachedItem(earlyItem, true);
-        return earlyItem;
-      }
-    } catch {
-      /* fall through to standard fetch */
-    }
-  }
-
   const existing = inFlightItemRequests.get(id);
   if (existing) return existing;
 
+  let earlyCandidate: Window["__tnPrefetchItem"];
+  if (typeof window !== "undefined" && window.__tnPrefetchItem) {
+    if (!isBootPrefetchFresh(window.__tnPrefetchItem.at)) {
+      window.__tnPrefetchItem = undefined;
+    } else if (window.__tnPrefetchItem.id === id) {
+      earlyCandidate = window.__tnPrefetchItem;
+      window.__tnPrefetchItem = undefined;
+    }
+  }
+
   const base = getApiBase();
-  const promise = fetch(`${base}/items/${encodeURIComponent(id)}`, {
-    method: "GET",
-    cache: "default",
-    signal,
-  })
-    .then(async (res) => {
+  // Shared public item requests intentionally omit per-caller AbortSignals so caller #1
+  // unmounting (e.g. hover prefetch or React StrictMode) never aborts caller #2.
+  const promise = (async () => {
+    if (earlyCandidate) {
+      try {
+        const earlyItem = await earlyCandidate.promise;
+        if (earlyItem && !isGatedCategoryKey(String(earlyItem.category || ""))) {
+          seedCachedItem(earlyItem, true);
+          return earlyItem;
+        }
+      } catch {
+        /* fall through to standard fetch */
+      }
+    }
+    try {
+      const res = await fetch(`${base}/items/${encodeURIComponent(id)}`, {
+        method: "GET",
+        cache: "default",
+      });
       if (!res.ok) return null;
       const data = (await res.json().catch(() => null)) as
         | (FeedItem & { text?: string; bountyWinnerCommentId?: string | null })
@@ -572,13 +657,14 @@ export async function fetchPublicItemDetail(
         seedCachedItem(data, true);
       }
       return data;
-    })
-    .catch(() => null)
-    .finally(() => {
-      if (inFlightItemRequests.get(id) === promise) {
-        inFlightItemRequests.delete(id);
-      }
-    });
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    if (inFlightItemRequests.get(id) === promise) {
+      inFlightItemRequests.delete(id);
+    }
+  });
 
   inFlightItemRequests.set(id, promise);
   return promise;

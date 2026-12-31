@@ -173,16 +173,27 @@ function mergeUnifiedPool(l1Json, legacyJson, categoryKey, boardTitle) {
           safeBigInt(p.totalDistributedMicroUsdc) + safeBigInt(legP?.totalDistributedMicroUsdc)
         ).toString(),
         minActivationMicroUsdc: p.minActivationMicroUsdc ?? "1000000",
-        solanaSplitterProgramId: p.solanaSplitterProgramId ?? null,
-        solanaSplitterPda: p.solanaSplitterPda ?? null,
-        solanaVaultAta: p.solanaSplitterPda ? p.solanaDepositAta ?? null : null,
-        solanaSplitterVaultAta: p.solanaSplitterVaultAta ?? null,
-        solanaReserveAddress: p.solanaReserveAddress ?? p.solanaDepositOwner ?? null,
-        solanaRevenueAddress: p.solanaRevenueAddress ?? null,
-        solanaUsdcMint: p.solanaUsdcMint,
-        ethReserveAddress: p.ethReserveAddress ?? p.ethDepositAddress ?? null,
-        ethRevenueAddress: p.ethRevenueAddress ?? null,
-        ethereumUsdcContract: p.ethUsdcAddress,
+        solanaSplitterProgramId: p.solanaSplitterProgramId ?? legP?.solanaSplitterProgramId ?? null,
+        solanaSplitterPda: p.solanaSplitterPda ?? legP?.solanaSplitterPda ?? null,
+        solanaVaultAta:
+          (p.solanaSplitterPda ? p.solanaDepositAta ?? p.solanaSplitterVaultAta ?? null : null) ??
+          legP?.solanaVaultAta ??
+          legP?.solanaSplitterVaultAta ??
+          null,
+        solanaSplitterVaultAta:
+          p.solanaSplitterVaultAta ??
+          (p.solanaSplitterPda ? p.solanaDepositAta ?? null : null) ??
+          legP?.solanaSplitterVaultAta ??
+          legP?.solanaVaultAta ??
+          null,
+        solanaReserveAddress:
+          p.solanaReserveAddress ?? p.solanaDepositOwner ?? legP?.solanaReserveAddress ?? null,
+        solanaRevenueAddress: p.solanaRevenueAddress ?? legP?.solanaRevenueAddress ?? null,
+        solanaUsdcMint: p.solanaUsdcMint ?? legP?.solanaUsdcMint,
+        ethReserveAddress:
+          p.ethReserveAddress ?? p.ethDepositAddress ?? legP?.ethReserveAddress ?? null,
+        ethRevenueAddress: p.ethRevenueAddress ?? legP?.ethRevenueAddress ?? null,
+        ethereumUsdcContract: p.ethUsdcAddress ?? legP?.ethereumUsdcContract,
       },
       epochDate: l1Json.epochDate ?? legacyJson?.epochDate ?? "",
       leaderboard,
@@ -222,7 +233,7 @@ export default async function handler(req) {
   const unified = reqUrl.searchParams.get("unified") === "1";
   const label = (reqUrl.searchParams.get("label") || cat).trim().slice(0, 64);
 
-  if (!cat || !/^[a-z0-9-]+$/i.test(cat)) {
+  if (!cat || cat.length > 64 || !/^[a-z0-9-]+$/i.test(cat)) {
     return new Response(JSON.stringify({ error: "Invalid category" }), {
       status: 400,
       headers: {
@@ -266,8 +277,23 @@ export default async function handler(req) {
 
       const l1Json = l1Res?.ok ? await l1Res.json().catch(() => null) : null;
       const legacyJson = legacyRes?.ok ? await legacyRes.json().catch(() => null) : null;
+      const l1Cache = (l1Res?.headers?.get?.("cache-control") || "").toLowerCase();
+      const legacyCache = (legacyRes?.headers?.get?.("cache-control") || "").toLowerCase();
+      const upstreamNoStore =
+        l1Cache.includes("private") ||
+        l1Cache.includes("no-store") ||
+        legacyCache.includes("private") ||
+        legacyCache.includes("no-store");
       const isPartial = !l1Json?.pool || !legacyJson?.pool;
-      const cacheHeaders = isPartial ? PARTIAL_NO_CACHE_HEADERS : CDN_CACHE_HEADERS;
+      const cacheHeaders = isPartial
+        ? PARTIAL_NO_CACHE_HEADERS
+        : upstreamNoStore
+          ? {
+              "Cache-Control": "no-store",
+              "CDN-Cache-Control": "no-store",
+              "Vercel-CDN-Cache-Control": "no-store",
+            }
+          : CDN_CACHE_HEADERS;
 
       if (l1Json?.pool) {
         const payload = mergeUnifiedPool(l1Json, legacyJson, cat, label);
@@ -307,8 +333,9 @@ export default async function handler(req) {
     );
 
     if (!upstream.ok) {
+      const status = upstream.status >= 300 && upstream.status < 400 ? 502 : upstream.status;
       return new Response(JSON.stringify({ error: "Upstream pool error" }), {
-        status: upstream.status,
+        status,
         headers: {
           ...JSON_SECURITY_HEADERS,
           "Cache-Control": "no-store",
@@ -316,12 +343,45 @@ export default async function handler(req) {
       });
     }
 
+    const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
     const body = await upstream.text();
+    if (!contentType.includes("application/json")) {
+      return new Response(JSON.stringify({ error: "Invalid upstream pool content type" }), {
+        status: 502,
+        headers: {
+          ...JSON_SECURITY_HEADERS,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    try {
+      JSON.parse(body);
+    } catch {
+      return new Response(JSON.stringify({ error: "Invalid upstream pool JSON" }), {
+        status: 502,
+        headers: {
+          ...JSON_SECURITY_HEADERS,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const upstreamCache = (upstream.headers.get("cache-control") || "").toLowerCase();
+    const isPrivateOrNoStore =
+      upstreamCache.includes("private") || upstreamCache.includes("no-store");
     return new Response(body, {
       status: 200,
       headers: {
         ...JSON_SECURITY_HEADERS,
-        ...CDN_CACHE_HEADERS,
+        ...(isPrivateOrNoStore
+          ? {
+              "Cache-Control": upstreamCache.includes("private")
+                ? "private, no-store"
+                : "no-store",
+              "CDN-Cache-Control": "no-store",
+              "Vercel-CDN-Cache-Control": "no-store",
+            }
+          : CDN_CACHE_HEADERS),
       },
     });
   } catch {

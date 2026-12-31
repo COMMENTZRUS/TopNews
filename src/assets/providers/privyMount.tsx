@@ -182,6 +182,7 @@ function PrivyStateSync({
         walletClientType: clientType,
         connectorType,
       });
+      const isLinkedAccount = Boolean(meta);
       mergedWallets.push({
         address: sw.address,
         walletAddress: sw.address,
@@ -189,6 +190,7 @@ function PrivyStateSync({
         walletClientType: clientType,
         connectorType,
         isEmbedded,
+        isLinkedAccount,
         signerSource: "live",
         signerRef: sw,
         signTransaction: async (tx) => {
@@ -230,6 +232,7 @@ function PrivyStateSync({
         walletClientType: clientType,
         connectorType,
       });
+      const isLinkedAccount = Boolean(meta);
       mergedWallets.push({
         address: ew.address,
         walletAddress: ew.address,
@@ -237,6 +240,7 @@ function PrivyStateSync({
         walletClientType: clientType,
         connectorType,
         isEmbedded,
+        isLinkedAccount,
         signerSource: "live",
         signerRef: ew,
       });
@@ -267,6 +271,7 @@ function PrivyStateSync({
             walletClientType: clientType,
             connectorType: acc.connectorType,
             isEmbedded,
+            isLinkedAccount: true,
             signerSource: hasLinkedSolanaSigner ? "linked" : "none",
             signerRef: `linked:${expectedAddress}`,
             ...(hasLinkedSolanaSigner
@@ -296,11 +301,17 @@ function PrivyStateSync({
       }
     }
 
-    // M-23: Require a live signer (`signerSource === "live"`) before skipping `createSolanaWallet()`.
+    // M-23 + H-9: Require a live signer (`signerSource === "live"`) belonging to an embedded or
+    // linked account before skipping `createSolanaWallet()` or using default Solana signing.
+    const isAuthorizedWallet = (w: WalletLike) => Boolean(w.isEmbedded || w.isLinkedAccount);
     const firstSolanaWallet =
-      mergedWallets.find((w) => w.chainType === "solana" && w.signerSource === "live") ?? null;
+      mergedWallets.find(
+        (w) => w.chainType === "solana" && w.signerSource === "live" && isAuthorizedWallet(w),
+      ) ?? null;
     const firstAnySolanaWallet =
-      firstSolanaWallet ?? mergedWallets.find((w) => w.chainType === "solana") ?? null;
+      firstSolanaWallet ??
+      mergedWallets.find((w) => w.chainType === "solana" && isAuthorizedWallet(w)) ??
+      null;
     const firstSolanaAddress = firstSolanaWallet?.address ?? null;
 
     onSync({
@@ -339,10 +350,13 @@ function PrivyStateSync({
       signMessage: async (input, options) => {
         const msgBytes = new TextEncoder().encode(input.message);
         const requestedAddr = options?.address?.trim();
-        const hasAnySolanaWallet =
-          solanaWallets.length > 0 || mergedWallets.some((w) => w.chainType === "solana");
-        const hasAnyEvmWallet =
-          evmWallets.length > 0 || mergedWallets.some((w) => w.chainType === "ethereum");
+        const authorizedSolanaWallets = mergedWallets.filter(
+          (w) => w.chainType === "solana" && isAuthorizedWallet(w),
+        );
+        const hasAnySolanaWallet = authorizedSolanaWallets.length > 0;
+        const hasAnyEvmWallet = mergedWallets.some(
+          (w) => w.chainType === "ethereum" && isAuthorizedWallet(w),
+        );
         const isEvmRequest = requestedAddr
           ? requestedAddr.startsWith("0x")
           : !hasAnySolanaWallet && hasAnyEvmWallet;
@@ -350,7 +364,9 @@ function PrivyStateSync({
         if (!isEvmRequest) {
           const matchingSolana = requestedAddr
             ? solanaWallets.find((w) => w.address === requestedAddr)
-            : solanaWallets[0];
+            : firstSolanaWallet
+              ? solanaWallets.find((w) => w.address === firstSolanaWallet.address)
+              : undefined;
 
           if (matchingSolana) {
             const { signature } = await signSolanaMessage({
@@ -362,25 +378,28 @@ function PrivyStateSync({
           }
 
           // Linked external Solana provider fallback when Privy's Wallet Standard session
-          // hasn't hydrated the extension yet.
+          // hasn't hydrated the extension yet. Never fall back to an arbitrary injected
+          // browser extension when `expectedSolAddr` is null (H-9).
           const targetLinkedWallet = requestedAddr
             ? mergedWallets.find(
                 (w) => w.chainType === "solana" && w.address === requestedAddr,
               )
             : firstAnySolanaWallet;
           const expectedSolAddr = requestedAddr || targetLinkedWallet?.address || null;
-          const found = getInjectedSolanaProvider(
-            expectedSolAddr,
-            targetLinkedWallet?.walletClientType,
-          );
-          if (found?.provider?.signMessage) {
-            const connectedAddr =
-              found.provider.publicKey?.toBase58() ||
-              (await connectInjectedSolanaProvider(found.provider, false).catch(() => null));
-            if (connectedAddr && (!expectedSolAddr || connectedAddr === expectedSolAddr)) {
-              const signed = await found.provider.signMessage(msgBytes, "utf8");
-              const sigBytes = signed instanceof Uint8Array ? signed : signed.signature;
-              return { signature: encodeBase58(sigBytes) };
+          if (expectedSolAddr) {
+            const found = getInjectedSolanaProvider(
+              expectedSolAddr,
+              targetLinkedWallet?.walletClientType,
+            );
+            if (found?.provider?.signMessage) {
+              const connectedAddr =
+                found.provider.publicKey?.toBase58() ||
+                (await connectInjectedSolanaProvider(found.provider, false).catch(() => null));
+              if (connectedAddr && connectedAddr === expectedSolAddr) {
+                const signed = await found.provider.signMessage(msgBytes, "utf8");
+                const sigBytes = signed instanceof Uint8Array ? signed : signed.signature;
+                return { signature: encodeBase58(sigBytes) };
+              }
             }
           }
 

@@ -1,12 +1,53 @@
 (function () {
   var SENSITIVE_ROUTE_RE =
-    /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|crypto-profile-jobs)(\/|$)/i;
+    /^\/(profile|admin|humanity|a-rich-mans-news|messages|notifications|user-votes|user-comments|crypto-profile-jobs)(\/|$)/i;
   var FTDP_RECORDS_URL_PREFIX = "https://ftdp-node-production.up.railway.app/v1/records";
+  var OPT_OUT_STORAGE_KEY = "tn_ftdp_opt_out";
   var initialized = false;
   var postPopstateInstalled = false;
+  var userOptedOut = false;
+  var internalConsentUpdate = false;
 
   function isSensitiveRoute(pathname) {
     return SENSITIVE_ROUTE_RE.test(pathname || "/");
+  }
+
+  function hasPrivacySignal() {
+    try {
+      if (typeof navigator !== "undefined") {
+        if (navigator.globalPrivacyControl === true) return true;
+        if (navigator.doNotTrack === "1" || navigator.doNotTrack === "yes") return true;
+      }
+      if (typeof window !== "undefined" && window.doNotTrack === "1") return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function hasPersistedOptOut() {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        var raw = window.localStorage.getItem(OPT_OUT_STORAGE_KEY);
+        return raw === "1" || raw === "true";
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function isOptedOut() {
+    return userOptedOut || hasPrivacySignal() || hasPersistedOptOut();
+  }
+
+  function persistOptOut(optOut) {
+    userOptedOut = Boolean(optOut);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        if (userOptedOut) {
+          window.localStorage.setItem(OPT_OUT_STORAGE_KEY, "1");
+        } else {
+          window.localStorage.removeItem(OPT_OUT_STORAGE_KEY);
+        }
+      }
+    } catch (_) {}
   }
 
   function extractRequestUrl(input) {
@@ -31,7 +72,7 @@
     var wrappedFetch = function (input, init) {
       try {
         var reqUrl = extractRequestUrl(input);
-        if (isFtdpRecordsUrl(reqUrl) && isSensitiveRoute(window.location.pathname)) {
+        if (isFtdpRecordsUrl(reqUrl) && (isOptedOut() || isSensitiveRoute(window.location.pathname))) {
           return Promise.resolve(
             typeof Response === "function"
               ? new Response(null, { status: 204, statusText: "No Content" })
@@ -56,17 +97,47 @@
     }
   }
 
+  function installSetConsentGuard() {
+    if (!window.FTDP || typeof window.FTDP.setConsent !== "function") return;
+    if (window.FTDP.setConsent.__tnFtdpConsentGuard) return;
+    var origSetConsent = window.FTDP.setConsent;
+    var wrappedSetConsent = function (flag) {
+      var normalized = String(flag == null ? "0" : flag).trim();
+      if (!internalConsentUpdate) {
+        if (normalized === "0") {
+          persistOptOut(true);
+        } else if (hasPrivacySignal()) {
+          normalized = "0";
+        } else {
+          persistOptOut(false);
+        }
+      }
+      if (isOptedOut() && normalized !== "0") {
+        normalized = "0";
+      }
+      return origSetConsent.call(this, normalized);
+    };
+    wrappedSetConsent.__tnFtdpConsentGuard = true;
+    window.FTDP.setConsent = wrappedSetConsent;
+  }
+
   function setConsentSafe(flag) {
     if (window.FTDP && typeof window.FTDP.setConsent === "function") {
+      installSetConsentGuard();
+      var effectiveFlag = isOptedOut() ? "0" : flag;
+      internalConsentUpdate = true;
       try {
-        window.FTDP.setConsent(flag);
-      } catch (_) {}
+        window.FTDP.setConsent(effectiveFlag);
+      } catch (_) {
+      } finally {
+        internalConsentUpdate = false;
+      }
     }
   }
 
   function syncFtdpConsentForPath(pathname) {
     var path = pathname || window.location.pathname || "/";
-    if (isSensitiveRoute(path)) {
+    if (isOptedOut() || isSensitiveRoute(path)) {
       setConsentSafe("0");
       return;
     }
@@ -75,6 +146,15 @@
       return;
     }
     setConsentSafe("15");
+  }
+
+  function setFtdpOptOut(optOut) {
+    persistOptOut(Boolean(optOut));
+    if (isOptedOut()) {
+      setConsentSafe("0");
+    } else {
+      syncFtdpConsentForPath(window.location.pathname);
+    }
   }
 
   function installHistoryGuard() {
@@ -86,7 +166,7 @@
         var nextPath = resolvePathname(arguments.length >= 3 ? arguments[2] : undefined);
         var leavingSensitive = isSensitiveRoute(window.location.pathname);
         var enteringSensitive = isSensitiveRoute(nextPath);
-        if (enteringSensitive || leavingSensitive) {
+        if (isOptedOut() || enteringSensitive || leavingSensitive) {
           setConsentSafe("0");
         }
         var ret = cur.apply(this, arguments);
@@ -104,7 +184,7 @@
     // Runs BEFORE FTDP's own popstate listener (registered inside FTDP.init) so Back/Forward
     // into a sensitive route disables consent before handleSpaRouteChange fires.
     window.addEventListener("popstate", function () {
-      if (isSensitiveRoute(window.location.pathname)) {
+      if (isOptedOut() || isSensitiveRoute(window.location.pathname)) {
         setConsentSafe("0");
       }
     });
@@ -120,9 +200,24 @@
     });
   }
 
+  function installStorageOptOutListener() {
+    if (window.__tnFtdpStorageListenerInstalled) return;
+    window.__tnFtdpStorageListenerInstalled = true;
+    window.addEventListener("storage", function (ev) {
+      if (!ev || ev.key === null || ev.key === OPT_OUT_STORAGE_KEY) {
+        if (isOptedOut()) {
+          setConsentSafe("0");
+        } else {
+          syncFtdpConsentForPath(window.location.pathname);
+        }
+      }
+    });
+  }
+
   function initFtdp() {
     installFetchGuard();
-    if (isSensitiveRoute(window.location.pathname)) {
+    installSetConsentGuard();
+    if (isOptedOut() || isSensitiveRoute(window.location.pathname)) {
       setConsentSafe("0");
       return;
     }
@@ -147,7 +242,7 @@
           scrollDepth: true,
           forms: false,
           cookies: false,
-          ecommerce: true
+          ecommerce: false
         },
         compliance: {
           plan: "free-community",
@@ -156,13 +251,17 @@
           defaultListSlug: "default-contacts"
         }
       });
+      installSetConsentGuard();
       installHistoryGuard();
       installPostPopstateGuard();
     }
   }
 
   installFetchGuard();
+  installStorageOptOutListener();
   window.__tnSyncFtdpConsent = syncFtdpConsentForPath;
+  window.__tnSetFtdpOptOut = setFtdpOptOut;
+  window.__tnIsFtdpOptedOut = isOptedOut;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initFtdp, { once: true });

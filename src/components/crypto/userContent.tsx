@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from "react";
+import React, { useCallback, useRef, useState, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePrivy, useViewerSession } from "../../assets/providers/authBridge";
 import { apiFetch, fetchByIdsChunked, isAbortError } from "../../lib/apiClient";
@@ -55,6 +55,10 @@ const IndexSelectedUser: React.FC = () => {
   const [commentsError, setCommentsError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const { id } = useParams<{ id: string }>();
+  // M-14: Guard comments toggle against cross-user navigation races.
+  const activeHandleRef = useRef<string | undefined>(id);
+  activeHandleRef.current = id;
+  const commentsAbortRef = useRef<AbortController | null>(null);
 
   const handleBadgesLoaded = useCallback((payload: UserBadgesPayload) => {
     if (typeof payload.reputationUsdc === "number" && Number.isFinite(payload.reputationUsdc)) {
@@ -73,6 +77,8 @@ const IndexSelectedUser: React.FC = () => {
       setLoading(false);
       return;
     }
+    commentsAbortRef.current?.abort();
+    commentsAbortRef.current = null;
     setLoading(true);
     setUser(null);
     setStreakDays(0);
@@ -81,6 +87,7 @@ const IndexSelectedUser: React.FC = () => {
     setL1ProofReputationUsdc(0);
     setShowComments(false);
     setUserComments([]);
+    setCommentsLoading(false);
     setCommentsError(null);
     const controller = new AbortController();
     void (async () => {
@@ -145,52 +152,74 @@ const IndexSelectedUser: React.FC = () => {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      commentsAbortRef.current?.abort();
+      commentsAbortRef.current = null;
+    };
   }, [id, refreshNonce]);
 
   const handleToggleComments = async () => {
     if (showComments) {
+      commentsAbortRef.current?.abort();
+      commentsAbortRef.current = null;
       setShowComments(false);
+      setCommentsLoading(false);
       return;
     }
     setShowComments(true);
     if (!user?.username || userComments.length > 0) return;
+    commentsAbortRef.current?.abort();
+    const controller = new AbortController();
+    commentsAbortRef.current = controller;
+    const targetHandle = id;
+    const isStale = () => controller.signal.aborted || activeHandleRef.current !== targetHandle;
+
     setCommentsLoading(true);
     setCommentsError(null);
     try {
       const publicRes = await apiFetch(
         `/users/public/${encodeURIComponent(user.username)}/comments`,
-        { method: "GET" },
+        { method: "GET", signal: controller.signal },
       );
+      if (isStale()) return;
       if (publicRes.ok) {
         const payload = (await publicRes.json().catch(() => null)) as {
           totalComments?: number;
           comments?: UserCommentRow[];
         } | null;
+        if (isStale()) return;
         if (payload && Array.isArray(payload.comments)) {
           if (typeof payload.totalComments === "number" && payload.totalComments > 0) {
             setBadgesTotalComments((prev) => Math.max(prev, payload.totalComments ?? 0));
           }
-          if (payload.comments.length > 0) {
-            setUserComments(payload.comments);
-            return;
-          }
+          setUserComments(payload.comments);
+          return;
         }
       }
       const ids = Array.isArray(user?.comments) ? user.comments : [];
       if (ids.length === 0) return;
       const token = authenticated ? await getAccessToken().catch(() => null) : null;
+      if (isStale()) return;
       const rows = await fetchByIdsChunked<UserCommentRow>({
         path: "/comments/comments/findbyIds",
         bodyKey: "comments",
         ids,
         token,
+        signal: controller.signal,
       });
+      if (isStale()) return;
       setUserComments(rows);
     } catch (err) {
+      if (isAbortError(err) || isStale()) return;
       setCommentsError(err instanceof Error ? err.message : "Failed to load comments.");
     } finally {
-      setCommentsLoading(false);
+      if (commentsAbortRef.current === controller) {
+        commentsAbortRef.current = null;
+      }
+      if (!isStale()) {
+        setCommentsLoading(false);
+      }
     }
   };
 

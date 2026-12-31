@@ -495,6 +495,24 @@ export const ForceIncludeWatchdogBar: React.FC<Props> = ({
       if (feePayer && (privySigner || injected)) {
         try {
           const token = authenticated ? await getAccessToken().catch(() => null) : null;
+          // M-11: TopNews-API's default `/wallets/solana-rpc` proxy strictly requires Bearer auth
+          // for `sendTransaction`. Never prompt the user to sign a transaction destined for
+          // `connection.sendRawTransaction` when `token` is missing — only allow external wallet
+          // `signAndSendTransaction` without a TopNews RPC token.
+          const usingDefaultRpcProxy = !(
+            import.meta.env.VITE_SOLANA_RPC_URL as string | undefined
+          )?.trim();
+          const canUseExternalSignAndSend = Boolean(
+            !privySigner && injected?.provider?.signAndSendTransaction,
+          );
+          if (usingDefaultRpcProxy && !token && !canUseExternalSignAndSend) {
+            throw new Error(
+              authenticated
+                ? "Session expired. Please sign in again before broadcasting via the Solana RPC proxy."
+                : "Sign in to broadcast via the TopNews Solana RPC proxy, or use an external Solana wallet (Phantom/Solflare/Backpack) that supports direct broadcast.",
+            );
+          }
+
           const connection = new Connection(
             getSolanaRpcEndpoint(),
             getSolanaConnectionConfig(token),

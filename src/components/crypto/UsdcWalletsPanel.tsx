@@ -332,6 +332,7 @@ async function tryClaimSolanaSplitter(input: {
 interface WalletsMePayload {
   username: string;
   karma?: number;
+  og69Verified?: boolean;
   commentEarningsUsdc: number;
   commentEarningsMicroUsdc?: string;
   reputationUsdc: number;
@@ -405,7 +406,26 @@ function validateCheckoutRedirectUrl(
   return parsed.toString();
 }
 
-export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
+/**
+ * M-9: Merge L1 + legacy reputation USDC without double-counting the $100,000 OG69 bonus
+ * when both backends already include it (matching `l1Money.ts:358-361`).
+ */
+export function mergeCombinedReputationUsdc(
+  l1ReputationUsdc: number,
+  legacyReputationUsdc: number,
+  og69Verified?: boolean,
+): number {
+  const rawCombined = l1ReputationUsdc + legacyReputationUsdc;
+  const bothIncludeOg69Bonus =
+    l1ReputationUsdc >= 100_000 && legacyReputationUsdc >= 100_000 && og69Verified !== false;
+  const merged = bothIncludeOg69Bonus ? rawCombined - 100_000 : rawCombined;
+  return Math.round(merged * 1_000_000) / 1_000_000;
+}
+
+export const UsdcWalletsPanel: React.FC<{ karma?: number; og69Verified?: boolean }> = ({
+  karma,
+  og69Verified,
+}) => {
   const location = useLocation();
   const { authenticated, user, login, linkWallet, getAccessToken } = usePrivy();
   const { username } = useViewerSession();
@@ -466,7 +486,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
   const [legacyWithdrawAddr, setLegacyWithdrawAddr] = useState("");
   const [legacyWithdrawChain, setLegacyWithdrawChain] = useState<UsdcChain>("solana");
 
-  // All deduplicated linked Solana wallets (linked external -> linked embedded) for multi-wallet splitter claims (M-11, H-9).
+  // All deduplicated linked Solana wallets (linked external -> linked embedded) for multi-wallet splitter claims (M-11, H-9, H-11).
   const allSolanaWalletCandidates = useMemo(() => {
     const out: Array<{ solWallet: WalletLike | null; solAddr: string }> = [];
     const seen = new Set<string>();
@@ -474,13 +494,14 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     for (const w of selectAllSolanaWallets(wallets, linkedSolAddrs)) {
       const addr = (w.address || w.walletAddress || "").trim();
       if (!addr || seen.has(addr)) continue;
-      if (linkedSolAddrs.length > 0 && !isWalletAddressLinkedForChain("solana", addr, linkedSolAddrs)) {
+      if (!w.isEmbedded && !isWalletAddressLinkedForChain("solana", addr, linkedSolAddrs)) {
         continue;
       }
       seen.add(addr);
       out.push({ solWallet: w, solAddr: addr });
     }
     for (const linked of collectLinkedWallets(user, wallets)) {
+      if (!linked.isLinkedAccount && !linked.isEmbedded) continue;
       if (linked.chainType !== "solana" || !linked.address || seen.has(linked.address)) continue;
       seen.add(linked.address);
       out.push({ solWallet: null, solAddr: linked.address });
@@ -597,9 +618,15 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
             karma: legacyPayload?.karma,
             commentEarningsUsdc: microUsdcStringToNumber(raw.commentEarningsMicroUsdc),
             commentEarningsMicroUsdc: raw.commentEarningsMicroUsdc ?? "0",
-            reputationUsdc:
-              microUsdcStringToNumber(raw.reputationMicroUsdc) +
-              (legacyPayload?.reputationUsdc ?? 0),
+            reputationUsdc: mergeCombinedReputationUsdc(
+              microUsdcStringToNumber(raw.reputationMicroUsdc),
+              legacyPayload?.reputationUsdc ?? 0,
+              og69Verified || raw.og69Verified || legacyPayload?.og69Verified
+                ? true
+                : og69Verified === false
+                  ? false
+                  : undefined,
+            ),
             tipJarUsdc: microUsdcStringToNumber(raw.tipJarMicroUsdc),
             accruedPrizePoolMicroUsdc: accruedMicro,
             accruedPrizePoolUsdc: microUsdcStringToNumber(accruedMicro),
@@ -660,7 +687,7 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [authenticated, getAccessToken, username]);
+  }, [authenticated, getAccessToken, og69Verified, username]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -988,6 +1015,13 @@ export const UsdcWalletsPanel: React.FC<{ karma?: number }> = ({ karma }) => {
         }
 
         const rpcToken = await getAccessToken().catch(() => null);
+        // M-11: TopNews-API's `/wallets/solana-rpc` proxy strictly requires Bearer auth for
+        // `sendTransaction`; fail before asking the user to sign if the session token is missing.
+        const usingDefaultRpcProxy = !(import.meta.env.VITE_SOLANA_RPC_URL as string | undefined)?.trim();
+        if (usingDefaultRpcProxy && !rpcToken) {
+          login();
+          throw new Error("Session expired. Please sign in again before sending Solana USDC.");
+        }
         const { Connection, Transaction } = await import("@solana/web3.js");
         const { PublicKey, fromPk, findAta, makeCreateAtaIx, makeTransferIx } =
           await createSplUsdcInstructionBuilders(fromAddress);

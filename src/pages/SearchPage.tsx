@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { CrossHubItemRow, type CrossHubItem } from "../components/category/CrossHubItemRow";
 import { HnPageShell } from "../components/layout/HnPageShell";
 import { apiFetch, extractApiError, isAbortError } from "../lib/apiClient";
+import { isBootPrefetchFresh } from "../lib/feedPrefetch";
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -11,6 +12,17 @@ export default function SearchPage() {
   const [results, setResults] = useState<CrossHubItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const activeQuery = (searchParams.get("q") || "").trim();
+
+  useEffect(() => {
+    document.title = activeQuery
+      ? `Search: ${activeQuery} | TopNews Network`
+      : "Search | TopNews Network";
+    return () => {
+      document.title = "TopNews Network";
+    };
+  }, [activeQuery]);
 
   useEffect(() => {
     const q = (searchParams.get("q") || "").trim();
@@ -27,10 +39,16 @@ export default function SearchPage() {
       try {
         if (typeof window !== "undefined") {
           const win = window as Window & {
-            __tnPrefetchSearch?: { q?: string; promise?: Promise<CrossHubItem[] | null> };
+            __tnPrefetchSearch?: {
+              q?: string;
+              at?: number;
+              promise?: Promise<CrossHubItem[] | null>;
+            };
           };
           const slot = win.__tnPrefetchSearch;
-          if (slot && slot.q === q && slot.promise) {
+          if (slot && !isBootPrefetchFresh(slot.at)) {
+            delete win.__tnPrefetchSearch;
+          } else if (slot && slot.q === q && slot.promise) {
             delete win.__tnPrefetchSearch;
             const prefetched = await slot.promise.catch(() => null);
             if (!controller.signal.aborted && Array.isArray(prefetched)) {
@@ -71,12 +89,11 @@ export default function SearchPage() {
     setSearchParams(clean ? { q: clean } : {});
   };
 
-  const activeQuery = (searchParams.get("q") || "").trim();
-
   return (
     <HnPageShell
       accentColor="#053eff"
       pageHeading="Search TopNews"
+      footerMode="compact"
       navLeft={
         <>
           <b className="hnname" style={{ color: "white", marginLeft: "4px" }}>
@@ -98,6 +115,7 @@ export default function SearchPage() {
       <form onSubmit={handleSubmit} style={{ marginBottom: "14px", display: "flex", gap: "6px" }}>
         <input
           type="search"
+          aria-label="Search TopNews"
           value={queryInput}
           onChange={(e) => setQueryInput(e.target.value)}
           placeholder="Search headlines, URLs, or authors across all hubs..."

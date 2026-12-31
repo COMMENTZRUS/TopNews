@@ -24,7 +24,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
   const [refreshNonce, setRefreshNonce] = useState(0);
   const legacyPageMapRef = useRef<Map<number, number>>(new Map([[0, 0]]));
   const { login, authenticated, getAccessToken } = usePrivy();
-  const { username, upvotedSubmissionIds } = useViewerSession();
+  const { upvotedSubmissionIds } = useViewerSession();
 
   // M7: Reset pagination and legacy-page offsets when switching categories.
   useEffect(() => {
@@ -145,8 +145,7 @@ const CommentsPage: React.FC<CommentsPageProps> = ({ categoryKey = "Crypto", pat
                         style={{ cursor: "pointer" }}
                         to={`${basePathPrefix}/comments/selected/${encodeURIComponent(comment._id)}${replyQuery}`}
                         onClick={(e) => {
-                          const viewer = username ?? localStorage.getItem("username");
-                          if (!viewer || viewer === "null") {
+                          if (!authenticated) {
                             e.preventDefault();
                             login();
                             return;

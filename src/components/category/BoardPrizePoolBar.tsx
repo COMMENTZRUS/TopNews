@@ -299,10 +299,15 @@ export async function fetchBoardPrizePoolData(opts: {
             safeBigInt(legP?.totalDistributedMicroUsdc, 0n)
           ).toString(),
           minActivationMicroUsdc: p.minActivationMicroUsdc ?? "1000000",
-          solanaSplitterProgramId: p.solanaSplitterProgramId ?? null,
-          solanaSplitterPda: p.solanaSplitterPda ?? null,
-          solanaVaultAta: p.solanaSplitterPda ? p.solanaDepositAta ?? null : null,
-          solanaSplitterVaultAta: p.solanaSplitterVaultAta ?? null,
+          solanaSplitterProgramId: p.solanaSplitterProgramId ?? legP?.solanaSplitterProgramId ?? null,
+          solanaSplitterPda: p.solanaSplitterPda ?? legP?.solanaSplitterPda ?? null,
+          solanaVaultAta:
+            (p.solanaSplitterPda ? p.solanaDepositAta ?? null : null) ??
+            p.solanaSplitterVaultAta ??
+            legP?.solanaVaultAta ??
+            legP?.solanaSplitterVaultAta ??
+            null,
+          solanaSplitterVaultAta: p.solanaSplitterVaultAta ?? legP?.solanaSplitterVaultAta ?? null,
           solanaReserveAddress: p.solanaReserveAddress ?? p.solanaDepositOwner ?? null,
           solanaRevenueAddress: p.solanaRevenueAddress ?? null,
           solanaUsdcMint: p.solanaUsdcMint,
@@ -393,6 +398,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const lastLoadAtRef = useRef(0);
   const personalLoadedKeyRef = useRef<string | null>(null);
   const copiedAddrTimerRef = useRef<number | null>(null);
+  // H-26: Guard all async `loadPool` writes with active board key + monotonic request sequence
+  // so stale fetches from a previous board can never overwrite the active board's reserve address/state.
+  const activeCategoryRef = useRef(categoryKey);
+  activeCategoryRef.current = categoryKey;
+  const loadSeqRef = useRef(0);
 
   const [donateChain, setDonateChain] = useState<PayoutChain>("solana");
   const [donateAmount, setDonateAmount] = useState("1,000");
@@ -424,6 +434,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
   // Reset board-scoped state when switching category boards (hydrating instantly from cache for public boards)
   useEffect(() => {
+    loadSeqRef.current += 1;
     personalLoadedKeyRef.current = null;
     const cached = isGatedBoard ? undefined : readCachedPublicPool(categoryKey);
     setData(cached?.data ?? null);
@@ -514,9 +525,16 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
   const loadPool = useCallback(
     async (opts?: { forceFresh?: boolean; includePersonal?: boolean; signal?: AbortSignal }) => {
       const signal = opts?.signal;
+      const reqCategory = categoryKey;
+      const reqSeq = ++loadSeqRef.current;
+      const isStale = () =>
+        Boolean(signal?.aborted) ||
+        activeCategoryRef.current !== reqCategory ||
+        loadSeqRef.current !== reqSeq;
+
       lastLoadAtRef.current = Date.now();
       try {
-        const isGated = isPrivateHeadlineBoard(categoryKey);
+        const isGated = isPrivateHeadlineBoard(reqCategory);
         const forceFresh = Boolean(opts?.forceFresh);
         const includePersonal = Boolean(opts?.includePersonal);
 
@@ -526,6 +544,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             __tnPrefetchPool?: {
               key: string;
               unified?: boolean;
+              at?: number;
               promise: Promise<
                 | { dataSource?: "l1" | "legacy"; data?: PoolDetailResponse }
                 | PoolDetailResponse
@@ -534,26 +553,29 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
             };
           };
           const wantsUnified = isUnifiedL1MoneyEnabled();
-          if (
-            win.__tnPrefetchPool?.key === categoryKey &&
-            Boolean(win.__tnPrefetchPool.unified) === wantsUnified
-          ) {
-            const early = win.__tnPrefetchPool;
+          const earlySlot = win.__tnPrefetchPool;
+          const earlyFresh = !earlySlot?.at || Date.now() - earlySlot.at <= 15_000;
+          if (earlySlot && !earlyFresh) {
             win.__tnPrefetchPool = undefined;
-            const earlyPayload = await early.promise.catch(() => null);
-            if (!signal?.aborted && earlyPayload) {
+          } else if (
+            earlySlot?.key === reqCategory &&
+            Boolean(earlySlot.unified) === wantsUnified
+          ) {
+            win.__tnPrefetchPool = undefined;
+            const earlyPayload = await earlySlot.promise.catch(() => null);
+            if (!isStale() && earlyPayload) {
               if ("data" in earlyPayload && earlyPayload.data?.pool) {
                 const src = earlyPayload.dataSource === "legacy" ? "legacy" : "l1";
                 setForbidden(false);
                 setDataSource(src);
                 setData(earlyPayload.data);
-                writeCachedPublicPool(categoryKey, src, earlyPayload.data);
+                writeCachedPublicPool(reqCategory, src, earlyPayload.data);
                 if (!authenticated || !includePersonal) return;
               } else if ("pool" in earlyPayload && earlyPayload.pool) {
                 setForbidden(false);
                 setDataSource("legacy");
                 setData(earlyPayload);
-                writeCachedPublicPool(categoryKey, "legacy", earlyPayload);
+                writeCachedPublicPool(reqCategory, "legacy", earlyPayload);
                 if (!authenticated || !includePersonal) return;
               }
             }
@@ -571,7 +593,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           import.meta.env.MODE !== "test";
         if (useCdnEdgePool) {
           const edgeParams = new URLSearchParams({
-            cat: categoryKey,
+            cat: reqCategory,
             ...(isUnifiedL1MoneyEnabled() ? { unified: "1", label: boardTitle } : {}),
           });
           const edgeRes = await fetch(`/api/edge-pool?${edgeParams.toString()}`, {
@@ -582,20 +604,20 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
               | { dataSource?: "l1" | "legacy"; data?: PoolDetailResponse }
               | PoolDetailResponse
               | null;
-            if (!signal?.aborted && edgePayload) {
+            if (!isStale() && edgePayload) {
               if ("data" in edgePayload && edgePayload.data?.pool) {
                 const src = edgePayload.dataSource === "legacy" ? "legacy" : "l1";
                 setForbidden(false);
                 setDataSource(src);
                 setData(edgePayload.data);
-                writeCachedPublicPool(categoryKey, src, edgePayload.data);
+                writeCachedPublicPool(reqCategory, src, edgePayload.data);
                 return;
               }
               if ("pool" in edgePayload && edgePayload.pool) {
                 setForbidden(false);
                 setDataSource("legacy");
                 setData(edgePayload);
-                writeCachedPublicPool(categoryKey, "legacy", edgePayload);
+                writeCachedPublicPool(reqCategory, "legacy", edgePayload);
                 return;
               }
             }
@@ -603,16 +625,16 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
         }
 
         const token = authenticated ? await getAccessToken().catch(() => null) : null;
-        if (signal?.aborted) return;
+        if (isStale()) return;
 
         const result = await fetchBoardPrizePoolData({
-          categoryKey,
+          categoryKey: reqCategory,
           boardTitle,
           token,
           forceFresh,
           signal,
         });
-        if (signal?.aborted) return;
+        if (isStale()) return;
         if (result.status === "forbidden") {
           setForbidden(true);
           setData(null);
@@ -622,13 +644,13 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
           setForbidden(false);
           setDataSource(result.dataSource);
           setData(result.data);
-          writeCachedPublicPool(categoryKey, result.dataSource, result.data);
+          writeCachedPublicPool(reqCategory, result.dataSource, result.data);
         } else if (isGated) {
           setData(null);
         }
       } catch (err) {
         if (isAbortError(err)) return;
-        if (categoryKey === "a-rich-mans-news" && !signal?.aborted) {
+        if (reqCategory === "a-rich-mans-news" && !isStale()) {
           setForbidden(true);
         }
         /* non-blocking: never disrupt feed rendering */
@@ -873,6 +895,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
 
         setDonateMsg("Preparing Solana USDC transaction...");
         const rpcToken = authenticated ? await getAccessToken().catch(() => null) : null;
+        // M-11: TopNews-API's `/wallets/solana-rpc` proxy strictly requires Bearer auth for
+        // `getMultipleAccounts` & `sendTransaction`; fail before prompting signature if token is missing.
+        const usingDefaultRpcProxy = !(
+          import.meta.env.VITE_SOLANA_RPC_URL as string | undefined
+        )?.trim();
+        if (usingDefaultRpcProxy && !rpcToken) {
+          login?.();
+          throw new Error("Session expired. Please sign in again before donating Solana USDC.");
+        }
         const { Connection, Transaction } = await import("@solana/web3.js");
         const { PublicKey, fromPk, fromAta, findAta, makeCreateAtaIx, makeTransferIx } =
           await createSplUsdcInstructionBuilders(payerAddress);
@@ -1025,11 +1056,15 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     setDonateErr(null);
     setDonateMsg(null);
     setModalTab("donate");
+    // H-26: Let the `modalOpen` effect handle fetching personal pool data with an AbortController.
     setModalOpen(true);
-    if (!data || (authenticated && !data.me)) {
-      void loadPool({ includePersonal: authenticated });
-    }
   };
+
+  const visiblePoolCount = isGatedBoard
+    ? CATEGORY_INSTANCES.length
+    : CATEGORY_INSTANCES.filter((c) => !isPrivateHeadlineBoard(c.categoryKey)).length;
+  const vaultAccountForLink =
+    pool?.solanaVaultAta || pool?.solanaSplitterVaultAta || pool?.solanaSplitterPda || null;
 
   return (
     <>
@@ -1117,11 +1152,11 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                   <div style={{ fontSize: "10px", color: "#666", marginTop: "3px" }}>
                     <strong>{dailyPct}%/day</strong> ({fmtMicroUsdc(dailyMicro)}/day) split equally across{" "}
                     <strong>Top {topN}</strong> contributors · {poolPctLabel} pool / {feePctLabel} fee
-                    {pool?.solanaSplitterPda && (pool.solanaVaultAta || pool.solanaSplitterPda) ? (
+                    {pool?.solanaSplitterPda && vaultAccountForLink ? (
                       <>
                         {" · "}
                         <a
-                          href={`https://solscan.io/account/${encodeURIComponent(pool.solanaVaultAta || pool.solanaSplitterPda)}`}
+                          href={`https://solscan.io/account/${encodeURIComponent(vaultAccountForLink)}`}
                           target="_blank"
                           rel="noreferrer noopener"
                           title={`Trustless Solana Multi-Splitter Reserve Vault for ${boardTitle}`}
@@ -1216,7 +1251,7 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
                     onClick={() => setModalOpen(false)}
                     style={{ fontSize: "10px", color: "#555", textDecoration: "underline" }}
                   >
-                    all {CATEGORY_INSTANCES.length} pools
+                    all {visiblePoolCount} pools
                   </Link>
                 </div>
               </div>

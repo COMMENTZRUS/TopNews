@@ -82,8 +82,13 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
     [user, wallets],
   );
 
-  const ethCount = connectedWallets.filter((w) => w.chainType === "ethereum").length;
-  const solCount = connectedWallets.filter((w) => w.chainType === "solana").length;
+  const accountWallets = useMemo(
+    () => connectedWallets.filter((w) => w.isLinkedAccount || w.isEmbedded),
+    [connectedWallets],
+  );
+
+  const ethCount = accountWallets.filter((w) => w.chainType === "ethereum").length;
+  const solCount = accountWallets.filter((w) => w.chainType === "solana").length;
   const totalLinkedAccounts = user?.linkedAccounts?.length ?? 0;
 
   const handleCopy = (addr: string) => {
@@ -129,7 +134,9 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
         setErrorMsg("Sign in to verify OG69 ownership.");
         return;
       }
-      const addresses = connectedWallets.map((w) => w.address);
+      const addresses = accountWallets
+        .filter((w) => w.chainType === "ethereum")
+        .map((w) => w.address);
       const res = await apiFetch("/users/me/rich-mans-access", {
         method: "POST",
         token,
@@ -189,7 +196,7 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
       >
         <div>
           <strong style={{ fontSize: "13px", color: "#111" }}>
-            Connected Wallets ({connectedWallets.length})
+            Connected Wallets ({accountWallets.length})
           </strong>
           <div style={{ fontSize: "10px", color: "#666", marginTop: "2px" }}>
             Link multiple Ethereum &amp; Solana wallets (MetaMask, Phantom, Coinbase, Rainbow, Solflare, etc.) — {ethCount} ETH · {solCount} SOL
@@ -409,7 +416,7 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
                     >
                       Embedded
                     </span>
-                  ) : (
+                  ) : w.isLinkedAccount ? (
                     <span
                       style={{
                         fontSize: "9px",
@@ -420,6 +427,20 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
                       }}
                     >
                       Linked
+                    </span>
+                  ) : (
+                    <span
+                      title="Detected in your browser extension, but not linked to this TopNews account yet."
+                      style={{
+                        fontSize: "9px",
+                        padding: "1px 5px",
+                        borderRadius: "3px",
+                        backgroundColor: "#fff4e5",
+                        color: "#8a5300",
+                        border: "1px solid #f5d49c",
+                      }}
+                    >
+                      Browser session (unlinked)
                     </span>
                   )}
                 </div>
@@ -452,6 +473,29 @@ export const ConnectedWalletsPanel: React.FC<Props> = ({
                   >
                     {isEth ? "Etherscan" : "Solscan"}
                   </a>
+                  {!w.isEmbedded && !w.isLinkedAccount && (
+                    <button
+                      type="button"
+                      disabled={!ready}
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setStatusMsg(null);
+                        linkWallet(isEth ? "ethereum-only" : "solana-only");
+                      }}
+                      style={{
+                        fontSize: "10px",
+                        padding: "2px 7px",
+                        cursor: ready ? "pointer" : "wait",
+                        backgroundColor: "#eef2ff",
+                        color: "#053eff",
+                        border: "1px solid #c9d4ff",
+                        borderRadius: "3px",
+                        fontWeight: 600,
+                      }}
+                    >
+                      Link
+                    </button>
+                  )}
                   {!w.isEmbedded && w.isLinkedAccount && (
                     <button
                       type="button"

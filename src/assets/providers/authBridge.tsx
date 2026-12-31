@@ -61,6 +61,7 @@ export interface WalletLike {
   walletClientType?: string;
   connectorType?: string;
   isEmbedded?: boolean;
+  isLinkedAccount?: boolean;
   signerSource?: "live" | "linked" | "none";
   signerRef?: unknown;
   signTransaction?: (tx: import("@solana/web3.js").Transaction) => Promise<import("@solana/web3.js").Transaction>;

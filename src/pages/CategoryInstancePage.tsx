@@ -123,8 +123,9 @@ export default function CategoryInstancePage() {
   const parsed = useMemo(() => matchCategoryInstance(pathname), [pathname]);
 
   useEffect(() => {
-    if (!parsed) return;
-    document.title = `${parsed.def.title} | TopNews Network`;
+    document.title = parsed
+      ? `${parsed.def.title} | TopNews Network`
+      : "Page not found | TopNews Network";
     return () => {
       document.title = "TopNews Network";
     };

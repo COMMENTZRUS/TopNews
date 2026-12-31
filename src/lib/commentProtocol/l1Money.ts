@@ -156,6 +156,7 @@ export interface L1RawPoolsListResponse {
 
 export interface L1RawWalletsMeResponse {
   username: string | null;
+  og69Verified?: boolean;
   walletAddress: string | null;
   ethWalletAddress: string | null;
   preferredPayoutChain: string;
@@ -398,6 +399,7 @@ export function mergeGlobalLeaderboards(
   return {
     byReputation,
     byKarma,
-    byTipsEarned: tipped.length > 0 ? tipped : byReputation.slice(0, 15),
+    // M-16: Return `tipped` directly so `/leaders?tab=tips` does not display `$0.00` users when no tips exist.
+    byTipsEarned: tipped,
   };
 }

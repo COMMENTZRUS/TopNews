@@ -46,7 +46,7 @@ export function CrossHubItemRow({
   const cat = item.category || "Crypto";
   const prefix = pathPrefixForCategoryKey(cat);
   const href = safeExternalHref(item.url);
-  const host = stripToDomain(item.url);
+  const host = href ? stripToDomain(href) : "";
   const commentCount = threadCommentCount(item);
 
   const inner = (

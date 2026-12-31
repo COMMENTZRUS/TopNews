@@ -159,6 +159,7 @@ function HeaderMain() {
             to="/profile"
             title={isIdentityFallback ? "Profile" : profileLabel}
             data-clarity-mask={isIdentityFallback ? "true" : undefined}
+            data-ftdp-ignore="true"
           >
             {profileLabel}
           </Link>

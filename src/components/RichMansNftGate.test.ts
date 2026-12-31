@@ -171,8 +171,18 @@ describe("RichMansNftGate (M-7 + L-6 exit, rpc_unavailable, retry & 401/403 revo
     });
     expect(container.textContent).toContain("Rich Feed Content");
 
-    // Trigger re-verification by changing wallets (e.g., linking another wallet)
+    // Trigger re-verification by linking another Ethereum wallet
     const ETH_WALLET_2 = "0x2222222222222222222222222222222222222222";
+    mockAuth = {
+      ...mockAuth,
+      user: {
+        ...mockAuth.user,
+        linkedAccounts: [
+          { type: "wallet", chainType: "ethereum", address: ETH_WALLET },
+          { type: "wallet", chainType: "ethereum", address: ETH_WALLET_2 },
+        ],
+      },
+    };
     mockWallets = [
       { address: ETH_WALLET, chainType: "ethereum" },
       { address: ETH_WALLET_2, chainType: "ethereum" },
@@ -186,5 +196,96 @@ describe("RichMansNftGate (M-7 + L-6 exit, rpc_unavailable, retry & 401/403 revo
     // Granted access MUST be revoked after 401
     expect(container.textContent).not.toContain("Rich Feed Content");
     expect(container.textContent).toContain("A RICH MAN'S NEWS");
+  });
+
+  it("H-12: immediately revokes granted access on account switch or wallet unlink and fails closed on transient 5xx", async () => {
+    let callNum = 0;
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url);
+      if (href.includes("/users/rich-mans-config")) {
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      callNum += 1;
+      if (callNum === 1) {
+        return new Response(JSON.stringify({ hasAccess: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      // Transient 503 for User B after switching accounts
+      return new Response(JSON.stringify({ message: "Service Unavailable" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(renderGate());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("Rich Feed Content");
+
+    // Switch directly to a different user (non-OG69 User B) while backend returns transient 503
+    const OTHER_ETH = "0x3333333333333333333333333333333333333333";
+    mockAuth = {
+      ...mockAuth,
+      user: {
+        id: `did:privy:other-user-${Math.random().toString(36).slice(2)}`,
+        email: { address: "bob@example.com" },
+        linkedAccounts: [{ type: "wallet", chainType: "ethereum", address: OTHER_ETH }],
+      },
+    };
+    mockWallets = [{ address: OTHER_ETH, chainType: "ethereum" }];
+
+    await act(async () => {
+      root!.render(renderGate());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Private children MUST NOT remain mounted for User B on transient 503!
+    expect(container.textContent).not.toContain("Rich Feed Content");
+    expect(container.textContent).toContain("A RICH MAN'S NEWS");
+  });
+
+  it("M-15: ignores unlinked browser extensions and Solana wallets in walletKey (no redundant RPC check)", async () => {
+    let accessCalls = 0;
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url);
+      if (href.includes("/users/rich-mans-config")) {
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      accessCalls += 1;
+      return new Response(JSON.stringify({ hasAccess: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(renderGate());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(accessCalls).toBe(1);
+    expect(container.textContent).toContain("Rich Feed Content");
+
+    // Auto-connected unlinked Phantom (Solana) + unlinked MetaMask (ETH) appear in session wallets
+    mockWallets = [
+      { address: ETH_WALLET, chainType: "ethereum" },
+      { address: "So11111111111111111111111111111111111111112", chainType: "solana" },
+      { address: "0x9999999999999999999999999999999999999999", chainType: "ethereum" },
+    ];
+    await act(async () => {
+      root!.render(renderGate());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Must NOT trigger another `/users/me/rich-mans-access` RPC check
+    expect(accessCalls).toBe(1);
   });
 });

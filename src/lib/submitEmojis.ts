@@ -78,22 +78,38 @@ export const SUBMIT_EMOJI_CHOICES = [
 ] as const;
 
 const MAX_HEADLINE_EMOJI_UTF16_UNITS = 32;
+const FLAG_PAIR_RE = /^\p{Regional_Indicator}{2}$/u;
+const KEYCAP_RE = /^[0-9#*]\uFE0F?\u20E3$/u;
+const EXTENDED_PICTOGRAPHIC_RE = /\p{Extended_Pictographic}/u;
+
+const GRAPHEME_SEGMENTER: Intl.Segmenter | null = (() => {
+  try {
+    if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+      return new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+})();
 
 /**
- * True if `raw` is a single user-perceived emoji (one grapheme cluster) made of emoji pictographics.
- * Allows ZWJ sequences, skin tones, flags, variation selector-16, etc.
+ * True if `raw` is a single user-perceived emoji (one grapheme cluster) made of emoji pictographics,
+ * regional-indicator flag pairs, or keycap sequences.
+ * Allows ZWJ sequences, skin tones, flags, keycaps, variation selector-16, etc.
  */
 export function isAllowedHeadlineEmoji(raw: unknown): raw is string {
   if (typeof raw !== "string") return false;
   const s = raw.trim();
   if (!s || s.length > MAX_HEADLINE_EMOJI_UTF16_UNITS) return false;
   try {
-    if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
-      const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-      const parts = [...seg.segment(s)];
+    if (GRAPHEME_SEGMENTER) {
+      const parts = [...GRAPHEME_SEGMENTER.segment(s)];
       if (parts.length !== 1) return false;
       const g = parts[0].segment;
-      if (!/\p{Extended_Pictographic}/u.test(g)) return false;
+      const isEmojiGrapheme =
+        EXTENDED_PICTOGRAPHIC_RE.test(g) || FLAG_PAIR_RE.test(g) || KEYCAP_RE.test(g);
+      if (!isEmojiGrapheme) return false;
       if ([...g].some((ch) => {
         const cp = ch.codePointAt(0) ?? 0;
         return (cp >= 0 && cp <= 0x1f) || cp === 0x7f;

@@ -29,6 +29,7 @@ export interface CommentHeaderProps {
   onToggleCollapse?: (commentId: string) => void;
   collapseAriaLabel?: { expand: string; collapse: string };
   showTipButton?: boolean;
+  isPrivateBoard?: boolean;
   bounty?: ItemBountyInfo | null;
   canAwardBounty?: boolean;
   onBountyAwarded?: (winnerCommentId: string, txSignature: string) => void;
@@ -50,6 +51,7 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
   onToggleCollapse,
   collapseAriaLabel,
   showTipButton = false,
+  isPrivateBoard = false,
   bounty,
   canAwardBounty = false,
   onBountyAwarded,
@@ -213,6 +215,7 @@ export const CommentHeader: React.FC<CommentHeaderProps> = ({
                 authorWallet={comment.signerPubkey || comment.authorWallet}
                 authorOwnerWallet={comment.authorOwnerWallet}
                 hasCanonicalAuthor={comment.hasCanonicalAuthor}
+                isPrivateBoard={isPrivateBoard || isPrivateHeadlineBoard(comment.category)}
               />{" "}
             </>
           ) : null}

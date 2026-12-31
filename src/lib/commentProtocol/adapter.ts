@@ -485,10 +485,88 @@ function mergeAuthorBadges(
   return merged.length > 0 ? merged : undefined;
 }
 
+function countSubtreeNodes(c: LegacyComment): number {
+  if (Array.isArray(c.replyNodes) && c.replyNodes.length > 0) {
+    return c.replyNodes.reduce((sum, child) => sum + 1 + countSubtreeNodes(child), 0);
+  }
+  return Array.isArray(c.replies) ? c.replies.length : 0;
+}
+
+function safeTimestamp(iso?: string): number {
+  const ts = Date.parse(iso || "");
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function sortCommentsByThreadSort(nodes: LegacyComment[], sort: ThreadSort): LegacyComment[] {
+  const sorted = [...nodes];
+  if (sort === "newest") {
+    sorted.sort((a, b) => {
+      const tsDiff = safeTimestamp(b.createdAt) - safeTimestamp(a.createdAt);
+      if (tsDiff !== 0) return tsDiff;
+      return (b.points ?? 0) - (a.points ?? 0);
+    });
+    return sorted;
+  }
+  if (sort === "verified_human_first") {
+    sorted.sort((a, b) => {
+      const hDiff = Number(Boolean(b.humanityVerified)) - Number(Boolean(a.humanityVerified));
+      if (hDiff !== 0) return hDiff;
+      const scoreDiff =
+        (b.points ?? 0) + (b.reputationUsdc ?? 0) - ((a.points ?? 0) + (a.reputationUsdc ?? 0));
+      if (scoreDiff !== 0) return scoreDiff;
+      return safeTimestamp(b.createdAt) - safeTimestamp(a.createdAt);
+    });
+    return sorted;
+  }
+  if (sort === "controversial") {
+    sorted.sort((a, b) => {
+      const engA = countSubtreeNodes(a) * 2 + Math.abs(a.points ?? 0);
+      const engB = countSubtreeNodes(b) * 2 + Math.abs(b.points ?? 0);
+      if (engB !== engA) return engB - engA;
+      return safeTimestamp(b.createdAt) - safeTimestamp(a.createdAt);
+    });
+    return sorted;
+  }
+  // Default: "reputation"
+  sorted.sort((a, b) => {
+    const scoreA = (a.points ?? 0) + (a.reputationUsdc ?? 0);
+    const scoreB = (b.points ?? 0) + (b.reputationUsdc ?? 0);
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return safeTimestamp(b.createdAt) - safeTimestamp(a.createdAt);
+  });
+  return sorted;
+}
+
+function filterCommentsByThreadFilter(
+  nodes: LegacyComment[],
+  filter: ThreadFilter,
+): LegacyComment[] {
+  if (filter === "all") return nodes;
+  const matches = (c: LegacyComment): boolean => {
+    if (filter === "verified_human") return Boolean(c.humanityVerified);
+    if (filter === "high_reputation") {
+      return (typeof c.reputationUsdc === "number" && c.reputationUsdc >= 10) || Boolean(c.og69Verified);
+    }
+    if (filter === "staked_claims") return Boolean(c.hasActiveStake);
+    return true;
+  };
+  const out: LegacyComment[] = [];
+  for (const c of nodes) {
+    if (!matches(c)) continue;
+    const filteredReplies = Array.isArray(c.replyNodes)
+      ? filterCommentsByThreadFilter(c.replyNodes, filter)
+      : c.replyNodes;
+    out.push(
+      filteredReplies !== c.replyNodes ? { ...c, replyNodes: filteredReplies } : c,
+    );
+  }
+  return out;
+}
+
 function applyReputationAndSort(
   nodes: LegacyComment[],
   badgeMap: Record<string, AuthorBadgeInfo>,
-  sortByReputation: boolean,
+  sortMode: boolean | ThreadSort,
 ): LegacyComment[] {
   const mapped = nodes.map((c) => {
     const ownerWalletKey = c.authorOwnerWallet?.trim() || "";
@@ -525,7 +603,7 @@ function applyReputationAndSort(
     const streakDays = Math.max(localStreak, l1Streak);
     const authorBadges = mergeAuthorBadges(info?.badges, c.authorBadges);
     const nextReplies = Array.isArray(c.replyNodes)
-      ? applyReputationAndSort(c.replyNodes, badgeMap, sortByReputation)
+      ? applyReputationAndSort(c.replyNodes, badgeMap, sortMode)
       : c.replyNodes;
     return {
       ...c,
@@ -541,14 +619,9 @@ function applyReputationAndSort(
     };
   });
 
-  if (!sortByReputation) return mapped;
-
-  return mapped.sort((a, b) => {
-    const scoreA = (a.points ?? 0) + (a.reputationUsdc ?? 0);
-    const scoreB = (b.points ?? 0) + (b.reputationUsdc ?? 0);
-    if (scoreB !== scoreA) return scoreB - scoreA;
-    return Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "");
-  });
+  if (sortMode === false) return mapped;
+  const resolvedSort: ThreadSort = sortMode === true ? "reputation" : sortMode;
+  return sortCommentsByThreadSort(mapped, resolvedSort);
 }
 
 function readCachedBadgeSnapshotForNodes(
@@ -596,6 +669,8 @@ function recordExpectedHashTree(
   }
 }
 
+const BOOT_PREFETCH_TTL_MS = 15_000;
+
 async function fetchDualOriginProtocolThreads(
   readClient: CommentProtocolClient,
   primaryHash: string,
@@ -603,25 +678,37 @@ async function fetchDualOriginProtocolThreads(
   category: string,
   itemId: string,
   allowBootPrefetch = false,
+  expectedTargetKey?: string,
 ): Promise<{ comments: LegacyComment[]; expectedHashById: Map<string, string> }> {
   const fetchPrimary = async (): Promise<ProtocolCommentNode[]> => {
     if (allowBootPrefetch && typeof window !== "undefined") {
       const win = window as Window & {
         __tnPrefetchThread?: {
           targetKey: string;
+          at?: number;
           promise: Promise<{ hash: string; comments: ProtocolCommentNode[] } | null>;
         };
       };
       if (win.__tnPrefetchThread) {
         const early = win.__tnPrefetchThread;
-        win.__tnPrefetchThread = undefined;
-        try {
-          const hit = await early.promise;
-          if (hit && hit.hash === primaryHash && Array.isArray(hit.comments)) {
-            return hit.comments;
+        const isFresh = !early.at || Date.now() - early.at <= BOOT_PREFETCH_TTL_MS;
+        const matchesTarget = Boolean(
+          early.targetKey &&
+            expectedTargetKey &&
+            early.targetKey.toLowerCase() === expectedTargetKey.toLowerCase(),
+        );
+        if (!isFresh) {
+          win.__tnPrefetchThread = undefined;
+        } else if (matchesTarget) {
+          win.__tnPrefetchThread = undefined;
+          try {
+            const hit = await early.promise;
+            if (hit && hit.hash === primaryHash && Array.isArray(hit.comments)) {
+              return hit.comments;
+            }
+          } catch {
+            /* fall back to readClient */
           }
-        } catch {
-          /* fall back to readClient */
         }
       }
     }
@@ -763,29 +850,12 @@ async function hydratePrivateReplyTrees(
   return comments.map((c) => attachTree(c, new Set(c._id ? [c._id] : [])));
 }
 
-function sortPrivateBoardComments(nodes: LegacyComment[], sort: ThreadSort): LegacyComment[] {
-  if (sort === "reputation") return nodes;
-  const sorted = [...nodes];
-  if (sort === "newest") {
-    sorted.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
-  } else if (sort === "verified_human_first") {
-    sorted.sort((a, b) => {
-      const hDiff = Number(Boolean(b.humanityVerified)) - Number(Boolean(a.humanityVerified));
-      if (hDiff !== 0) return hDiff;
-      const scoreDiff =
-        (b.points ?? 0) + (b.reputationUsdc ?? 0) - ((a.points ?? 0) + (a.reputationUsdc ?? 0));
-      if (scoreDiff !== 0) return scoreDiff;
-      return Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "");
-    });
-  }
-  return sorted;
-}
-
 async function fetchPrivateBoardThreadComments(
   itemId: string,
   legacyCommentIds: string[] | undefined,
   accessToken: string | null | undefined,
   sort: ThreadSort,
+  filter: ThreadFilter = "all",
 ): Promise<LegacyComment[]> {
   let resolvedIds: string[] = Array.isArray(legacyCommentIds) ? legacyCommentIds : [];
 
@@ -827,8 +897,12 @@ async function fetchPrivateBoardThreadComments(
   }));
 
   const hydrated = await hydratePrivateReplyTrees(normalizedComments, itemId, accessToken);
-  const enriched = await enrichCommentsWithAuthors(hydrated, sort === "reputation");
-  return sortPrivateBoardComments(enriched, sort);
+  const authors = new Set<string>();
+  const wallets = new Set<string>();
+  collectAuthorsAndWallets(hydrated, authors, wallets);
+  const badgeMap = await fetchAuthorBadges(Array.from(authors), Array.from(wallets));
+  const enrichedAndSorted = applyReputationAndSort(hydrated, badgeMap, sort);
+  return filterCommentsByThreadFilter(enrichedAndSorted, filter);
 }
 
 const THREAD_CACHE_FRESH_MS = 20_000;
@@ -989,6 +1063,7 @@ export async function fetchItemThreadComments(
       legacyCommentIds,
       accessToken,
       opts?.sort ?? "reputation",
+      opts?.filter ?? "all",
     );
   }
 
@@ -1076,6 +1151,7 @@ export async function fetchItemThreadComments(
           !threadOpts.forceFresh &&
           threadOpts.sort === "reputation" &&
           threadOpts.filter === "all";
+        const expectedTargetKey = `${prefix.toLowerCase().replace(/\/+$/, "")}:${id}`;
         const result = await fetchDualOriginProtocolThreads(
           readClient,
           primaryHash,
@@ -1083,6 +1159,7 @@ export async function fetchItemThreadComments(
           cat,
           id,
           allowBootPrefetch,
+          expectedTargetKey,
         );
         return {
           ...result,
@@ -1167,9 +1244,9 @@ export async function fetchItemThreadComments(
 
     // Progressive render: paint comments IMMEDIATELY once Comment Protocol L1 responds (~90-300ms)
     // using any already-cached author badges + L1 metadata instead of blocking 1-2s on /wallets/author-badges.
-    const sortByReputation = threadOpts.sort === "reputation";
+    // M-13: Apply unified post-enrichment sorting for ALL `ThreadSort` values across hybrid threads.
     const cachedBadges = readCachedBadgeSnapshotForNodes(merged);
-    const instant = applyReputationAndSort(merged, cachedBadges, sortByReputation);
+    const instant = applyReputationAndSort(merged, cachedBadges, threadOpts.sort);
     entry.partial = { comments: instant, meta: protocolResult.meta };
     for (const listener of entry.partialListeners) {
       try {
@@ -1187,7 +1264,7 @@ export async function fetchItemThreadComments(
       fetchAuthorBadges(Array.from(authors), Array.from(wallets)),
       verifyLegacyCommentTreeLocally(merged, protocolResult.expectedHashById),
     ]);
-    const finalComments = applyReputationAndSort(verifiedTree, badgeMap, sortByReputation);
+    const finalComments = applyReputationAndSort(verifiedTree, badgeMap, threadOpts.sort);
     return { comments: finalComments, meta: protocolResult.meta };
   };
 
@@ -2088,7 +2165,7 @@ export async function deleteHeadlineComment(input: {
   }
 }
 
-function normalizeRecentProtocolRow(
+export function normalizeRecentProtocolRow(
   raw: unknown,
   fallbackCategory: string,
 ): LegacyComment | null {
@@ -2102,6 +2179,10 @@ function normalizeRecentProtocolRow(
   const legacy = raw as Partial<LegacyComment> & {
     authorOwnerWallet?: string;
     signerPubkey?: string;
+    authorHumanityVerified?: boolean;
+    authorOg69Verified?: boolean;
+    authorStreakDays?: number;
+    authorReputationUsdc?: number;
   };
   const id = typeof legacy._id === "string" ? legacy._id.trim() : "";
   if (!id) return null;
@@ -2110,6 +2191,36 @@ function normalizeRecentProtocolRow(
   const author =
     (typeof legacy.author === "string" && legacy.author.trim()) ||
     (ownerWallet || signerPubkey || "").slice(0, 8);
+  const humanityVerified =
+    typeof legacy.humanityVerified === "boolean"
+      ? legacy.humanityVerified
+      : typeof legacy.authorHumanityVerified === "boolean"
+        ? legacy.authorHumanityVerified
+        : undefined;
+  const og69Verified =
+    typeof legacy.og69Verified === "boolean"
+      ? legacy.og69Verified
+      : typeof legacy.authorOg69Verified === "boolean"
+        ? legacy.authorOg69Verified
+        : undefined;
+  const streakDays =
+    typeof legacy.streakDays === "number" && Number.isFinite(legacy.streakDays)
+      ? legacy.streakDays
+      : typeof legacy.authorStreakDays === "number" && Number.isFinite(legacy.authorStreakDays)
+        ? legacy.authorStreakDays
+        : undefined;
+  const reputationUsdc =
+    typeof legacy.reputationUsdc === "number" && Number.isFinite(legacy.reputationUsdc)
+      ? legacy.reputationUsdc
+      : typeof legacy.authorReputationUsdc === "number" &&
+          Number.isFinite(legacy.authorReputationUsdc)
+        ? legacy.authorReputationUsdc
+        : undefined;
+  const normalizedReplyNodes = Array.isArray(legacy.replyNodes)
+    ? legacy.replyNodes
+        .map((r) => normalizeRecentProtocolRow(r, String(legacy.category ?? fallbackCategory)))
+        .filter((r): r is LegacyComment => Boolean(r))
+    : undefined;
   return {
     ...legacy,
     _id: id,
@@ -2125,10 +2236,45 @@ function normalizeRecentProtocolRow(
     authorWallet: signerPubkey,
     signerPubkey,
     authorOwnerWallet: ownerWallet,
+    ...(humanityVerified !== undefined ? { humanityVerified } : {}),
+    ...(og69Verified !== undefined ? { og69Verified } : {}),
+    ...(streakDays !== undefined ? { streakDays } : {}),
+    ...(reputationUsdc !== undefined ? { reputationUsdc } : {}),
+    ...(normalizedReplyNodes !== undefined ? { replyNodes: normalizedReplyNodes } : {}),
     hasCanonicalAuthor:
       legacy.hasCanonicalAuthor ??
       Boolean(author && (!signerPubkey || author !== signerPubkey.slice(0, 8))),
   };
+}
+
+function collectLocalVerificationsRecursive(
+  nodes: LegacyComment[],
+  map: Map<string, LegacyComment["localVerification"]>,
+): void {
+  for (const c of nodes) {
+    if (c._id && c.localVerification) {
+      map.set(c._id, c.localVerification);
+    }
+    if (Array.isArray(c.replyNodes) && c.replyNodes.length > 0) {
+      collectLocalVerificationsRecursive(c.replyNodes, map);
+    }
+  }
+}
+
+function attachLocalVerificationsRecursive(
+  nodes: LegacyComment[],
+  map: Map<string, LegacyComment["localVerification"]>,
+): LegacyComment[] {
+  return nodes.map((c) => {
+    const nextReplies = Array.isArray(c.replyNodes)
+      ? attachLocalVerificationsRecursive(c.replyNodes, map)
+      : c.replyNodes;
+    return {
+      ...c,
+      localVerification: map.get(c._id) ?? c.localVerification,
+      ...(nextReplies !== c.replyNodes ? { replyNodes: nextReplies } : {}),
+    };
+  });
 }
 
 export type RecentCommentsPageMeta = {
@@ -2185,23 +2331,28 @@ export async function fetchRecentComments(
   const readClient = createReadClient();
 
   let prefetchedRaw: unknown[] | null = null;
-  if (safePage === 0 && typeof window !== "undefined") {
+  if (safePage === 0 && !loadCustomIndexerOrigin() && typeof window !== "undefined") {
     const win = window as Window & {
       __tnPrefetchRecentComments?: {
         category?: string;
         page?: number;
+        at?: number;
         promise?: Promise<unknown[] | null>;
       };
     };
     const slot = win.__tnPrefetchRecentComments;
-    if (
-      slot &&
-      slot.page === 0 &&
-      slot.category?.toLowerCase() === categoryKey.toLowerCase() &&
-      slot.promise
-    ) {
-      delete win.__tnPrefetchRecentComments;
-      prefetchedRaw = await slot.promise.catch(() => null);
+    if (slot) {
+      const isFresh = !slot.at || Date.now() - slot.at <= BOOT_PREFETCH_TTL_MS;
+      if (!isFresh) {
+        delete win.__tnPrefetchRecentComments;
+      } else if (
+        slot.page === 0 &&
+        slot.category?.toLowerCase() === categoryKey.toLowerCase() &&
+        slot.promise
+      ) {
+        delete win.__tnPrefetchRecentComments;
+        prefetchedRaw = await slot.promise.catch(() => null);
+      }
     }
   }
 
@@ -2273,11 +2424,10 @@ export async function fetchRecentComments(
     enrichCommentsWithAuthors(merged, false),
     verifyLegacyCommentTreeLocally(merged),
   ]);
-  const verifyById = new Map(verified.map((c) => [c._id, c.localVerification]));
-  return enriched.map((c) => ({
-    ...c,
-    localVerification: verifyById.get(c._id) ?? c.localVerification,
-  }));
+  // M-13: Preserve `localVerification` recursively on both root comments and nested `replyNodes`.
+  const verifyById = new Map<string, LegacyComment["localVerification"]>();
+  collectLocalVerificationsRecursive(verified, verifyById);
+  return attachLocalVerificationsRecursive(enriched, verifyById);
 }
 
 export async function fetchSingleComment(
