@@ -176,7 +176,7 @@ function SideImageAd({
       style={{
         position: "relative",
         display: "block",
-        borderRadius: 0,
+        borderRadius: "2px",
         overflow: "hidden",
         border: "none",
         boxSizing: "border-box",
