@@ -613,6 +613,8 @@ export async function fetchPublicItemDetail(
   itemId: string,
   _signal?: AbortSignal,
 ): Promise<(FeedItem & { text?: string; bountyWinnerCommentId?: string | null }) | null> {
+  // M-5: Do not bind caller #1's AbortSignal onto the shared in-flight promise.
+  void _signal;
   const id = (itemId || "").trim();
   if (!id) return null;
 
