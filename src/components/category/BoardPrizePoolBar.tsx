@@ -123,6 +123,19 @@ export type BoardPrizePoolLoadResult =
 const POOL_CACHE_FRESH_MS = 45_000;
 const POOL_CACHE_STALE_MS = 10 * 60_000;
 const POOL_SESSION_PREFIX = "tn_pool_v1:";
+const DAILY_EPOCH_OFFSET_MS = 8 * 60 * 60_000; // 08:00 UTC (3:00 AM EST / Midnight PST)
+
+function getCurrentPoolEpochDate(nowMs = Date.now()): string {
+  return new Date(nowMs - DAILY_EPOCH_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function getMsUntilNextPoolCutoff(nowMs = Date.now()): number {
+  const shifted = new Date(nowMs - DAILY_EPOCH_OFFSET_MS);
+  const nextCutoffMs =
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() + 1) +
+    DAILY_EPOCH_OFFSET_MS;
+  return Math.max(5_000, nextCutoffMs - nowMs);
+}
 
 type CachedPoolEntry = {
   dataSource: "l1" | "legacy";
@@ -132,18 +145,30 @@ type CachedPoolEntry = {
 
 const memoryPoolCache = new Map<string, CachedPoolEntry>();
 
+function isCachedEntryCurrentEpoch(entry: CachedPoolEntry | undefined): boolean {
+  if (!entry?.data?.pool) return false;
+  const cachedEpoch = (entry.data.epochDate || "").trim();
+  if (!cachedEpoch) return true;
+  return cachedEpoch === getCurrentPoolEpochDate();
+}
+
 function readCachedPublicPool(categoryKey: string): CachedPoolEntry | undefined {
   if (isPrivateHeadlineBoard(categoryKey)) return undefined;
   const key = categoryKey.trim().toLowerCase();
   const mem = memoryPoolCache.get(key);
-  if (mem && Date.now() - mem.at <= POOL_CACHE_STALE_MS) return mem;
+  if (mem) {
+    if (Date.now() - mem.at <= POOL_CACHE_STALE_MS && isCachedEntryCurrentEpoch(mem)) {
+      return mem;
+    }
+    memoryPoolCache.delete(key);
+  }
   if (typeof window === "undefined") return undefined;
   try {
     const raw = window.sessionStorage.getItem(`${POOL_SESSION_PREFIX}${key}`);
     if (!raw) return undefined;
     const parsed = JSON.parse(raw) as CachedPoolEntry;
     if (!parsed?.data?.pool || typeof parsed.at !== "number") return undefined;
-    if (Date.now() - parsed.at > POOL_CACHE_STALE_MS) {
+    if (Date.now() - parsed.at > POOL_CACHE_STALE_MS || !isCachedEntryCurrentEpoch(parsed)) {
       window.sessionStorage.removeItem(`${POOL_SESSION_PREFIX}${key}`);
       return undefined;
     }
@@ -700,8 +725,18 @@ export const BoardPrizePoolBar: React.FC<Props> = ({ categoryKey, boardTitle }) 
     };
     document.addEventListener("visibilitychange", maybeRefresh);
     window.addEventListener("focus", maybeRefresh);
+    // Automatically refresh open tabs 35s after the 08:00 UTC (3:00 AM EST) daily drip cutoff.
+    const rolloverTimer = window.setTimeout(() => {
+      if (controller.signal.aborted) return;
+      void loadPool({
+        forceFresh: true,
+        includePersonal: modalOpen && authenticated,
+        signal: controller.signal,
+      });
+    }, getMsUntilNextPoolCutoff() + 35_000);
     return () => {
       controller.abort();
+      window.clearTimeout(rolloverTimer);
       document.removeEventListener("visibilitychange", maybeRefresh);
       window.removeEventListener("focus", maybeRefresh);
     };

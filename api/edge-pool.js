@@ -43,6 +43,24 @@ const CDN_CACHE_HEADERS = {
   "CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=600",
   "Vercel-CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=600",
 };
+const ROLLOVER_CDN_CACHE_HEADERS = {
+  "Cache-Control": "public, max-age=10, s-maxage=10, stale-while-revalidate=20",
+  "CDN-Cache-Control": "public, s-maxage=10, stale-while-revalidate=20",
+  "Vercel-CDN-Cache-Control": "public, s-maxage=10, stale-while-revalidate=20",
+};
+
+/**
+ * Use short CDN TTLs around the 08:00 UTC (3:00 AM EST) nightly drip cutoff
+ * (`07:55-08:15 UTC`) so updated post-drip balances propagate within seconds.
+ */
+function getPoolCdnCacheHeaders(now = new Date()) {
+  const h = now.getUTCHours();
+  const m = now.getUTCMinutes();
+  if ((h === 7 && m >= 55) || (h === 8 && m < 15)) {
+    return ROLLOVER_CDN_CACHE_HEADERS;
+  }
+  return CDN_CACHE_HEADERS;
+}
 const PARTIAL_NO_CACHE_HEADERS = {
   "Cache-Control": "no-store",
   "CDN-Cache-Control": "no-store",
@@ -305,7 +323,7 @@ export default async function handler(req) {
               "CDN-Cache-Control": "no-store",
               "Vercel-CDN-Cache-Control": "no-store",
             }
-          : CDN_CACHE_HEADERS;
+          : getPoolCdnCacheHeaders();
 
       if (l1Json?.pool) {
         const payload = mergeUnifiedPool(l1Json, legacyJson, cat, label);
@@ -393,7 +411,7 @@ export default async function handler(req) {
               "CDN-Cache-Control": "no-store",
               "Vercel-CDN-Cache-Control": "no-store",
             }
-          : CDN_CACHE_HEADERS),
+          : getPoolCdnCacheHeaders()),
       },
     });
   } catch {
