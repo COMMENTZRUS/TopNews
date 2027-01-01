@@ -144,10 +144,22 @@ function mergeUnifiedPool(l1Json, legacyJson, categoryKey, boardTitle) {
       }))
     : [];
 
-  const recentDistributions =
-    Array.isArray(l1Json.recentDistributions) && l1Json.recentDistributions.length > 0
-      ? l1Json.recentDistributions
-      : legacyJson?.recentDistributions ?? [];
+  const mergedDistsById = new Map();
+  for (const row of [
+    ...(Array.isArray(l1Json.recentDistributions) ? l1Json.recentDistributions : []),
+    ...(Array.isArray(legacyJson?.recentDistributions) ? legacyJson.recentDistributions : []),
+  ]) {
+    if (row && row.id && !mergedDistsById.has(row.id)) {
+      mergedDistsById.set(row.id, row);
+    }
+  }
+  const recentDistributions = Array.from(mergedDistsById.values())
+    .sort((a, b) => {
+      const epochCmp = String(b.epochDate || "").localeCompare(String(a.epochDate || ""));
+      if (epochCmp !== 0) return epochCmp;
+      return (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0);
+    })
+    .slice(0, 10);
 
   return {
     dataSource: "l1",
